@@ -75,6 +75,12 @@ self.addEventListener('fetch', (e) => {
 
   if (req.method !== 'GET') return;
 
+  // Firmware files and anything the page asked for without a cache go
+  // straight to the network. Served cache-first, a just-published
+  // firmware.json stayed stale: the app showed the old version and handed the
+  // device the OLD SHA-256 for the NEW image, so the update was refused.
+  if (req.cache === 'no-store' || /\/flasher\//.test(req.url)) return;
+
   // --- imaginile hartii: din cache daca exista, altfel de pe retea si retinute ---
   let reqUrl = null;
   try { reqUrl = new URL(req.url); } catch (err) { reqUrl = null; }
