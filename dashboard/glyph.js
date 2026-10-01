@@ -85,6 +85,8 @@ let lastOutgoingId = null;
 let isCharging = false;
 let lastBatteryPct = null;
 let sdPresent = true;
+// What the connected firmware says it can do (SYS_CAPS). Empty for older builds.
+let deviceCaps = new Set();
 const BATTERY_ALERT_PCT = 20;
 let recentTxMessages = []; 
 
@@ -131,7 +133,9 @@ document.getElementById('btn-connect').addEventListener('click', async () => {
         return;
     }
 
-    if ('Notification' in window && Notification.permission !== 'granted') Notification.requestPermission();
+    // The first connection is the moment notifications start to matter:
+    // that is when the browser asks, not on page load.
+    maybeAskNotifyOnConnect();
 
     try {
         bleDevice = await navigator.bluetooth.requestDevice({
@@ -269,6 +273,9 @@ function onDisconnected() {
     setControlsEnabled(false);
     clearTeammates();
     deviceVersion = null;
+    deviceCaps = new Set();
+    const sdRow = document.getElementById('val-sd');
+    if (sdRow) { sdRow.innerText = '--'; sdRow.className = 'row-value muted'; }
     otaSlotOk = null;
     otaProto = 0;
     otaCapsKnown = false;
@@ -297,9 +304,10 @@ function onDisconnected() {
 // Comenzile catre aparat nu au sens fara legatura. Se sting vizibil, in loc
 // sa para ca aplicatia nu raspunde la apasare.
 function setControlsEnabled(on) {
-    document.querySelectorAll('#tab-control .action, #tab-control .btn-hw, #tab-control .seg button, #btn-save-team')
+    document.querySelectorAll('#card-shortcuts .action, #card-fw .action, #tab-control .seg button, #btn-save-team, #btn-add-book')
         .forEach(b => { b.disabled = !on; });
-    document.querySelectorAll('.card.needs-link').forEach(c => c.classList.toggle('linked', on));
+    document.querySelectorAll('.needs-link').forEach(c => c.classList.toggle('linked', on));
+    if (typeof renderBooks === 'function') renderBooks();
 }
 
 // Ajutoare mici, ca sa nu repetam manipularea de clase in trei locuri.
@@ -334,7 +342,7 @@ function copyPosition() {
 function setRecording(on) {
     const el = document.getElementById('val-rec');
     el.className = on ? 'pill rec' : 'pill';
-    el.innerHTML = '<span class="dot"></span>' + (on ? 'RECORDING' : 'STOPPED');
+    el.innerHTML = '<span class="dot"></span>' + (on ? 'Recording' : 'Stopped');
 }
 
 function parseMessage(rawText) {
@@ -481,8 +489,17 @@ function handleIncomingData(event) {
         sdPresent = val.split(":")[1] === "1";
         const w = document.getElementById('sd-missing');
         if (w) w.classList.toggle('hidden', sdPresent);
+        const r = document.getElementById('val-sd');
+        if (r) { r.innerText = sdPresent ? 'Inserted' : 'Missing'; r.className = 'row-value ' + (sdPresent ? '' : 'bad'); }
         return;
     }
+    if (val.startsWith("SYS_CAPS:")) {
+        deviceCaps = new Set(val.substring(9).split('|').map(s => s.trim()).filter(Boolean));
+        if (typeof renderBooks === 'function') renderBooks();
+        return;
+    }
+    if (val.startsWith("SYS_RM_DONE:")) { noteRemoved(val.substring(12)); return; }
+    if (val.startsWith("SYS_RM_ERR:"))  { showToast('Could not delete: ' + rmErrorText(val.substring(11)), 'error'); return; }
 
     // Firmware-ul mai vechi trimite textul asta ca mesaj obisnuit. Il
     // inghitim aici ca sa nu mai apara doua randuri de gunoi in chat la
@@ -599,43 +616,21 @@ function handleIncomingData(event) {
     maybePinFromMessage(val);
 
     if (navigator.vibrate) navigator.vibrate(200);
+    notifyIncoming(val);
+}
 
-    if ('Notification' in window && Notification.permission === 'granted') {
-        if (document.visibilityState === 'hidden') {
-            let parsed = parseMessage(val);
-
-            let notifTitle = "GLYPH";
-            let notifBody = parsed.messageText;
-
-            if (parsed.isSys) {
-                notifTitle = `🚨 ALARMĂ SISTEM`;
-            } else if (parsed.username) {
-                notifTitle = `💬 ${parsed.username}`;
-            }
-
-            const notifOptions = {
-                body: notifBody,
-                icon: 'icon-192.png',
-                badge: 'icon-192.png',
-                vibrate: [200, 100, 200],
-                requireInteraction: true,
-                tag: 'glyph-msg', // FIX: tag unic per mesaj + requireInteraction
-                renotify: true    // umplea bara de notificari; acum se inlocuiesc
-            };
-
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.getRegistration().then(function(reg) {
-                    if (reg && reg.active) {
-                        reg.showNotification(notifTitle, notifOptions);
-                    } else {
-                        new Notification(notifTitle, notifOptions);
-                    }
-                });
-            } else {
-                new Notification(notifTitle, notifOptions);
-            }
-        }
+// One message from the radio, as a notification. An SOS is an alert that
+// shows even with the app open; a plain message only when it is not in view.
+function notifyIncoming(val) {
+    const parsed = parseMessage(val);
+    if (parsed.isSys) return;
+    if (/\bSOS\b/.test(val)) {
+        notify('alert', 'SOS received', parsed.messageText || val,
+               { tag: 'glyph-sos', urgent: true, evenIfVisible: true, tab: 'tab-comms' });
+        return;
     }
+    const from = parsed.username || 'GLYPH';
+    notify('msg', from, parsed.messageText || val, { tag: 'glyph-msg', tab: 'tab-comms' });
 }
 
 function appendMsg(text, type, opts) {
@@ -1093,16 +1088,16 @@ function initMapIfNeeded() {
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     satelliteLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
-    streetLayer.addTo(map);
+    applyMapStyle();
 
     mainPolyline = L.polyline([], {
-        color: '#2E8DFF', weight: 5, opacity: .85, lineJoin: 'round'
+        color: '#0A84FF', weight: 5, opacity: .9, lineJoin: 'round'
     }).addTo(map);
 
     dotIcon = L.divIcon({
         className: '',
-        html: '<div style="width:11px;height:11px;border-radius:50%;background:#2E8DFF;border:2px solid #0B0C0E"></div>',
-        iconSize: [11, 11], iconAnchor: [5.5, 5.5]
+        html: '<div style="width:12px;height:12px;border-radius:50%;background:#0A84FF;border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)"></div>',
+        iconSize: [12, 12], iconAnchor: [6, 6]
     });
 
     map.on('click', e => { if (mode === 'draw') addPointToRoute(e.latlng); });
@@ -1192,12 +1187,29 @@ function setMode(newMode) {
     showToast(draw ? 'Tap the map to add points' : 'Enter two places, then calculate');
 }
 
+// Three looks: dark streets (the default, easy on the eyes at night and in
+// keeping with the app), light streets, satellite. The choice is kept.
+const MAP_STYLE_KEY = 'glyph_map_style';
+const MAP_STYLES = { dark: 'Dark map', light: 'Light map', satellite: 'Satellite' };
+let mapStyle = 'dark';
+try { const s = localStorage.getItem(MAP_STYLE_KEY); if (MAP_STYLES[s]) mapStyle = s; } catch (e) {}
+
+function applyMapStyle() {
+    if (!map) return;
+    isSatellite = (mapStyle === 'satellite');
+    if (isSatellite) { if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer); if (!map.hasLayer(satelliteLayer)) satelliteLayer.addTo(map); }
+    else { if (map.hasLayer(satelliteLayer)) map.removeLayer(satelliteLayer); if (!map.hasLayer(streetLayer)) streetLayer.addTo(map); }
+    document.querySelector('.map-wrap').classList.toggle('map-dark', mapStyle === 'dark');
+    const b = document.getElementById('btn-style');
+    if (b) b.setAttribute('aria-label', 'Map style: ' + MAP_STYLES[mapStyle]);
+}
+
 function toggleMapStyle() {
     if (!map) return;
-    if (isSatellite) { map.removeLayer(satelliteLayer); streetLayer.addTo(map); }
-    else { map.removeLayer(streetLayer); satelliteLayer.addTo(map); }
-    isSatellite = !isSatellite;
-    showToast(isSatellite ? 'Satellite' : 'Streets');
+    mapStyle = mapStyle === 'dark' ? 'light' : (mapStyle === 'light' ? 'satellite' : 'dark');
+    try { localStorage.setItem(MAP_STYLE_KEY, mapStyle); } catch (e) {}
+    applyMapStyle();
+    showToast(MAP_STYLES[mapStyle]);
 }
 
 function undoLastPoint() {
@@ -1793,18 +1805,58 @@ function renderSDList() {
         return a.name.localeCompare(b.name);
     });
 
-    box.innerHTML = sdFiles.map(f => {
-        const kb = (f.size / 1024).toFixed(1);
+    // File names come from the card, so they never go inside onclick code:
+    // a name with a quote in it would have run as script. They ride in a
+    // data attribute and one listener reads them.
+    box.innerHTML = sdFiles.map((f, i) => {
+        const size = f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : (f.size / 1024).toFixed(1) + ' KB';
         const isKml = /\.kml$/i.test(f.name);
-        return `<div class="file-row">
+        const isBook = /^books\//.test(f.name);
+        const shown = isBook ? f.name.substring(6) : f.name;
+        return `<div class="file-row" data-i="${i}">
             <div class="file-main">
-              <div class="file-name">${escapeHtml(f.name)}</div>
-              <div class="file-sub">${kb} KB</div>
+              <div class="file-name">${escapeHtml(shown)}</div>
+              <div class="file-sub">${isBook ? 'Book · ' : ''}${size}</div>
             </div>
-            ${isKml ? `<button class="mini" onclick="pullFile('${escapeHtml(f.name)}','map')">MAP</button>` : ''}
-            <button class="mini" onclick="pullFile('${escapeHtml(f.name)}','save')">SAVE</button>
+            ${isKml ? `<button class="mini" data-act="map">Map</button>` : ''}
+            ${isBook ? '' : `<button class="mini" data-act="save">Save</button>`}
+            <button class="mini danger" data-act="rm" aria-label="Delete">Delete</button>
           </div>`;
     }).join('');
+    if (typeof renderBooks === 'function') renderBooks();
+}
+
+document.getElementById('sd-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    const row = e.target.closest('.file-row');
+    if (!btn || !row) return;
+    const f = sdFiles[parseInt(row.dataset.i, 10)];
+    if (!f) return;
+    if (btn.dataset.act === 'map')  pullFile(f.name, 'map');
+    if (btn.dataset.act === 'save') pullFile(f.name, 'save');
+    if (btn.dataset.act === 'rm')   confirmRemove(f.name);
+});
+
+function confirmRemove(name) {
+    if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
+    if (!deviceCaps.has('rm')) {
+        showAlert('Update GLYPH first', 'Deleting from the phone needs firmware 03.10.26.2 or newer. Update it under Control → Firmware.');
+        return;
+    }
+    const shown = name.replace(/^books\//, '');
+    showConfirm('Delete from the card?', '<b>' + escapeHtml(shown) + '</b> will be removed from GLYPH. This cannot be undone.',
+        () => sendCmd('CMD_RM:' + name));
+}
+
+function rmErrorText(code) {
+    return { 'NO CARD': 'no card in GLYPH', 'BAD NAME': 'unusual file name', 'NOT FOUND': 'it is already gone',
+             'RECORDING': 'GLYPH is recording into it', 'FAILED': 'the card refused' }[code] || code;
+}
+
+function noteRemoved(name) {
+    sdFiles = sdFiles.filter(f => f.name !== name);
+    renderSDList();
+    showToast('Deleted ' + name.replace(/^books\//, ''), 'success');
 }
 
 // Numele scrise de aparat: route_DD-MM-YYYY_HH-MM.kml, sys_DD_MM_YYYY.csv,
@@ -1856,6 +1908,7 @@ function finishDownload() {
         saveBlob(name, text, /\.kml$/i.test(name)
             ? 'application/vnd.google-earth.kml+xml' : 'text/plain');
         showToast('Saved to phone', 'success');
+        notify('done', 'Download finished', name + ' is on your phone', { tag: 'glyph-dl' });
     }
     logEvent('file', 'downloaded ' + name);
 }
@@ -1875,10 +1928,9 @@ function alertOnce(key, on, text, level) {
         showToast(text, level || 'warning');
         logEvent('alert', text);
         if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
-        if ('Notification' in window && Notification.permission === 'granted'
-            && document.visibilityState === 'hidden') {
-            try { new Notification('GLYPH', { body: text, icon: 'icon-192.png' }); } catch (e) {}
-        }
+        // `new Notification()` throws on Android Chrome; notify() goes
+        // through the service worker, which is what works there.
+        notify('alert', 'GLYPH', text, { tag: 'glyph-' + key, tab: key === 'batt' ? 'tab-status' : null });
     } else if (!on) {
         alerted[key] = false;
     }
@@ -2100,18 +2152,17 @@ function renderTrip() {
 // assuming the reader already knows which is which.
 const BUTTONS_IMG = 'buttons.jpg';
 
-const GUIDE_KEY = 'glyph_guide_seen_v2';
+const GUIDE_KEY = 'glyph_guide_seen_v3';
 const GUIDE = [
     { sel: '#btn-connect', round: true, t: 'Tap the logo to connect', img: BUTTONS_IMG,
       b: 'The logo is the connect button. Its ring turns green once the phone is '
        + 'talking to GLYPH. Everything else in the app stays greyed out until then.'
        + '<br><br>'
        + 'On the device itself there are three buttons, <b>A</b>, <b>B</b> and '
-       + '<b>C</b>, top to bottom — the same three you will see under Control.' },
+       + '<b>C</b>, top to bottom. Every screen on GLYPH shows what they do there.' },
     { sel: '#batt-pill', pad: 5, t: 'Battery',
       b: 'The capsule fills up as the device charges and empties as it drains. A '
-       + 'bolt means a cable is in. <b>Tap it</b> for the full reading and an '
-       + 'estimate of how long it has left.' },
+       + 'bolt means a cable is in.' },
     { sel: '#sec-badge', pad: 6, t: 'Public or encrypted',
       b: 'Shows <b>PUBLIC</b> when anyone on the frequency can read you, or a lock '
        + 'with your team name when messages go out encrypted. Visible from every '
@@ -2120,9 +2171,8 @@ const GUIDE = [
       b: 'This appears only while GLYPH is recording, and counts the points as they '
        + 'come in. <b>Tap it</b> to jump straight to the map and watch the track draw.' },
     { sel: '.nav-btn:nth-child(1)', t: 'Status',
-      b: 'What the device reports right now: battery with an estimate of hours left, '
-       + 'time, position, satellites, temperature — and whether any part of the '
-       + 'hardware has stopped answering.' },
+      b: 'What the device reports right now: time, position, satellites, '
+       + 'temperature — and whether any part of the hardware has stopped answering.' },
     { sel: '.nav-btn:nth-child(2)', t: 'Comms', tab: 'tab-comms',
       b: 'Messages over LoRa. A sent message says <b>sent on air</b> only once the '
        + 'device confirms the radio transmission — not merely that your phone '
@@ -2142,22 +2192,18 @@ const GUIDE = [
        + 'opening KML files. Closed by default so the map gets the whole screen.<br><br>'
        + '<b>Long-press the map</b> to broadcast that spot to your team.' },
     { sel: '.nav-btn:nth-child(4)', t: 'Files', tab: 'tab-files',
-      b: 'Every track you recorded, kept on the phone even after closing the app — '
-       + 'open it on the map or export it as KML. Below it, the memory card inside '
-       + 'GLYPH, readable straight from here.' },
+      b: 'Every track you recorded, kept on the phone even after closing the app. '
+       + 'Below it, <b>books</b> for the e-ink screen and the memory card inside GLYPH.' },
+    { sel: '#card-books', tab: 'tab-files', t: 'Books on GLYPH',
+      b: 'Send one of the classics, or any EPUB or TXT from your phone. On the device: '
+       + 'menu → Books, <b>C</b> turns the page, <b>A</b> goes back. It remembers your page.' },
     { sel: '.nav-btn:nth-child(5)', t: 'Control', tab: 'tab-control',
-      b: 'The device, driven from your phone: team channel, power mode, and the '
-       + 'three buttons.' },
-    { sel: '.btn-grid', tab: 'tab-control', t: 'A, B and C', img: BUTTONS_IMG,
-      b: 'The same three buttons that are on the device. A short tap sends a press; '
-       + '<b>hold for about a second</b> and it sends a long press instead — the phone '
-       + 'vibrates when it switches.' },
-    { sel: '.action-list', tab: 'tab-control', t: 'The combinations',
+      b: 'Team channel, power mode, notifications and firmware updates.' },
+    { sel: '#card-shortcuts', tab: 'tab-control', t: 'The combinations', img: BUTTONS_IMG,
       b: '<b>A + B</b> starts and stops recording.<br>'
-       + '<b>B + C</b> broadcasts SOS — hold ten seconds.<br>'
+       + '<b>B + C</b> broadcasts SOS.<br>'
        + '<b>A + C</b> shuts the device down.<br><br>'
-       + 'Each one is also a button here, and the two red ones ask for confirmation '
-       + 'before they fire.' }
+       + 'Each one is also a row here, and the red ones ask before they fire.' }
 ];
 
 let guideStep = 0;
@@ -2178,7 +2224,7 @@ function renderGuide() {
     const el = coachEls();
 
     document.getElementById('coach-step').innerText =
-        'STEP ' + (guideStep + 1) + ' / ' + GUIDE.length;
+        (guideStep + 1) + ' of ' + GUIDE.length;
     document.getElementById('coach-title').innerText = g.t;
     document.getElementById('coach-body').innerHTML = g.b;
 
@@ -2186,7 +2232,7 @@ function renderGuide() {
     if (g.img) { fig.src = g.img; fig.classList.remove('hidden'); }
     else { fig.classList.add('hidden'); fig.removeAttribute('src'); }
     document.getElementById('coach-next').innerText =
-        guideStep === GUIDE.length - 1 ? 'DONE' : 'NEXT';
+        guideStep === GUIDE.length - 1 ? 'Done' : 'Next';
     document.getElementById('coach-back').style.visibility = guideStep ? 'visible' : 'hidden';
 
     if (g.tab) switchTab(g.tab);
@@ -2383,16 +2429,31 @@ async function sendRouteToDevice() {
         return;
     }
 
-    up = { name, bytes, sent: 0, timer: null, t0: Date.now() };
-    document.getElementById('up-bar').classList.remove('hidden');
-    document.getElementById('up-name').innerText =
-        name + ' · ' + forDevice.length + ' points · '
-        + Math.max(1, Math.round(bytes.length / 1024)) + ' KB';
-    document.getElementById('up-fill').style.width = '0%';
+    startFileUpload(name, bytes, name + ' · ' + forDevice.length + ' points · '
+        + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route');
+}
+
+// Sends a file to the card, chunk by chunk, each one acknowledged. Routes
+// show progress in the route panel, books in the Books section.
+async function startFileUpload(name, bytes, label, kind) {
+    if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return false; }
+    if (up) { showToast('An upload is already running', 'warning'); return false; }
+    const ui = kind === 'book'
+        ? { bar: 'book-bar', name: 'book-name', fill: 'book-fill' }
+        : { bar: 'up-bar', name: 'up-name', fill: 'up-fill' };
+    up = { name, bytes, sent: 0, timer: null, t0: Date.now(), kind, ui, label };
+    document.getElementById(ui.bar).classList.remove('hidden');
+    document.getElementById(ui.name).innerText = label;
+    document.getElementById(ui.fill).style.width = '0%';
 
     armUploadTimeout();
     const ok = await sendCmd('CMD_PUT:' + name + '|' + bytes.length, { quiet: true });
     if (!ok && up) failUpload('the phone could not send over Bluetooth');
+    return ok;
+}
+
+function hideUploadBar(u) {
+    if (u && u.ui) document.getElementById(u.ui.bar).classList.add('hidden');
 }
 
 // Un transfer care se opreste are trei explicatii, si aplicatia le poate
@@ -2434,33 +2495,47 @@ async function sendNextUploadChunk() {
     if (!ok) { failUpload('a Bluetooth write failed'); return; }
 
     up.sent += slice.length;
-    document.getElementById('up-fill').style.width =
-        Math.round(up.sent * 100 / up.bytes.length) + '%';
+    const pct = Math.round(up.sent * 100 / up.bytes.length);
+    document.getElementById(up.ui.fill).style.width = pct + '%';
+    // Long files (books) say how long is left; a route takes seconds.
+    if (up.bytes.length > 20000) {
+        const secs = (Date.now() - up.t0) / 1000;
+        const left = secs > 3 ? Math.round(secs * (up.bytes.length - up.sent) / up.sent) : null;
+        document.getElementById(up.ui.name).innerText = up.label + ' · ' + pct + '%'
+            + (left !== null ? ' · ' + (left >= 60 ? Math.round(left / 60) + ' min' : left + ' s') + ' left' : '');
+    }
 }
 
 function finishUploadUI(name) {
-    if (up) clearTimeout(up.timer);
+    const u = up;
+    if (u) clearTimeout(u.timer);
     up = null;
-    document.getElementById('up-bar').classList.add('hidden');
-    showToast('Route sent — GLYPH is showing it now', 'success');
+    hideUploadBar(u);
+    const isBook = /^books\//.test(name);
+    const msg = isBook ? 'Book is on GLYPH — open it under Books'
+                       : 'Route sent — GLYPH is showing it whole';
+    showToast(msg, 'success');
+    notify('done', isBook ? 'Book sent' : 'Route sent', msg, { tag: 'glyph-up' });
     logEvent('file', 'uploaded ' + name);
     // Cardul are un fisier in plus: lista trebuie sa-l arate.
     if (isConnected) setTimeout(requestSDList, 400);
 }
 
 function failUpload(why) {
-    if (up) clearTimeout(up.timer);
+    const u = up;
+    if (u) clearTimeout(u.timer);
     up = null;
-    document.getElementById('up-bar').classList.add('hidden');
+    hideUploadBar(u);
     showToast('Upload failed: ' + why, 'error');
 }
 
 function cancelUpload() {
-    if (!up) return;
+    const u = up;
+    if (!u) return;
     sendCmd('CMD_PUTABORT', { quiet: true });
-    clearTimeout(up.timer);
+    clearTimeout(u.timer);
     up = null;
-    document.getElementById('up-bar').classList.add('hidden');
+    hideUploadBar(u);
     showToast('Upload cancelled');
 }
 
@@ -3031,12 +3106,15 @@ function legacyBlocked(what) {
 // Versiunile sunt de forma ZZ.LL.AA - o data, nu un numar de versiune.
 // Comparate ca text, "09.01.27" ar iesi mai mica decat "10.08.26", ceea ce
 // e pe dos. Le transformam in an-luna-zi si comparam ca numere.
+// DD.MM.YY, with .N for a later build on the same day (03.10.26.2 comes
+// after 03.10.26).
 function versionKey(v) {
-    const m = String(v || '').trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
+    const m = String(v || '').trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?:\.(\d{1,2}))?$/);
     if (!m) return null;
     let year = parseInt(m[3], 10);
     if (year < 100) year += 2000;
-    return year * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[1], 10);
+    const build = m[4] ? parseInt(m[4], 10) : 1;
+    return (year * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[1], 10)) * 100 + build;
 }
 
 // -1 aparatul e mai vechi, 0 la fel, 1 aparatul e mai nou, null necomparabile
@@ -3316,3 +3394,122 @@ function adoptDeviceTrack(kmlText) {
     restoreChat().catch(() => {});
     maybeShowGuide();
 })();
+
+
+// =====================================================================
+// NOTIFICATIONS
+//
+// One switch turns them on and asks the browser at that moment, three more
+// choose what is worth a notification. They go through the service worker:
+// Android Chrome refuses `new Notification()` outright, which is why the old
+// code showed nothing there. Inside the GLYPH app from the store the native
+// side posts them instead (window.GlyphNative).
+// =====================================================================
+
+const NOTIFY_KEY = 'glyph_notify_v1';
+let notifyPrefs = { on: false, msg: true, alert: true, done: true, asked: false };
+
+function loadNotifyPrefs() {
+    try { Object.assign(notifyPrefs, JSON.parse(localStorage.getItem(NOTIFY_KEY) || '{}')); } catch (e) {}
+    const blocked = !window.GlyphNative && 'Notification' in window && Notification.permission === 'denied';
+    if (blocked) notifyPrefs.on = false;
+    if (!window.GlyphNative && 'Notification' in window && Notification.permission === 'granted' && !notifyPrefs.asked) {
+        notifyPrefs.on = true;      // allowed before this switch existed
+    }
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    set('ntf-on', notifyPrefs.on);
+    set('ntf-msg', notifyPrefs.msg);
+    set('ntf-alert', notifyPrefs.alert);
+    set('ntf-done', notifyPrefs.done);
+    // The three choices matter only once notifications are on, as on an iPhone.
+    document.querySelectorAll('.ntf-sub').forEach(r => r.classList.toggle('hidden', !notifyPrefs.on));
+    const foot = document.getElementById('ntf-foot');
+    if (foot) {
+        foot.innerText = blocked
+            ? 'Notifications are blocked for this site. Allow them in the browser\'s site settings, then switch this on.'
+            : (!window.GlyphNative && !('Notification' in window))
+              ? 'This browser cannot show notifications. Install the app, or use Chrome.'
+              : 'Alerts arrive while the app is in the background and GLYPH is connected.';
+    }
+}
+
+function storeNotifyPrefs() {
+    try { localStorage.setItem(NOTIFY_KEY, JSON.stringify(notifyPrefs)); } catch (e) {}
+}
+
+function saveNotifyPrefs() {
+    notifyPrefs.msg = document.getElementById('ntf-msg').checked;
+    notifyPrefs.alert = document.getElementById('ntf-alert').checked;
+    notifyPrefs.done = document.getElementById('ntf-done').checked;
+    storeNotifyPrefs();
+}
+
+async function setNotifyEnabled(on) {
+    notifyPrefs.asked = true;
+    if (on && !window.GlyphNative) {
+        if (!('Notification' in window)) {
+            showAlert('Not available', 'This browser cannot show notifications. Install GLYPH as an app, or open it in Chrome.');
+            on = false;
+        } else if (Notification.permission !== 'granted') {
+            let p = 'default';
+            try { p = await Notification.requestPermission(); } catch (e) {}
+            if (p !== 'granted') {
+                showToast('Notifications are blocked in the browser', 'warning');
+                on = false;
+            }
+        }
+    }
+    if (on && window.GlyphNative && window.GlyphNative.requestNotify) {
+        try { on = await window.GlyphNative.requestNotify(); } catch (e) { on = false; }
+    }
+    notifyPrefs.on = on;
+    storeNotifyPrefs();
+    loadNotifyPrefs();
+    if (on) showToast('Notifications on', 'success');
+}
+
+// Asked once, at the first connection, which is a tap and the moment they
+// start to matter.
+function maybeAskNotifyOnConnect() {
+    if (notifyPrefs.asked) return;
+    if (window.GlyphNative) { setNotifyEnabled(true); return; }
+    if (!('Notification' in window) || Notification.permission === 'denied') return;
+    setNotifyEnabled(true);
+}
+
+// kind: 'msg' | 'alert' | 'done'. Shown only when the app is not in view,
+// unless evenIfVisible (an SOS).
+function notify(kind, title, body, opts) {
+    opts = opts || {};
+    if (!notifyPrefs.on || !notifyPrefs[kind]) return;
+    const inView = document.visibilityState === 'visible' && (!document.hasFocus || document.hasFocus());
+    if (inView && !opts.evenIfVisible) return;
+
+    const tag = opts.tag || ('glyph-' + kind);
+    if (window.GlyphNative && window.GlyphNative.notify) {
+        try { window.GlyphNative.notify(title, body, kind, tag); } catch (e) {}
+        return;
+    }
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const options = {
+        body, tag, renotify: true,
+        icon: 'icon-192.png', badge: 'icon-192.png',
+        vibrate: kind === 'alert' ? [300, 120, 300, 120, 300] : [120, 60, 120],
+        requireInteraction: !!opts.urgent,
+        data: { tab: opts.tab || null }
+    };
+    const fallback = () => { try { new Notification(title, options); } catch (e) {} };
+    if (!('serviceWorker' in navigator)) { fallback(); return; }
+    navigator.serviceWorker.getRegistration()
+        .then(reg => { if (reg) reg.showNotification(title, options); else fallback(); })
+        .catch(fallback);
+}
+
+// Tapping a notification opens the screen it is about.
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data && e.data.type === 'open-tab' && e.data.tab) switchTab(e.data.tab);
+    });
+}
+
+loadNotifyPrefs();

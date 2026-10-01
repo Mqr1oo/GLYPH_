@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v9';
+const CACHE_VERSION = 'v10';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -21,6 +21,8 @@ const ASSETS = [
   './icon-192.png',
   './logo.svg',      // logo-ul, scos din pagina intr-un fisier separat
   './icon-512.png',  // FIX: lipsea din lista, iconul mare nu era disponibil offline
+  './glyph-books.js',
+  './books/index.json',
 
   // The map library and the fonts live next to the app now, not on a CDN, so
   // the first launch with no signal has everything. Map tiles are the only
@@ -95,7 +97,12 @@ async function trimTileCache() {
 const NET_WAIT_MS = 3000;
 
 function networkFirst(req, fallback) {
-  const network = fetch(req).then((res) => {
+  // no-cache: ask the server every time (a cheap 304 when nothing changed).
+  // Through the HTTP cache, a page published a minute ago kept coming back
+  // old for up to ten minutes, which looked like the update had not worked.
+  let fresh = req;
+  try { fresh = new Request(req, { cache: 'no-cache' }); } catch (e) { fresh = req; }
+  const network = fetch(fresh).then((res) => {
     if (res.ok) {
       const copy = res.clone();
       caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
@@ -183,10 +190,14 @@ self.addEventListener('fetch', (e) => {
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
+  const tab = event.notification.data && event.notification.data.tab;
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
-        if (client.url && 'focus' in client) return client.focus();
+        if (client.url && 'focus' in client) {
+          if (tab) client.postMessage({ type: 'open-tab', tab });
+          return client.focus();
+        }
       }
       // FIX: deschidea '/', care nu e neaparat aplicatia (ex. GitHub Pages
       // serveste proiectul dintr-un subfolder). Acum deschide pagina corecta.

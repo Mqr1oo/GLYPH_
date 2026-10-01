@@ -1,807 +1,753 @@
 /* glyph.css - styles for dashboard/glyph.html.
-   Kept out of the page so each part can be read and edited on its own. */
 
-/* ==========================================================================
-   GLYPH - aplicatia companion
-   Proiectata pentru telefon tinut in mana, cu o singura mana, pe teren:
-   tinte de atins mari, contrast puternic, cifrele importante mari si aliniate.
-   ========================================================================== */
+   Designed after the iPhone's own apps in dark appearance: true black behind,
+   grouped rounded sections like Settings, coloured icon squares, large titles,
+   segmented controls and switches, glass only on the floating layer (tab bar,
+   map controls, route panel). On an iPhone the system font is used; elsewhere
+   Inter, which shares its proportions. */
 
 :root{
-  --bg:#0B0C0E;
-  --surface:#15171A;
-  --surface-2:#1D2024;
-  --surface-3:#252A2F;
-  --line:#262A2F;
-  --line-soft:#1E2226;
+  /* iOS dark system colours */
+  --bg:#000000;
+  --surface:#1C1C1E;          /* secondarySystemGroupedBackground */
+  --surface-2:#2C2C2E;        /* tertiary */
+  --surface-3:#3A3A3C;
+  --line:rgba(84,84,88,.55);  /* separator */
+  --line-soft:rgba(84,84,88,.36);
+  --fill:rgba(118,118,128,.24);
+  --fill-2:rgba(118,118,128,.32);
 
-  --ink:#F0F2F4;
-  --ink-2:#9AA3AB;
-  --ink-3:#6B747C;
+  --ink:#FFFFFF;
+  --ink-2:rgba(235,235,245,.62);
+  --ink-3:rgba(235,235,245,.36);
 
-  --accent:#2E8DFF;
-  --accent-dim:#123258;
-  --ok:#35D07F;
-  --ok-dim:#0E2C1E;
-  --warn:#FFB020;
-  --danger:#FF5A4D;
-  --danger-dim:#331512;
+  --accent:#0A84FF;
+  --accent-dim:rgba(10,132,255,.18);
+  --ok:#30D158;
+  --ok-dim:rgba(48,209,88,.16);
+  --warn:#FF9F0A;
+  --danger:#FF453A;
+  --danger-dim:rgba(255,69,58,.16);
+  --indigo:#5E5CE6;
+  --teal:#64D2FF;
 
-  --r-sm:8px;
-  --r:12px;
-  --r-lg:18px;
+  --r-sm:10px;
+  --r:14px;
+  --r-lg:22px;
 
-  --header-h:56px;
+  --header-h:54px;
   --nav-h:62px;
-  /* Room the floating tab bar takes at the bottom, safe area included.
-     Anything that must stay visible sits above it. */
+  /* Room the floating tab bar takes at the bottom, safe area included. */
   --nav-space:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
 
-  /* The glass of the floating layer (tab bar, map tools, route panel).
-     Opaque enough that labels stay readable over the bright map tiles. */
-  --glass:rgba(23,26,30,.82);
-  --glass-solid:#1B1E22;
-  --glass-edge:rgba(255,255,255,.09);
-  --glass-shadow:0 10px 30px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.05) inset;
+  /* The glass of the floating layer. Opaque enough to read over bright map tiles. */
+  --glass:rgba(30,30,32,.78);
+  --glass-solid:#1C1C1E;
+  --glass-edge:rgba(255,255,255,.10);
+  --glass-shadow:0 12px 34px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.06) inset;
 
-  --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",system-ui,sans-serif;
+  --display:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",system-ui,sans-serif;
+  --rounded:ui-rounded,"SF Pro Rounded",-apple-system,"Inter",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;
 }
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-
 html,body{height:100%}
 body{
-  margin:0;
-  background:var(--bg);
-  color:var(--ink);
-  font-family:var(--sans);
-  font-size:15px;
-  line-height:1.45;
-  -webkit-font-smoothing:antialiased;
-  overscroll-behavior-y:none;
-  display:flex;
-  flex-direction:column;
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:17px;line-height:1.35;letter-spacing:-.01em;
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  overscroll-behavior-y:none;display:flex;flex-direction:column;
 }
+button{font-family:inherit}
+a{color:var(--accent);text-decoration:none}
+.hidden{display:none!important}
 
-/* ---------- antet ---------- */
+/* ---------- top bar ---------- */
 header{
-  height:var(--header-h);
-  padding:0 16px;
-  padding-top:env(safe-area-inset-top);
   height:calc(var(--header-h) + env(safe-area-inset-top));
-  background:rgba(11,12,14,.92);
-  backdrop-filter:blur(12px);
-  border-bottom:1px solid var(--line);
+  padding:env(safe-area-inset-top) 14px 0;
+  background:rgba(0,0,0,.72);
+  -webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);
+  border-bottom:.5px solid var(--line-soft);
   display:flex;align-items:center;justify-content:space-between;gap:12px;
   position:sticky;top:0;z-index:40;flex:0 0 auto;
 }
-/* flex:1 + overflow:hidden - fara ele numele si insignele se intindeau peste
-   butonul de ajutor, exact cum se vedea pe telefon. */
 .brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto;overflow:hidden}
 .brand > div{min-width:0;overflow:hidden}
-/* Logo-ul GLYPH, fisier SVG separat: ramane clar la orice marime si nu
-   umfla pagina asa cum o facea varianta lipita in cod (268 KB). */
-.brand img{width:32px;height:32px;display:block;flex:none}
-.brand-name{
-  font-weight:700;font-size:16px;letter-spacing:.12em;
-}
+.brand-name{font-family:var(--display);font-weight:700;font-size:17px;letter-spacing:.08em}
 .link-state{
   display:flex;align-items:center;gap:6px;min-width:0;
-  font-family:var(--mono);font-size:10px;letter-spacing:.08em;
-  color:var(--ink-3);text-transform:uppercase;
+  font-size:12px;color:var(--ink-2);letter-spacing:0;
 }
 #link-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#link-text.retrying{color:var(--warn);animation:recPulse 1.4s ease-in-out infinite}
 
-/* Indicatorul de inregistrare, mutat in antet: se vede din orice tab fara sa
-   mai stea o banda peste continut, si duce la harta cand il apesi. */
 .rec-chip{
-  display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;
-  padding:2px 8px 2px 6px;border-radius:6px;cursor:pointer;
-  background:rgba(255,90,77,.15);border:1px solid rgba(255,90,77,.45);
-  color:#FF8B80;font-family:var(--mono);font-size:9.5px;font-weight:700;
-  letter-spacing:.06em;
+  display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;min-width:0;overflow:hidden;
+  padding:2px 9px 2px 7px;border-radius:999px;cursor:pointer;border:0;
+  background:var(--danger-dim);color:var(--danger);
+  font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;
 }
-.rec-chip:active{background:rgba(255,90,77,.3)}
-/* Insigna se poate ingusta si taia cu trei puncte. Fara asta, flex:none o
-   facea sa impinga randul si sa treaca pe sub butonul DISCONNECT. */
-.rec-chip{min-width:0;overflow:hidden}
+.rec-chip:active{background:rgba(255,69,58,.3)}
 #rec-chip-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Cat inregistreaza, cuvantul CONNECTED cedeaza locul cifrelor. */
 body.is-recording #link-text{display:none}
 .rec-chip .rec-dot{width:6px;height:6px}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--ink-3);flex:0 0 auto}
-.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(53,208,127,.16)}
 
-/* ---------- the logo is the connect button ---------- */
+.sec-badge{
+  display:inline-flex;align-items:center;gap:3px;
+  padding:1px 7px;border-radius:999px;
+  font-size:10.5px;font-weight:600;letter-spacing:.02em;
+  background:var(--fill);color:var(--ink-2);
+}
+.sec-badge svg{width:9px;height:9px}
+.sec-badge.on{background:var(--ok-dim);color:var(--ok)}
+
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ink-3);flex:0 0 auto}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(48,209,88,.18)}
+
+/* the logo is the connect button */
 .logo-btn{
-  position:relative;flex:none;width:44px;height:44px;padding:0;
+  position:relative;flex:none;width:42px;height:42px;padding:0;
   background:none;border:0;cursor:pointer;display:grid;place-items:center;
 }
-.logo-btn img{width:30px;height:30px;display:block;opacity:.55;transition:opacity .2s}
+.logo-btn img{width:28px;height:28px;display:block;opacity:.5;transition:opacity .25s}
 .logo-btn.linked img{opacity:1}
 .logo-ring{
   position:absolute;inset:1px;border-radius:50%;
-  border:2px solid var(--surface-3);transition:border-color .25s, box-shadow .25s;
+  border:2px solid var(--surface-3);transition:border-color .25s,box-shadow .25s;
 }
-.logo-btn.linked .logo-ring{
-  border-color:var(--ok);box-shadow:0 0 0 3px rgba(53,208,127,.14);
-}
+.logo-btn.linked .logo-ring{border-color:var(--ok);box-shadow:0 0 0 3px rgba(48,209,88,.16)}
 .logo-btn.busy .logo-ring{border-color:var(--warn);animation:recPulse 1.2s ease-in-out infinite}
-/* A small power glyph while disconnected, so the logo reads as something to
-   press rather than decoration. It goes away once linked. */
 .logo-plug{
   position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;
-  color:var(--ink-3);background:var(--bg);border-radius:50%;padding:1px;
+  color:var(--ink-2);background:var(--bg);border-radius:50%;padding:1px;
 }
 .logo-btn.linked .logo-plug{display:none}
 .logo-btn:active{transform:scale(.94)}
 
-/* ---------- battery capsule ---------- */
+/* battery, drawn the way the status bar draws it */
 .batt-pill{
   position:relative;flex:0 0 auto;
-  display:inline-flex;align-items:center;justify-content:center;gap:3px;
-  width:56px;height:26px;padding:0 7px;
-  border-radius:999px;border:1.5px solid var(--ink-3);
-  background:var(--surface-2);color:var(--ink);cursor:pointer;overflow:hidden;
+  display:inline-flex;align-items:center;justify-content:center;gap:2px;
+  width:52px;height:24px;padding:0 6px;
+  border-radius:8px;border:1.5px solid rgba(235,235,245,.42);
+  background:transparent;color:var(--ink);cursor:pointer;overflow:hidden;
 }
-/* The nub on the end of a battery symbol. */
 .batt-pill::after{
   content:'';position:absolute;right:-4px;top:50%;transform:translateY(-50%);
-  width:3px;height:9px;border-radius:0 2px 2px 0;background:var(--ink-3);
+  width:3px;height:8px;border-radius:0 2px 2px 0;background:rgba(235,235,245,.42);
 }
 .batt-pill-fill{
-  position:absolute;left:0;top:0;bottom:0;width:0;
-  background:var(--ok);opacity:.5;transition:width .5s ease, background .3s;
+  position:absolute;left:2px;top:2px;bottom:2px;width:0;border-radius:4px;
+  background:rgba(235,235,245,.85);opacity:.3;transition:width .5s ease,background .3s;
+  max-width:calc(100% - 4px);
 }
-.batt-pill-fill.mid{background:var(--warn)}
-.batt-pill-fill.low{background:var(--danger)}
+.batt-pill-fill.mid{background:var(--warn);opacity:.55}
+.batt-pill-fill.low{background:var(--danger);opacity:.7}
 .batt-pill.low{border-color:var(--danger)}
 .batt-pill.low::after{background:var(--danger)}
-.batt-pill-num{
-  position:relative;font-family:var(--mono);font-size:12.5px;font-weight:700;
-  font-variant-numeric:tabular-nums;letter-spacing:-.02em;
-}
+.batt-pill-num{position:relative;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .batt-pill-bolt{position:relative;width:10px;height:10px;color:var(--ok);flex:none}
 .batt-pill.charging{border-color:var(--ok)}
 .batt-pill.charging::after{background:var(--ok)}
+.batt-pill.charging .batt-pill-fill{background:var(--ok);opacity:.55}
 
-/* ---------- zona de continut ---------- */
+/* ---------- content ---------- */
 .content{flex:1 1 auto;overflow:hidden;position:relative;isolation:isolate}
 .tab-pane{
-  position:absolute;inset:0;
-  overflow-y:auto;-webkit-overflow-scrolling:touch;
-  padding:6px 16px calc(var(--nav-space) + 20px);
-  display:none;
-  flex-direction:column;gap:14px;
+  position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:4px 16px calc(var(--nav-space) + 24px);
+  display:none;flex-direction:column;gap:22px;
 }
-.tab-pane.active{display:flex}
-.tab-pane.flush{padding:0}
-
-/* ---------- titlul fiecarui ecran ----------
-   Acelasi inceput pe Status, Comms, Files si Control: titlu mare, o linie
-   despre ce face ecranul. Harta e exceptia, cap la cap ca intr-o aplicatie
-   de harti. */
-.page-head{padding:10px 2px 4px}
-.page-head h1,.page-title{
-  margin:0;font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-.02em;color:var(--ink);
-}
-.page-head p{margin:4px 0 0;font-size:13.5px;color:var(--ink-3)}
-/* BUG REPARAT: tab-pane e flex-column, iar elementele flex se micsoreaza
-   implicit ca sa incapa in inaltimea disponibila. Cu multe carduri, ele se
-   turteau si continutul lor iesea afara (butoanele NORMAL/ECO/STEALTH taiate)
-   sau era tuns de overflow:hidden (lista de trasee), in loc ca pagina sa
-   deruleze. flex:0 0 auto le lasa inaltimea lor reala si derularea revine. */
+.tab-pane.active{display:flex;animation:paneIn .22s ease-out}
+.tab-pane.flush{padding:0;gap:0}
 .tab-pane > *{flex:0 0 auto}
+@keyframes paneIn{from{opacity:.4}to{opacity:1}}
 
-/* ---------- carduri ---------- */
-.card{
-  background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--r-lg);overflow:hidden;
+/* Large title, like every iPhone app's first screen. */
+.page-head{padding:8px 4px 0}
+.page-head h1,.page-title{
+  margin:0;font-family:var(--display);font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.025em;
 }
-.card-head{
-  display:flex;align-items:center;gap:9px;
-  padding:11px 16px;min-height:44px;
-  font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
-  color:var(--ink-3);border-bottom:1px solid var(--line-soft);
+.page-head p{margin:3px 0 0;font-size:15px;color:var(--ink-2)}
+
+/* ---------- grouped sections (Settings style) ---------- */
+.group{display:flex;flex-direction:column}
+.group-head{
+  display:flex;align-items:flex-end;gap:14px;min-height:22px;
+  padding:0 16px 7px;
+  font-size:13px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.02em;
 }
-/* Butonul din capul cardului se lipeste la dreapta prin flex, nu prin float:
-   cu float se suprapunea peste avertismentul "connect first". */
-.card-head .mini{margin-left:auto}
+.group-head > span:first-child{flex:1 1 auto;min-width:0}
+.group-foot{padding:7px 16px 0;font-size:13px;line-height:1.4;color:var(--ink-2)}
+.group-foot b{color:var(--ink);font-weight:600}
+/* Sections that talk to the device say so until it is connected. */
+.group.needs-link .group-head::after{
+  content:'Not connected';order:2;text-transform:none;letter-spacing:0;
+  font-size:12px;color:var(--warn);white-space:nowrap;
+}
+.group.needs-link.linked .group-head::after{content:none}
+/* Header buttons that talk to the device wait for the link. */
+.group.needs-link:not(.linked) .group-head .link-btn{display:none}
+
+.card{background:var(--surface);border-radius:var(--r-lg);overflow:hidden}
 .rows{display:flex;flex-direction:column}
 .row{
-  display:flex;align-items:center;justify-content:space-between;gap:14px;
-  padding:13px 16px;border-bottom:1px solid var(--line-soft);min-height:52px;
+  position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:11px 16px;min-height:50px;
 }
-.row:last-child{border-bottom:0}
-.row-label{color:var(--ink-2);font-size:14px}
+/* Inset hairline between rows, starting after the icon like on an iPhone. */
+.row + .row::before{
+  content:'';position:absolute;top:0;right:0;left:16px;height:.5px;background:var(--line);
+}
+.row:has(.sq) + .row::before{left:58px}
+.row-label{display:flex;align-items:center;gap:13px;color:var(--ink);font-size:17px;min-width:0}
 .row-value{
-  font-family:var(--mono);font-size:15px;font-weight:500;
-  font-variant-numeric:tabular-nums;text-align:right;
-  overflow-wrap:anywhere;
+  font-size:17px;color:var(--ink-2);text-align:right;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
 }
-.row-value.big{font-size:20px;font-weight:700}
+.row-value.big{font-size:20px;font-weight:600;color:var(--ink)}
 .row-value.muted{color:var(--ink-3)}
 .row-value.good{color:var(--ok)}
 .row-value.bad{color:var(--danger)}
-.row.stack{flex-direction:column;align-items:stretch;gap:6px}
+.row.stack{flex-direction:column;align-items:stretch;gap:4px}
+.row.stack .row-value{text-align:left;font-size:16px}
 
-/* ---------- Status: the live numbers as tiles ---------- */
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* Coloured icon squares, like the Settings app. */
+.sq{
+  width:29px;height:29px;border-radius:8px;flex:0 0 auto;
+  display:inline-grid;place-items:center;color:#fff;background:#8E8E93;font-style:normal;
+}
+.sq svg{width:17px;height:17px}
+.sq.red{background:var(--danger)}
+.sq.green{background:var(--ok)}
+.sq.blue{background:var(--accent)}
+.sq.orange{background:var(--warn)}
+.sq.gray{background:#8E8E93}
+.sq.indigo{background:var(--indigo)}
+.sq.teal{background:#32ADE6}
+
+/* ---------- Status tiles: widget style ---------- */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .tile{
-  position:relative;overflow:hidden;
-  background:linear-gradient(165deg,var(--surface-2),var(--surface) 70%);
-  border:1px solid var(--line);border-radius:var(--r-lg);
-  padding:13px 15px 12px;min-height:96px;
+  position:relative;overflow:hidden;background:var(--surface);
+  border-radius:var(--r-lg);padding:14px 16px 13px;min-height:108px;
   display:flex;flex-direction:column;
 }
 .tile-label{
   display:flex;align-items:center;gap:6px;
-  font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
-  color:var(--ink-3);
+  font-size:13px;font-weight:600;color:var(--ink-2);
 }
-.tile-label svg{width:13px;height:13px;flex:none;opacity:.9}
+.tile-label svg{width:14px;height:14px;flex:none}
 .tile-value{
   margin-top:auto;padding-top:8px;
-  font-family:var(--mono);font-size:26px;font-weight:700;line-height:1.05;
-  font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--ink);
+  font-family:var(--rounded);font-size:32px;font-weight:600;line-height:1.05;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .tile-sub{
-  margin-top:4px;min-height:14px;
-  font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  margin-top:3px;min-height:16px;font-size:12.5px;color:var(--ink-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;
 }
 .tile-sub.good{color:var(--ok)}
 .tile-sub.warn{color:var(--warn)}
-.tile.t-time  .tile-label svg{color:var(--accent)}
-.tile.t-sats  .tile-label svg{color:var(--ok)}
-.tile.t-temp  .tile-label svg{color:var(--warn)}
-.tile.t-hum   .tile-label svg{color:#59C2FF}
-.pos-block{padding:14px 16px 15px}
+.tile.t-time .tile-label{color:var(--accent)}
+.tile.t-sats .tile-label{color:var(--ok)}
+.tile.t-temp .tile-label{color:var(--warn)}
+.tile.t-hum  .tile-label{color:var(--teal)}
+
+.pos-block{padding:14px 16px}
 .pos-block .row-value{
-  display:block;text-align:left;font-size:17px;font-weight:600;letter-spacing:-.01em;
+  display:block;text-align:left;font-family:var(--rounded);
+  font-size:21px;font-weight:600;color:var(--ink);letter-spacing:-.01em;
 }
-.pos-hint{margin-top:6px;font-size:12px;color:var(--ink-3)}
-.row.stack .row-value{text-align:left;font-size:16px}
+.pos-block .row-value.muted{color:var(--ink-3);font-weight:500}
 
 .pill{
   display:inline-flex;align-items:center;gap:6px;
-  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;
-  padding:4px 9px;border-radius:999px;text-transform:uppercase;white-space:nowrap;
-  background:var(--surface-3);color:var(--ink-3);
+  font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap;
+  background:var(--fill);color:var(--ink-2);
 }
 .pill.rec{background:var(--danger-dim);color:var(--danger)}
 .pill.ok{background:var(--ok-dim);color:var(--ok)}
-@keyframes blip{0%,100%{opacity:1}50%{opacity:.35}}
 .pill.rec .dot{background:currentColor;animation:blip 1.4s infinite}
+@keyframes blip{0%,100%{opacity:1}50%{opacity:.35}}
 
-/* ---------- comutator cu doua/trei stari ---------- */
+/* ---------- segmented control ---------- */
 .seg{
-  display:flex;background:var(--surface-2);border:1px solid var(--line);
-  border-radius:10px;padding:3px;gap:3px;
+  display:flex;position:relative;background:var(--fill);
+  border-radius:10px;padding:2px;gap:2px;
 }
 .seg button{
-  flex:1;min-height:38px;padding:0 10px;border:0;border-radius:8px;
-  background:transparent;color:var(--ink-3);
-  font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:.03em;
-  cursor:pointer;transition:.15s;
+  flex:1;min-height:32px;padding:0 10px;border:0;border-radius:8px;
+  background:transparent;color:var(--ink);
+  font-size:14px;font-weight:500;cursor:pointer;transition:background .2s,color .2s;
 }
-.seg button.active{background:var(--accent);color:#fff}
-.seg button.active.secure-on{background:var(--ok);color:#04220F}
+.seg button.active{background:#636366;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+.seg button.active.secure-on{background:var(--ok);color:#00230B}
+.seg button:disabled{opacity:.4}
+.seg-card{min-height:40px}
+.seg-card button{min-height:36px;font-size:15px}
 
-/* ---------- mesaje ---------- */
+/* ---------- switches ---------- */
+.switch{position:relative;flex:none;width:51px;height:31px}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
+.switch span{
+  position:absolute;inset:0;border-radius:999px;background:var(--fill-2);transition:background .2s;
+}
+.switch span::after{
+  content:'';position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;
+  background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.3);transition:transform .22s cubic-bezier(.3,.7,.3,1);
+}
+.switch input:checked + span{background:var(--ok)}
+.switch input:checked + span::after{transform:translateX(20px)}
+.switch input:disabled + span{opacity:.45}
+.switch-row{cursor:pointer}
+
+/* ---------- messages (iMessage style) ---------- */
 #tab-comms{display:none}
 #tab-comms.active{display:flex}
+#tab-comms{padding-bottom:var(--nav-space)}
 .comms-top{
-  padding:16px 16px 12px;border-bottom:1px solid var(--line-soft);
-  display:flex;align-items:center;gap:10px;flex:0 0 auto;background:var(--bg);
+  padding:8px 16px 10px;display:flex;align-items:center;gap:10px;flex:0 0 auto;
 }
 .comms-top .page-title{margin-right:auto}
-.comms-top .seg{flex:0 1 190px}
-.comms-top .seg button{font-size:12px;padding:0 8px}
-/* The pane ends above the floating bar, so the message field is never under it. */
-#tab-comms{padding-bottom:var(--nav-space)}
-.comms-label{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.comms-top .seg{flex:0 1 180px}
+.comms-top .seg button{font-size:13px}
 .messages{
   flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
-  padding:16px;display:flex;flex-direction:column;gap:10px;
+  padding:12px 14px;display:flex;flex-direction:column;gap:6px;
 }
 .msg{
-  max-width:82%;padding:10px 13px;border-radius:16px;
-  font-size:14.5px;line-height:1.4;overflow-wrap:anywhere;
+  max-width:78%;padding:8px 13px;border-radius:19px;
+  font-size:16.5px;line-height:1.3;overflow-wrap:anywhere;
 }
-.msg.rx{align-self:flex-start;background:var(--surface-2);border-bottom-left-radius:5px}
-.msg.tx{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px}
-.msg.tx.secure{background:var(--ok);color:#04220F}
+.msg.rx{align-self:flex-start;background:#26252A}
+.msg.tx{align-self:flex-end;background:var(--accent);color:#fff}
+.msg.tx.secure{background:var(--ok);color:#fff}
 .msg.sys-alert{
-  align-self:stretch;max-width:100%;background:var(--danger-dim);
-  border:1px solid rgba(255,90,77,.3);color:#FFC9C3;text-align:center;
+  align-self:center;max-width:92%;background:transparent;color:var(--ink-2);
+  font-size:12.5px;text-align:center;padding:6px 10px;
 }
+.msg.sys-alert .msg-username{display:none}
 .msg-username{
-  display:block;font-family:var(--mono);font-size:10.5px;font-weight:700;
-  letter-spacing:.06em;text-transform:uppercase;opacity:.75;margin-bottom:3px;
+  display:block;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:2px;
 }
-.chat-empty{
-  margin:auto;text-align:center;color:var(--ink-3);font-size:14px;padding:40px 20px;
-}
+.msg.tx .msg-username{color:rgba(255,255,255,.75)}
+.msg-status{display:block;margin-top:3px;font-size:11px;color:rgba(255,255,255,.7);text-align:right}
+.msg-status.sent{color:rgba(255,255,255,.85)}
+.msg-status.failed{color:#FFE1DE;font-weight:700}
+.msg-status.unknown{color:rgba(255,255,255,.6)}
+.msg-status.heard{color:#E2FFEA;font-weight:700}
+.chat-empty{margin:auto;text-align:center;color:var(--ink-3);font-size:15px;padding:40px 20px}
+
 .input-row{
-  flex:0 0 auto;display:flex;gap:10px;padding:12px 16px;
-  border-top:1px solid var(--line);background:var(--bg);
+  flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 12px 10px;
+  background:rgba(0,0,0,.72);
 }
 .input-box{
-  flex:1;min-width:0;min-height:46px;padding:0 16px;
-  background:var(--surface-2);border:1px solid var(--line);border-radius:999px;
-  color:var(--ink);font-family:var(--sans);font-size:16px;outline:none;
+  flex:1;min-width:0;min-height:38px;padding:0 15px;
+  background:transparent;border:1px solid var(--surface-3);border-radius:999px;
+  color:var(--ink);font-family:var(--sans);font-size:17px;outline:none;
 }
-.input-box:focus{border-color:var(--accent)}
+.input-box:focus{border-color:#545458}
 .input-box::placeholder{color:var(--ink-3)}
 .btn-send{
-  width:46px;height:46px;flex:0 0 auto;border:0;border-radius:50%;
+  width:34px;height:34px;flex:0 0 auto;border:0;border-radius:50%;
   background:var(--accent);color:#fff;display:grid;place-items:center;cursor:pointer;
 }
-.btn-send.secure{background:var(--ok);color:#04220F}
+.btn-send.secure{background:var(--ok)}
 .btn-send svg{width:20px;height:20px;fill:currentColor}
-.btn-send:active{transform:scale(.94)}
+.btn-send:active{transform:scale(.92)}
 
-/* ---------- comenzi ---------- */
-.field{padding:13px 16px;border-bottom:1px solid var(--line-soft)}
-.field:last-child{border-bottom:0}
-.field-label{font-size:13px;color:var(--ink-2);margin-bottom:9px}
-.field-row{display:flex;gap:10px}
+.search-wrap{max-height:0;overflow:hidden;transition:max-height .2s ease;flex:none}
+.search-wrap.open{max-height:64px;padding:0 14px 8px}
+.search-wrap .input-box{background:var(--fill);border:0;border-radius:10px;min-height:36px}
+.quick-bar{
+  display:flex;gap:7px;overflow-x:auto;flex:none;
+  padding:6px 12px 2px;scrollbar-width:none;
+}
+.quick-bar::-webkit-scrollbar{display:none}
+.chip{
+  flex:none;min-height:32px;padding:0 13px;border-radius:999px;white-space:nowrap;
+  background:var(--surface-2);border:0;color:var(--ink);
+  font-size:14px;font-weight:500;cursor:pointer;
+}
+.chip:active{background:var(--accent)}
+
+/* ---------- fields and buttons ---------- */
+.field{padding:12px 16px}
+.field + .field{border-top:.5px solid var(--line)}
+.field-label{font-size:13px;color:var(--ink-2);margin-bottom:8px}
+.field-row{display:flex;gap:10px;align-items:center}
 .text-input{
-  /* min-width:0 - an <input> keeps an intrinsic width of ~20 characters, so
-     in a flex row it refused to shrink and pushed SAVE out of the card on a
-     narrow phone. */
   flex:1;min-width:0;min-height:44px;padding:0 14px;
-  background:var(--surface-2);border:1px solid var(--line);border-radius:10px;
-  color:var(--ink);font-family:var(--mono);font-size:16px;outline:none;
+  background:var(--fill);border:0;border-radius:12px;
+  color:var(--ink);font-family:var(--sans);font-size:17px;outline:none;
 }
-.text-input:focus{border-color:var(--accent)}
-.text-input::placeholder{color:var(--ink-3);font-family:var(--sans)}
+.text-input:focus{box-shadow:0 0 0 2px var(--accent) inset}
+.text-input::placeholder{color:var(--ink-3)}
 .btn{
-  min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;
-  background:var(--surface-2);color:var(--ink);
-  font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:.03em;
-  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
-  transition:.15s;white-space:nowrap;
+  min-height:44px;padding:0 18px;border:0;border-radius:999px;
+  background:var(--fill);color:var(--accent);
+  font-size:16px;font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  transition:transform .12s,opacity .15s;white-space:nowrap;
 }
-.btn:active{transform:scale(.97)}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.danger{background:var(--danger-dim);border-color:rgba(255,90,77,.35);color:var(--danger)}
+.btn:active{transform:scale(.97);opacity:.85}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.danger{background:var(--danger-dim);color:var(--danger)}
 .btn.wide{width:100%}
-.btn svg{width:16px;height:16px;flex:0 0 auto}
+.btn:disabled{opacity:.4}
+.btn svg{width:17px;height:17px;flex:0 0 auto}
 
-.btn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:14px 16px}
-.btn-hw{
-  min-height:64px;flex-direction:column;gap:3px;
-  background:var(--surface-2);border:1px solid var(--line);border-radius:12px;
-  color:var(--ink);font-family:var(--sans);font-weight:600;font-size:14px;
-  display:flex;align-items:center;justify-content:center;cursor:pointer;
+/* A plain blue word, the way iOS puts buttons in section headers. */
+.link-btn{
+  flex:none;border:0;background:none;padding:2px 0;cursor:pointer;
+  color:var(--accent);font-size:15px;font-weight:400;text-transform:none;letter-spacing:0;
 }
-.btn-hw:active{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn-hw span{font-family:var(--mono);font-size:10px;color:var(--ink-3);font-weight:500}
-.btn-hw:active span{color:rgba(255,255,255,.8)}
-.action-list{display:flex;flex-direction:column;gap:9px;padding:14px 16px}
+.link-btn:disabled{opacity:.35;cursor:default}
+.link-btn.danger{color:var(--danger)}
+.link-btn:active{opacity:.5}
+
+/* ---------- action rows ---------- */
+.action-list{display:flex;flex-direction:column}
 .action{
-  display:flex;align-items:center;gap:13px;width:100%;
-  min-height:56px;padding:0 15px;text-align:left;
-  background:var(--surface-2);border:1px solid var(--line);border-radius:12px;
-  color:var(--ink);font-family:var(--sans);font-size:15px;font-weight:500;cursor:pointer;
+  position:relative;display:flex;align-items:center;gap:13px;width:100%;
+  min-height:54px;padding:10px 16px;text-align:left;
+  background:transparent;border:0;color:var(--ink);font-size:17px;cursor:pointer;
 }
-.action:active{transform:scale(.985);background:var(--surface-3);border-color:var(--ink-3)}
-/* Sageata din dreapta: fara ea randurile arata ca niste casute de informatii,
-   nu ca butoane - exact reprosul primit. */
+.action + .action::before,
+.list-body + .action::before{
+  content:'';position:absolute;top:0;right:0;left:58px;height:.5px;background:var(--line);
+}
+.action:active{background:var(--surface-2)}
+/* Chevron, so a row reads as something to tap. */
 .action::after{
-  content:'';margin-left:auto;flex:none;width:7px;height:7px;
+  content:'';margin-left:auto;flex:none;width:8px;height:8px;
   border-right:2px solid var(--ink-3);border-top:2px solid var(--ink-3);
-  transform:rotate(45deg);opacity:.75;
+  transform:rotate(45deg);
 }
-/* Deconectat, comenzile catre aparat nu au ce sa faca: se vede ca sunt stinse
-   in loc sa para ca aplicatia nu raspunde. */
-.action:disabled,.btn-hw:disabled{opacity:.38;cursor:not-allowed}
-.action:disabled:active,.btn-hw:disabled:active{transform:none;background:var(--surface-2)}
-.card.needs-link .card-head::after{
-  content:'connect first';margin-left:auto;text-transform:none;letter-spacing:0;
-  font-family:var(--mono);font-size:10px;color:var(--warn);white-space:nowrap;
-  padding:3px 8px;border-radius:999px;background:rgba(255,176,32,.1);
-}
-/* Cand exista si un buton, el ia locul din dreapta si textul sta langa titlu. */
-.card.needs-link .card-head:has(.mini)::after{margin-left:0}
-.card.needs-link.linked .card-head::after{content:''}
-.action .ico{
-  width:34px;height:34px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;
-  background:var(--surface-3);color:var(--ink-2);
-}
+.action:disabled{opacity:.4;cursor:not-allowed}
+.action:disabled:active{background:transparent}
+.action .ico{width:29px;height:29px;border-radius:8px;flex:0 0 auto;display:grid;place-items:center;color:#fff;background:#8E8E93}
 .action .ico svg{width:17px;height:17px}
-.action.warn .ico{background:var(--danger-dim);color:var(--danger)}
 .action.warn{color:var(--danger)}
-.action .sub{display:block;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);font-weight:400;margin-top:1px}
+.action .sub{display:block;font-size:13px;color:var(--ink-2);margin-top:1px}
 
-/* ---------- harta ---------- */
+/* ---------- lists ---------- */
+.list-body{padding:0}
+.file-row{position:relative;display:flex;align-items:center;gap:10px;padding:11px 16px;min-height:56px}
+.file-row + .file-row::before{
+  content:'';position:absolute;top:0;right:0;left:16px;height:.5px;background:var(--line);
+}
+.file-main{flex:1;min-width:0}
+.file-name{font-size:16px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-sub{font-size:13px;color:var(--ink-2);margin-top:1px;font-variant-numeric:tabular-nums}
+.file-badge{
+  flex:none;font-size:12px;font-weight:600;color:var(--ok);padding:3px 9px;border-radius:999px;background:var(--ok-dim);
+}
+.mini{
+  flex:none;min-height:30px;padding:0 13px;border-radius:999px;
+  background:var(--fill);border:0;color:var(--accent);
+  font-size:14px;font-weight:600;cursor:pointer;
+}
+.mini:active{opacity:.6}
+.mini.danger{color:var(--danger)}
+.mini:disabled{opacity:.35;cursor:not-allowed}
+.empty{padding:22px 18px;text-align:center;color:var(--ink-2);font-size:14px;line-height:1.5}
+
+/* ---------- progress ---------- */
+.dl-bar{padding:12px 16px;position:relative}
+.dl-bar::before{content:'';position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--line)}
+.dl-top{display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:13px;color:var(--ink-2)}
+.dl-top span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl-track{height:4px;border-radius:2px;background:var(--fill);overflow:hidden}
+.dl-fill{height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .2s}
+.sheet .dl-bar{padding:4px 0 0}
+.sheet .dl-bar::before{display:none}
+
+.offline-note{
+  display:none;align-items:flex-start;gap:9px;
+  background:rgba(255,159,10,.12);border-radius:12px;padding:10px 12px;
+  font-size:13px;line-height:1.4;color:#FFD9A0;
+}
+.offline-note.show{display:flex}
+.card > .offline-note{margin:12px 16px 4px}
+.offline-note svg{width:16px;height:16px;flex:0 0 auto;margin-top:1px}
+
+/* ---------- map ---------- */
 #tab-map{display:none}
 #tab-map.active{display:flex}
 .map-wrap{position:relative;flex:1 1 auto;min-height:0}
-#map{position:absolute;inset:0;background:var(--surface-2)}
-.leaflet-container{background:var(--surface-2);font-family:var(--sans)}
+#map{position:absolute;inset:0;background:#1a1a1a}
+.leaflet-container{background:#1a1a1a;font-family:var(--sans)}
+/* Dark map: the street tiles inverted and turned back to their hues. Water
+   stays blue, parks green, the glare is gone at night. Satellite is untouched. */
+.map-dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.88) saturate(.75)}
+.leaflet-control-zoom{border:0!important;box-shadow:var(--glass-shadow)!important;border-radius:12px!important;overflow:hidden}
 .leaflet-control-zoom a{
-  background:var(--surface)!important;color:var(--ink)!important;
-  border-color:var(--line)!important;
+  background:var(--glass)!important;color:var(--ink)!important;border-color:var(--line)!important;
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+  width:40px!important;height:40px!important;line-height:40px!important;
 }
+.leaflet-control-attribution{
+  background:rgba(0,0,0,.55)!important;color:var(--ink-2)!important;border-radius:6px 0 0 0;font-size:10px;
+}
+.leaflet-control-attribution a{color:var(--ink-2)!important}
 .map-fail{
-  position:absolute;inset:0;display:none;
-  flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  padding:32px;text-align:center;color:var(--ink-3);background:var(--bg);
+  position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  padding:32px;text-align:center;color:var(--ink-2);background:var(--bg);
 }
 .map-fail.show{display:flex}
-.map-fail strong{color:var(--ink);font-size:16px}
+.map-fail strong{color:var(--ink);font-size:17px}
 
 .map-tools{
-  position:absolute;top:12px;right:12px;z-index:500;display:flex;flex-direction:column;gap:8px;
+  position:absolute;top:calc(12px);right:12px;z-index:500;display:flex;flex-direction:column;gap:10px;
+}
+.map-group{
+  display:flex;flex-direction:column;border-radius:14px;overflow:hidden;
+  background:var(--glass);border:.5px solid var(--glass-edge);
+  -webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:0 8px 22px rgba(0,0,0,.4);
 }
 .map-tool{
-  width:44px;height:44px;border-radius:14px;border:1px solid var(--glass-edge);
-  background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);
-  box-shadow:0 6px 18px rgba(0,0,0,.35);
-  color:var(--ink);display:grid;place-items:center;cursor:pointer;
+  position:relative;width:46px;height:46px;border:0;background:transparent;
+  color:var(--accent);display:grid;place-items:center;cursor:pointer;
 }
-.map-tool svg{width:19px;height:19px}
-.map-tool:active{background:var(--accent);border-color:var(--accent);color:#fff}
+.map-tool + .map-tool::before{content:'';position:absolute;top:0;left:8px;right:8px;height:.5px;background:var(--line)}
+.map-tool svg{width:21px;height:21px}
+.map-tool:active{background:rgba(255,255,255,.08)}
+.map-tool.editing{background:var(--accent);color:#fff}
+.map-tool.on{color:var(--accent)}
+.map-tool.on svg{filter:drop-shadow(0 0 6px rgba(10,132,255,.6))}
+.map-tool:not(.on)#btn-follow{color:var(--ink-2)}
 
 .map-stats{
   position:absolute;top:12px;left:12px;z-index:500;
-  background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);
-  border:1px solid var(--glass-edge);border-radius:14px;padding:8px 13px;
-  box-shadow:0 6px 18px rgba(0,0,0,.35);
+  background:var(--glass);border:.5px solid var(--glass-edge);border-radius:14px;padding:7px 13px;
+  -webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:0 8px 22px rgba(0,0,0,.4);
 }
-/* Leaflet's zoom buttons and credits sit above the floating tab bar. */
+.map-stats .k{font-size:11px;font-weight:600;color:var(--ink-2)}
+.map-stats .v{font-family:var(--rounded);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
 #tab-map .leaflet-bottom{bottom:calc(var(--nav-space) + 4px)}
-.map-stats .k{font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
-.map-stats .v{font-family:var(--mono);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 
+/* Route panel: a floating sheet above the tab bar. */
 .sheet{
-  /* A floating panel above the tab bar, so the map runs under both. */
-  position:absolute;z-index:1100;left:12px;right:12px;
+  position:absolute;z-index:1100;left:10px;right:10px;
   bottom:calc(var(--nav-space) + 8px);max-width:520px;margin:0 auto;
-  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
-  border:1px solid var(--glass-edge);border-radius:24px;box-shadow:var(--glass-shadow);
-  padding:6px 14px 14px;display:flex;flex-direction:column;gap:11px;
+  background:var(--glass);border:.5px solid var(--glass-edge);border-radius:28px;box-shadow:var(--glass-shadow);
+  -webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%);
+  padding:4px 14px 14px;display:flex;flex-direction:column;gap:10px;
   max-height:calc(100% - var(--nav-space) - 80px);overflow-y:auto;
+  animation:sheetIn .28s cubic-bezier(.3,.7,.3,1);
 }
-.sheet-grip{
-  display:block;width:100%;border:0;background:none;padding:7px 0 4px;cursor:pointer;
-  -webkit-tap-highlight-color:transparent;
-}
-.sheet-grip::before{
-  content:'';display:block;width:38px;height:4px;border-radius:2px;
-  background:var(--surface-3);margin:0 auto;transition:background .15s;
-}
-.sheet-grip:active::before{background:var(--accent)}
-/* Restrans: raman doar cele doua butoane de mod, harta primeste restul ecranului. */
-/* Ascuns de tot: harta ia tot ecranul. Uneltele de traseu se cheama cu
-   butonul-creion de pe harta, cand chiar vrei sa desenezi ceva. */
-.sheet{transition:max-height .22s ease}
+@keyframes sheetIn{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 .sheet.gone{display:none}
-.map-tool.editing{background:var(--accent);border-color:var(--accent);color:#fff}
+.sheet-grip{display:block;width:100%;border:0;background:none;padding:8px 0 4px;cursor:pointer}
+.sheet-grip::before{content:'';display:block;width:36px;height:5px;border-radius:3px;background:var(--surface-3);margin:0 auto}
 .sheet-row{display:flex;gap:9px}
 .sheet-row > *{flex:1}
-.hidden{display:none!important}
-.offline-note{
-  display:none;align-items:center;gap:9px;
-  background:var(--danger-dim);border:1px solid rgba(255,90,77,.28);
-  border-radius:10px;padding:10px 12px;font-size:13px;color:#FFC9C3;
-}
-.offline-note.show{display:flex}
-.offline-note svg{width:16px;height:16px;flex:0 0 auto}
+.sheet .text-input{background:rgba(118,118,128,.3)}
 
-/* ---------- bara de jos ---------- */
+/* ---------- floating tab bar ---------- */
 .bottom-nav{
   position:fixed;z-index:700;
   left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
-  max-width:520px;margin:0 auto;height:var(--nav-h);
-  display:flex;padding:5px;border-radius:999px;
-  background:var(--glass);border:1px solid var(--glass-edge);
-  -webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
+  max-width:500px;margin:0 auto;height:var(--nav-h);
+  display:flex;padding:4px;border-radius:999px;
+  background:var(--glass);border:.5px solid var(--glass-edge);
+  -webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);
   box-shadow:var(--glass-shadow);
 }
 .nav-btn{
   flex:1;min-width:0;border:0;background:none;cursor:pointer;border-radius:999px;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-  color:var(--ink-2);font-family:var(--sans);font-size:10.5px;font-weight:600;letter-spacing:.01em;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  color:var(--ink);font-size:10.5px;font-weight:600;
   transition:color .2s;position:relative;z-index:1;
 }
 .nav-btn span{white-space:nowrap}
 .nav-btn.active{color:var(--accent)}
 .nav-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.nav-icon{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;
-  stroke-linecap:round;stroke-linejoin:round}
-.nav-btn.active .nav-icon{stroke-width:2.3}
-/* The active tab's pill. Positioned by JS (positionNavPill) under the active
-   button and slid between tabs. */
+.nav-icon{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
+.nav-btn.active .nav-icon{stroke-width:2.2}
+.nav-btn:active .nav-icon{transform:scale(.88)}
+/* The lighter pill under the active tab, slid between tabs by positionNavPill. */
 .nav-pill{
-  position:absolute;top:5px;bottom:5px;left:0;width:0;border-radius:999px;
-  background:rgba(46,141,255,.17);box-shadow:0 0 0 1px rgba(46,141,255,.22) inset;
-  transition:transform .32s cubic-bezier(.32,.72,0,1),width .32s cubic-bezier(.32,.72,0,1);
+  position:absolute;top:4px;bottom:4px;left:0;width:0;border-radius:999px;
+  background:rgba(255,255,255,.12);
+  transition:transform .34s cubic-bezier(.32,.72,0,1),width .34s cubic-bezier(.32,.72,0,1);
   pointer-events:none;
 }
-.nav-btn:active .nav-icon{transform:scale(.9)}
-.nav-icon{transition:transform .12s}
-/* Without backdrop blur, or when transparency is turned down, the glass
-   becomes a solid surface so the labels never sit on busy content. */
+@media (max-width:350px){ .nav-btn{font-size:9.5px} .nav-icon{width:21px;height:21px} }
+
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .bottom-nav{background:var(--glass-solid)}
+  .bottom-nav,.map-group,.map-stats,.sheet,header{background:var(--glass-solid)}
 }
 @media (prefers-reduced-transparency:reduce){
-  .bottom-nav,.map-tool,.map-stats,.sheet{background:var(--glass-solid);
+  .bottom-nav,.map-group,.map-stats,.sheet,header{background:var(--glass-solid);
     -webkit-backdrop-filter:none;backdrop-filter:none}
 }
-@media (prefers-reduced-motion:reduce){ .nav-pill{transition:none} }
 
-/* ---------- ferestre ---------- */
+/* ---------- alerts (iOS alert sheet) ---------- */
 .modal-bg{
-  position:fixed;inset:0;background:rgba(0,0,0,.66);backdrop-filter:blur(5px);
+  position:fixed;inset:0;background:rgba(0,0,0,.5);
   display:flex;align-items:center;justify-content:center;padding:24px;
-  z-index:900;opacity:0;pointer-events:none;transition:.2s;
+  z-index:900;opacity:0;pointer-events:none;transition:opacity .2s;
 }
 .modal-bg.show{opacity:1;pointer-events:auto}
 .modal-box{
-  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
-  padding:22px;width:100%;max-width:340px;text-align:center;
-  transform:scale(.95);transition:.2s;
+  width:100%;max-width:300px;text-align:center;overflow:hidden;
+  background:rgba(44,44,46,.92);border-radius:24px;
+  -webkit-backdrop-filter:blur(30px) saturate(160%);backdrop-filter:blur(30px) saturate(160%);
+  transform:scale(1.08);transition:transform .22s cubic-bezier(.3,.7,.3,1);
 }
 .modal-bg.show .modal-box{transform:scale(1)}
-.modal-title{font-size:17px;font-weight:600;margin-bottom:8px}
-.modal-text{font-size:14px;color:var(--ink-2);margin-bottom:20px;line-height:1.5}
-.modal-buttons{display:flex;gap:10px}
+.modal-title{font-size:17px;font-weight:600;padding:20px 18px 4px}
+.modal-text{font-size:13.5px;color:var(--ink);opacity:.85;padding:0 18px 18px;line-height:1.4}
+.modal-text b{font-weight:600}
+.modal-buttons{display:flex;border-top:.5px solid var(--line)}
 .m-btn{
-  flex:1;min-height:46px;border:0;border-radius:11px;
-  font-family:var(--sans);font-size:14px;font-weight:600;cursor:pointer;
+  flex:1;min-height:46px;border:0;background:transparent;
+  font-size:17px;cursor:pointer;color:var(--accent);
 }
-.m-btn.ok{background:var(--accent);color:#fff}
-.m-btn.cancel{background:var(--surface-2);color:var(--ink)}
+.m-btn + .m-btn{border-left:.5px solid var(--line)}
+.m-btn.ok{font-weight:600}
+.m-btn.cancel{font-weight:400}
+.m-btn:active{background:rgba(255,255,255,.08)}
 
-/* ---------- insigna de mod din antet ---------- */
-.sec-badge{
-  display:inline-flex;align-items:center;gap:3px;margin-left:7px;
-  padding:1px 6px;border-radius:5px;
-  font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.06em;
-  background:var(--surface-3);color:var(--ink-3);border:1px solid var(--line);
-}
-.sec-badge svg{width:9px;height:9px}
-.sec-badge.on{background:rgba(53,208,127,.14);color:var(--ok);border-color:rgba(53,208,127,.4)}
-
-/* Punctul rosu care pulseaza, folosit in insigna de inregistrare din antet. */
+/* ---------- misc ---------- */
 .rec-dot{
   width:10px;height:10px;border-radius:50%;background:var(--danger);flex:none;
   animation:recPulse 1.6s ease-in-out infinite;
 }
 @keyframes recPulse{0%,100%{opacity:1}50%{opacity:.25}}
 
-/* ---------- liste de fisiere si sesiuni ---------- */
-.list-body{padding:6px 0}
-.file-row{
-  display:flex;align-items:center;gap:8px;padding:10px 16px;
-  border-top:1px solid var(--line);
-}
-.file-row:first-child{border-top:0}
-.file-main{flex:1;min-width:0}
-.file-name{
-  font-size:14px;color:var(--ink);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.file-sub{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:2px}
-.mini{
-  flex:none;min-height:32px;padding:0 11px;border-radius:8px;
-  background:var(--surface-3);border:1px solid var(--line);color:var(--ink-2);
-  font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.05em;cursor:pointer;
-}
-.mini:active{background:var(--accent);border-color:var(--accent);color:#fff}
-.mini.danger{color:var(--danger)}
-.mini.danger:active{background:var(--danger);border-color:var(--danger);color:#fff}
-.mini:disabled{opacity:.4;cursor:not-allowed}
-.empty{padding:26px 18px;text-align:center;color:var(--ink-3);font-size:13px;line-height:1.6}
-
-/* ---------- bara de descarcare ---------- */
-.dl-bar{padding:11px 16px;border-top:1px solid var(--line)}
-.dl-top{
-  display:flex;align-items:center;gap:9px;margin-bottom:8px;
-  font-family:var(--mono);font-size:11px;color:var(--ink-2);
-}
-.dl-top span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dl-track{height:5px;border-radius:3px;background:var(--surface-3);overflow:hidden}
-.dl-fill{height:100%;width:0;background:var(--accent);transition:width .2s}
-
-/* Butonul de urmarire se aprinde cat timp harta tine pasul cu GLYPH. */
-.map-tool.on{background:rgba(53,208,127,.16);border-color:rgba(53,208,127,.5);color:var(--ok)}
-
-/* Cinci tab-uri: pe ecranele cele mai inguste eticheta se strange putin. */
-@media (max-width:350px){ .nav-btn{font-size:9.5px} .nav-icon{width:21px;height:21px} }
-
-/* ---------- buton-iconita generic ---------- */
 .icon-btn{
-  flex:none;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;
-  background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);cursor:pointer;
+  flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;
+  background:var(--fill);border:0;color:var(--ink);cursor:pointer;
 }
 .icon-btn svg{width:18px;height:18px}
-.icon-btn:active{background:var(--surface-3);color:var(--ink)}
-.header-help{width:34px;height:34px;margin-right:8px}
+.icon-btn:active{opacity:.6}
+.header-help{width:32px;height:32px}
 .header-help svg{width:16px;height:16px}
 
-/* Reconectare in curs: textul pulseaza, ca sa se vada ca aplicatia incearca
-   si nu ca a renuntat. */
-#link-text.retrying{color:var(--warn);animation:recPulse 1.4s ease-in-out infinite}
-
-/* ---------- starea de livrare a mesajului ---------- */
-.msg-status{
-  display:block;margin-top:4px;
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;
-  color:rgba(255,255,255,.55);
-}
-.msg-status.sent{color:rgba(255,255,255,.75)}
-.msg-status.failed{color:#FFD9D5;font-weight:700}
-.msg-status.unknown{color:rgba(255,255,255,.5)}
-
-/* ---------- cautare si mesaje gata facute ---------- */
-.search-wrap{max-height:0;overflow:hidden;transition:max-height .2s ease;flex:none}
-.search-wrap.open{max-height:64px;padding:10px 14px 0}
-.quick-bar{
-  display:flex;gap:7px;overflow-x:auto;flex:none;
-  padding:9px 14px 0;scrollbar-width:none;
-}
-.quick-bar::-webkit-scrollbar{display:none}
-.chip{
-  flex:none;min-height:34px;padding:0 13px;border-radius:999px;white-space:nowrap;
-  background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);
-  font-family:var(--sans);font-size:12.5px;font-weight:500;cursor:pointer;
-}
-.chip:active{background:var(--accent);border-color:var(--accent);color:#fff}
-
-/* ---------- ghidul: aplicatia reala, cu reflector pe butonul explicat ------
-   Fara ceata (backdrop-filter) peste tot: ar face ilizibil chiar butonul
-   despre care vorbim. Intunecarea vine din dreptunghiul SVG, care are o gaura
-   decupata exact peste element - deci elementul evidentiat ramane clar. */
+/* ---------- guided tour ---------- */
 #coach{position:fixed;inset:0;z-index:1200;display:none}
 #coach.show{display:block}
-#coach-svg{position:absolute;inset:0;width:100%;height:100%}
-/* Numai fisa de text prinde apasarile; restul ecranului nu, ca sa nu apesi
-   din greseala butonul evidentiat in timp ce citesti despre el. */
-#coach-svg{pointer-events:auto}
+#coach-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:auto}
 .coach-card{
   position:absolute;left:14px;right:14px;
-  background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--r-lg);padding:16px 17px 13px;
-  box-shadow:0 16px 44px rgba(0,0,0,.7);
+  background:rgba(44,44,46,.96);border-radius:24px;padding:18px 18px 14px;
+  box-shadow:0 18px 50px rgba(0,0,0,.7);
   transition:top .28s cubic-bezier(.4,0,.2,1);
 }
-.coach-step{
-  font-family:var(--mono);font-size:10px;letter-spacing:.1em;
-  color:var(--accent);font-weight:700;margin-bottom:6px;
-}
-.coach-title{font-size:17px;font-weight:700;color:var(--ink);margin-bottom:6px}
-.coach-body{font-size:13.5px;line-height:1.6;color:var(--ink-2)}
+.coach-step{font-size:12px;font-weight:600;color:var(--accent);margin-bottom:5px;letter-spacing:.02em}
+.coach-title{font-size:20px;font-weight:700;margin-bottom:6px;letter-spacing:-.01em}
+.coach-body{font-size:15px;line-height:1.45;color:var(--ink-2)}
 .coach-body b{color:var(--ink);font-weight:600}
-.coach-img{
-  display:block;width:100%;max-width:190px;margin:13px auto 2px;
-  border-radius:10px;border:1px solid var(--line);
-}
+.coach-img{display:block;width:100%;max-width:190px;margin:13px auto 2px;border-radius:12px}
 .coach-actions{display:flex;align-items:center;gap:9px;margin-top:15px}
-.coach-actions .btn{flex:1;min-height:40px}
-.coach-skip{
-  flex:none;background:none;border:0;cursor:pointer;padding:8px 4px;
-  color:var(--ink-3);font-family:var(--sans);font-size:12.5px;
-}
-/* Inelul respira usor, ca ochiul sa mearga acolo fara sa fie o animatie
-   care distrage la fiecare pas. */
+.coach-actions .btn{flex:1;min-height:42px}
+.coach-skip{flex:none;background:none;border:0;cursor:pointer;padding:8px 4px;color:var(--ink-2);font-size:15px}
 #coach-ring{animation:coachRing 2.1s ease-in-out infinite}
 @keyframes coachRing{0%,100%{opacity:1}50%{opacity:.45}}
-@media (prefers-reduced-motion:reduce){
-  #coach-ring{animation:none}
-  .coach-card{transition:none}
-}
 
-/* ---------- reteaua pentru actualizare ---------- */
-.wifi-form{padding:4px 16px 14px;border-top:1px solid var(--line-soft)}
+/* ---------- Wi-Fi update ---------- */
+.wifi-form{padding:6px 16px 14px;position:relative}
+.wifi-form::before{content:'';position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--line)}
 .wifi-row{display:flex;align-items:center;gap:10px;margin-top:10px}
-.wifi-row span{font-size:12.5px;color:var(--ink-3);width:74px;flex:none}
+.wifi-row span{font-size:15px;color:var(--ink-2);width:80px;flex:none}
 .wifi-row input{
-  flex:1;min-width:0;background:var(--surface-3);color:var(--ink);
-  border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:14px;
+  flex:1;min-width:0;background:var(--fill);color:var(--ink);
+  border:0;border-radius:10px;padding:10px 12px;font-size:16px;
 }
-.wifi-row input:focus{outline:none;border-color:var(--accent)}
-.wifi-remember{display:flex;align-items:center;gap:8px;margin-top:11px;
-  font-size:12.5px;color:var(--ink-3)}
-.wifi-note{margin-top:10px;font-size:12px;line-height:1.5;color:var(--ink-3)}
+.wifi-row input:focus{outline:none;box-shadow:0 0 0 2px var(--accent) inset}
+.wifi-remember{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--ink-2)}
+.wifi-note{margin-top:10px;font-size:13px;line-height:1.45;color:var(--ink-2)}
 .wifi-actions{display:flex;gap:10px;margin-top:13px}
-.wifi-actions .m-btn{flex:1}
+.wifi-actions .m-btn{flex:1;border-radius:999px;background:var(--fill);min-height:44px}
+.wifi-actions .m-btn.ok{background:var(--accent);color:#fff}
 
-/* ---------- starea firmware-ului ---------- */
-.fw-state{padding:12px 16px;border-bottom:1px solid var(--line-soft)}
-.fw-line{
-  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
-  font-size:13.5px;color:var(--ink-2);padding:3px 0;
-}
-.fw-line b{font-family:var(--mono);font-size:14px;color:var(--ink);font-weight:600}
-.fw-line em{font-style:normal;font-size:10.5px;color:var(--ink-3)}
-.fw-note{font-size:12.5px;line-height:1.5;color:var(--ink-3);margin-top:7px}
+/* ---------- firmware state ---------- */
+.fw-state{padding:12px 16px;position:relative}
+.fw-state:empty{display:none}
+.fw-line{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:15px;color:var(--ink-2);padding:3px 0}
+.fw-line b{font-size:15px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.fw-line em{font-style:normal;font-size:12px;color:var(--ink-3)}
+.fw-note{font-size:13px;line-height:1.45;color:var(--ink-2);margin-top:7px}
+.fw-state.behind{background:var(--danger-dim)}
+.fw-state.behind .fw-note{color:#FFC7C2;font-weight:600}
+.fw-state.behind .fw-line b{color:#FF8E86}
+.fw-state.ok{background:rgba(48,209,88,.08)}
+.fw-state.ok .fw-note{color:#A6EDBA}
+.fw-state.ahead{background:rgba(255,159,10,.1)}
+.fw-state.ahead .fw-note{color:#FFDDA6}
+.fw-state + .action::before{content:'';position:absolute;top:0;right:0;left:58px;height:.5px;background:var(--line)}
 
-/* Rosu cand aparatul a ramas in urma - starea in care se afla acum oricine a
-   flash-uit de pe site inainte de o actualizare. */
-.fw-state.behind{background:var(--danger-dim);border-bottom-color:rgba(255,90,77,.3)}
-.fw-state.behind .fw-note{color:#FFC9C3;font-weight:600}
-.fw-state.behind .fw-line b{color:#FF8B80}
-
-.fw-state.ok{background:rgba(53,208,127,.07)}
-.fw-state.ok .fw-note{color:#9FE9C2}
-
-/* Aparatul e mai nou decat site-ul: binarul publicat e vechi si oricine il
-   foloseste primeste build-ul depasit. */
-.fw-state.ahead{background:rgba(255,176,32,.08)}
-.fw-state.ahead .fw-note{color:#FFDFA8}
-
-/* ---------- SOS in curs ---------- */
+/* ---------- SOS banner ---------- */
 .sos-banner{
-  position:fixed;left:12px;right:12px;
-  bottom:calc(var(--nav-space) + 8px);
+  position:fixed;left:12px;right:12px;bottom:calc(var(--nav-space) + 8px);
+  max-width:500px;margin:0 auto;
   z-index:900;display:flex;align-items:center;gap:11px;
-  padding:11px 13px;border-radius:13px;
-  background:rgba(51,21,18,.97);border:1px solid rgba(255,90,77,.65);
-  box-shadow:0 8px 26px rgba(0,0,0,.6);
+  padding:12px 16px;border-radius:20px;
+  background:rgba(70,18,16,.94);border:.5px solid rgba(255,69,58,.6);
+  -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+  box-shadow:0 10px 30px rgba(0,0,0,.6);
 }
-.sos-banner.standby{background:rgba(30,24,16,.97);border-color:rgba(255,176,32,.55)}
+.sos-banner.standby{background:rgba(60,40,10,.94);border-color:rgba(255,159,10,.55)}
 .sos-banner.standby .rec-dot{background:var(--warn)}
-.sos-text{font-size:13.5px;font-weight:700;color:#FFC9C3;letter-spacing:.02em}
-.sos-banner.standby .sos-text{color:#FFDFA8}
+.sos-text{font-size:15px;font-weight:600;color:#FFD3CF}
+.sos-banner.standby .sos-text{color:#FFE0B0}
 body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 
-/* Confirmarea venita pe radio - o treapta peste "emis". */
-.msg-status.heard{color:#BFF3D8;font-weight:700}
-
-/* ---------- notificari scurte ---------- */
+/* ---------- toasts ---------- */
 #toasts{
-  position:fixed;left:0;right:0;bottom:calc(var(--nav-space) + 10px);
-  z-index:800;display:flex;flex-direction:column;align-items:center;gap:7px;
+  position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 8px);
+  z-index:950;display:flex;flex-direction:column;align-items:center;gap:7px;
   pointer-events:none;padding:0 16px;
 }
 .toast{
-  background:var(--surface-3);border:1px solid var(--line);border-radius:999px;
-  padding:9px 17px;font-size:13.5px;color:var(--ink);
-  box-shadow:0 6px 20px rgba(0,0,0,.5);
-  animation:toastIn .22s ease-out;max-width:100%;
+  background:rgba(44,44,46,.92);border-radius:999px;padding:10px 18px;
+  font-size:15px;font-weight:500;color:var(--ink);
+  -webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+  animation:toastIn .3s cubic-bezier(.3,.7,.3,1);max-width:100%;
 }
-.toast.success{border-color:rgba(53,208,127,.4);color:var(--ok)}
-.toast.error{border-color:rgba(255,90,77,.4);color:var(--danger)}
-.toast.warning{border-color:rgba(255,176,32,.4);color:var(--warn)}
-@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.toast.success::before,.toast.error::before,.toast.warning::before{
+  content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px;
+}
+.toast.success::before{background:var(--ok)}
+.toast.error::before{background:var(--danger)}
+.toast.warning::before{background:var(--warn)}
+@keyframes toastIn{from{opacity:0;transform:translateY(-14px) scale(.96)}to{opacity:1;transform:none}}
 
-/* ---------- ecran de blocare ---------- */
+/* ---------- lock screen ---------- */
 #glyph-security-overlay{
   position:fixed;inset:0;z-index:999999;background:var(--bg);
   display:flex;align-items:center;justify-content:center;padding:24px;
 }
-.lock-card{
-  width:100%;max-width:330px;text-align:center;
-  background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:30px 24px;
-}
-.lock-card img{width:88px;height:88px;margin-bottom:16px}
-.lock-title{font-size:19px;font-weight:700;letter-spacing:.1em;margin-bottom:5px}
-.lock-sub{color:var(--ink-3);font-size:13px;margin-bottom:22px}
+.lock-card{width:100%;max-width:330px;text-align:center}
+.lock-card img{width:84px;height:84px;margin-bottom:16px}
+.lock-title{font-family:var(--display);font-size:28px;font-weight:700;letter-spacing:.06em;margin-bottom:4px}
+.lock-sub{color:var(--ink-2);font-size:15px;margin-bottom:24px}
 .lock-card input{
-  width:100%;min-height:50px;padding:0 16px;margin-bottom:11px;
-  background:var(--bg);border:1px solid var(--line);border-radius:13px;
-  color:var(--ink);font-family:var(--mono);font-size:17px;text-align:center;outline:none;
+  width:100%;min-height:50px;padding:0 16px;margin-bottom:12px;
+  background:var(--surface);border:0;border-radius:14px;
+  color:var(--ink);font-family:var(--sans);font-size:18px;text-align:center;outline:none;
 }
-.lock-card input:focus{border-color:var(--accent)}
-.lock-show{
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  color:var(--ink-3);font-size:13px;margin-bottom:16px;cursor:pointer;
-}
+.lock-card input:focus{box-shadow:0 0 0 2px var(--accent) inset}
+.lock-show{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ink-2);font-size:14px;margin-bottom:18px;cursor:pointer}
 .lock-show input{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
 #glyph-unlock-btn{
-  width:100%;min-height:50px;border:0;border-radius:13px;
-  background:var(--accent);color:#fff;
-  font-family:var(--sans);font-size:14px;font-weight:600;letter-spacing:.06em;cursor:pointer;
+  width:100%;min-height:50px;border:0;border-radius:999px;
+  background:var(--accent);color:#fff;font-size:17px;font-weight:600;cursor:pointer;
 }
-#glyph-error-msg{color:var(--danger);font-size:13px;margin-top:14px;display:none}
-.lock-note{color:var(--ink-3);font-size:11.5px;line-height:1.55;margin-top:20px}
+#glyph-error-msg{color:var(--danger);font-size:14px;margin-top:14px;display:none}
+.lock-note{color:var(--ink-3);font-size:12px;line-height:1.5;margin-top:22px}
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
