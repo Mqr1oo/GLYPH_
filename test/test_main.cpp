@@ -42,22 +42,29 @@ Teammate teammates[MAX_TEAMMATES];
 int teammateCount = 0;
 
 // Tipurile si constantele de protocol, identice cu cele din glyph_types.h.
+// glyph_types.h nu poate fi inclus direct: trage dupa el glyph_config.h, care
+// foloseste tipuri FreeRTOS. Daca schimbi protocolul acolo, schimba-l si aici -
+// testele de mai jos verifica valorile, deci o diferenta iese imediat la iveala.
+static const uint8_t PKT_V3_SECURE = 0xFB;
+static const uint8_t PKT_V3_PUBLIC = 0xFA;
 static const uint8_t PKT_V2_SECURE = 0xFD;
 static const uint8_t PKT_V2_PUBLIC = 0xFC;
 static const uint8_t PKT_V1_SECURE = 0xFE;
 static const uint8_t PKT_V0_SECURE = 0xFF;
-enum MsgType : uint8_t { MSG_TEXT = 1, MSG_SOS = 2 };
+enum MsgType : uint8_t { MSG_TEXT = 1, MSG_SOS = 2, MSG_ACK = 3, MSG_PING = 4, MSG_PONG = 5 };
 
 struct GlyphMessage {
-    bool     valid     = false;
-    bool     authentic = false;
-    bool     replay    = false;
-    uint8_t  type      = MSG_TEXT;
-    uint32_t counter   = 0;
+    bool     valid       = false;
+    bool     authentic   = false;
+    bool     replay      = false;
+    uint8_t  type        = MSG_TEXT;
+    uint32_t counter     = 0;
     String   sender;
     String   body;
-    bool     hasCoords = false;
+    bool     hasCoords   = false;
     double   lat = 0.0, lon = 0.0;
+    uint8_t  hopsLeft    = 0;
+    bool     meshCapable = false;
 };
 
 #define GLYPH_ACCEPT_LEGACY_CBC 1
@@ -302,11 +309,14 @@ static void testPacketFormat() {
     String payload = "mario: test|45.12345,25.54321";
 
     // --- pachet public ---
-    String pub = buildPacket(MSG_TEXT, payload, false);
-    CHECK((uint8_t)pub[0] == PKT_V2_PUBLIC, "pachetul public are marcajul corect");
+    String pub = buildPacket(MSG_TEXT, payload, false, 3);
+    CHECK((uint8_t)pub[0] == PKT_V3_PUBLIC, "pachetul public are marcajul corect");
     CHECK((uint8_t)pub[1] == MSG_TEXT, "tipul de mesaj e in antet");
+    CHECK((uint8_t)pub[2] == 3, "numarul de salturi e in antet");
 
     GlyphMessage m = parsePacket(pub);
+    CHECK(m.meshCapable, "pachetul v3 poate fi retransmis");
+    CHECK(m.hopsLeft == 3, "salturile ramase sunt citite");
     CHECK(m.valid, "pachetul public se decodeaza");
     CHECK(!m.authentic, "pachetul public NU e autentic");
     CHECK_EQ_STR(m.sender, "mario", "expeditorul e extras");
@@ -316,8 +326,8 @@ static void testPacketFormat() {
     CHECK(std::fabs(m.lon - 25.54321) < 1e-5, "longitudinea e corecta");
 
     // --- pachet securizat ---
-    String sec = buildPacket(MSG_TEXT, payload, true);
-    CHECK((uint8_t)sec[0] == PKT_V2_SECURE, "pachetul securizat are marcajul corect");
+    String sec = buildPacket(MSG_TEXT, payload, true, 3);
+    CHECK((uint8_t)sec[0] == PKT_V3_SECURE, "pachetul securizat are marcajul corect");
 
     GlyphMessage sm = parsePacket(sec);
     CHECK(sm.valid, "pachetul securizat se decodeaza");
@@ -328,12 +338,32 @@ static void testPacketFormat() {
     CHECK(std::fabs(sm.lat - 45.12345) < 1e-5, "coordonatele supravietuiesc criptarii");
 
     // Contorul creste la fiecare mesaj.
-    GlyphMessage sm2 = parsePacket(buildPacket(MSG_TEXT, payload, true));
+    GlyphMessage sm2 = parsePacket(buildPacket(MSG_TEXT, payload, true, 3));
     CHECK(sm2.counter == 2, "contorul creste");
 
     // --- SOS ---
-    GlyphMessage sos = parsePacket(buildPacket(MSG_SOS, payload, true));
+    GlyphMessage sos = parsePacket(buildPacket(MSG_SOS, payload, true, 4));
     CHECK(sos.type == MSG_SOS, "tipul SOS e pastrat");
+    CHECK(sos.hopsLeft == 4, "SOS pleaca cu un salt in plus");
+
+    // --- retransmiterea (mesh) ---
+    // Salturile stau IN AFARA partii criptate: un releu le scade fara sa
+    // strice semnatura, iar mesajul ramane al expeditorului original.
+    String relayed = sec;
+    CHECK(decrementHops(relayed), "un pachet cu salturi ramase se retransmite");
+    CHECK((uint8_t)relayed[2] == 2, "releul scade un salt");
+    GlyphMessage rm = parsePacket(relayed);
+    CHECK(rm.authentic, "pachetul retransmis ramane autentic");
+    CHECK(rm.counter == sm.counter, "contorul original e pastrat");
+    CHECK_EQ_STR(rm.sender, "mario", "expeditorul original e pastrat");
+
+    String last = buildPacket(MSG_TEXT, payload, false, 0);
+    CHECK(!decrementHops(last), "fara salturi ramase nu se mai retransmite");
+    String v2 = String((char)PKT_V2_PUBLIC) + String((char)MSG_TEXT) + payload;
+    CHECK(!decrementHops(v2), "formatul v2 nu are camp de salturi");
+    GlyphMessage v2m = parsePacket(v2);
+    CHECK(v2m.valid && !v2m.meshCapable, "pachetele v2 de la aparate vechi raman lizibile");
+    CHECK(buildPacket(MSG_TEXT, "", false, 3).length() == 0, "mesaj gol, pachet gol");
 
     // --- un pachet stricat nu produce mesaj valid ---
     String broken = sec;

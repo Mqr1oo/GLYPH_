@@ -115,7 +115,9 @@ jobs:
           install_lib "Adafruit LIS3MDL"
           install_lib "U8g2_for_Adafruit_GFX"
           install_lib "Button2"
-          install_lib "Modulino"
+          # The library is published as "Arduino_Modulino"; "Modulino" is not
+          # in the index, and this step failed on every run because of it.
+          install_lib "Arduino_Modulino"
 
           # GxEPD nu e in indexul oficial. Instalarea din git cere un flag si
           # esueaza pe unele versiuni de arduino-cli, asa ca avem si varianta

@@ -66,6 +66,7 @@ public:
     String& operator+=(const String& o) { s += o.s; return *this; }
     String& operator+=(const char* o)   { s += (o ? o : ""); return *this; }
     String& operator+=(char c)          { s += c; return *this; }
+    void setCharAt(unsigned i, char c)  { if (i < s.size()) s[i] = c; }
 
     bool operator==(const String& o) const { return s == o.s; }
     bool operator!=(const String& o) const { return s != o.s; }

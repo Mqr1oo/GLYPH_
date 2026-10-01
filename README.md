@@ -62,7 +62,7 @@ scheme selected in the menu. Choose the matching one so that check uses the
 right limit.
 
 Libraries: RadioLib, SparkFun u-blox GNSS (v2), GxEPD, U8g2_for_Adafruit_GFX,
-Adafruit SHT4x / LSM6DS / LIS3MDL, Button2, Modulino.
+Adafruit SHT4x / LSM6DS / LIS3MDL, Button2, Arduino_Modulino.
 [`ci.yml`](.github/workflows/ci.yml) installs the exact set, and every push is
 compiled there.
 
