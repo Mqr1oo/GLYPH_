@@ -1,7 +1,7 @@
 {
   "name": "GLYPH Tactical System",
   "version": "1.0",
-  "home_ui_button": "https://github.com/numele-tau/proiect-glyph",
+  "home_ui_button": "https://github.com/Mqr1oo/GLYPH_",
   "builds": [
     {
       "chipFamily": "ESP32-S3",

@@ -1,1 +1,97 @@
-# GLYPH_
+# GLYPH
+
+An off-grid team communicator for the outdoors. An ESP32-S3 handheld with an
+e-ink screen, GPS and a LoRa radio, paired with a web app on your phone.
+No SIM card, no mobile signal, no servers.
+
+**Web app:** [mqr1oo.github.io/GLYPH_](https://mqr1oo.github.io/GLYPH_/)
+
+## What it does
+
+- **Messages over LoRa**: public, or AES-256-GCM encrypted to your team
+  channel. Messages hop through other units (mesh, up to 3 relays), and a
+  message is marked *heard* only once a teammate's unit acknowledges it.
+- **Team radar**: every unit's position on the device screen and on the
+  phone map. Only messages that decrypt with the team key can place a
+  teammate.
+- **SOS**: a repeating distress broadcast that keeps going until it is
+  cancelled, from the device or from the phone.
+- **Tracks and routes**: records to the SD card as KML. Draw or calculate a
+  route on the phone and send it to the device, where it is drawn over the
+  map.
+- **Live telemetry**: battery, GPS fix and satellites, temperature,
+  humidity, and a hardware health check.
+- **Updates over Wi-Fi**: the device downloads new firmware itself, checks
+  it against the published SHA-256 and only then switches to it. If anything
+  interrupts the update, it keeps the firmware it already had.
+
+## Using it
+
+1. Open the [web app](https://mqr1oo.github.io/GLYPH_/dashboard/glyph.html)
+   in Chrome on Android, or in Bluefy on iOS (Web Bluetooth is required).
+2. Tap the logo to pair with the device. A short tour explains the rest.
+3. Add the app to your home screen. It works offline, and map tiles you have
+   already viewed stay cached.
+
+## Flashing a device
+
+The first flash is done over USB, from the
+[flasher page](https://mqr1oo.github.io/GLYPH_/flasher/) in desktop
+Chrome or Edge. After that, the device updates itself over Wi-Fi from the
+app's **Control › Firmware** card.
+
+> A device flashed with a build that has only one application partition
+> cannot update itself. The app detects this and says so. Flash it once over
+> USB with the current build to fix it.
+
+## Building the firmware
+
+The sketch is in [`Arduino/`](Arduino/). The main file is `GLYPH_.ino`, so the
+folder has to be named `GLYPH_` when you open it in Arduino IDE.
+
+| Setting | Value |
+|---|---|
+| Board | ESP32S3 Dev Module (esp32 core **3.3.x**) |
+| Flash size | 4 MB |
+| Partition scheme | **Minimal SPIFFS (1.9MB APP with OTA)** |
+| USB CDC on boot | Enabled |
+
+The partition scheme matters. `Arduino/partitions.csv` lays out the same two
+1.9 MB application slots, but Arduino checks the sketch size against the
+scheme selected in the menu. Choose the matching one so that check uses the
+right limit.
+
+Libraries: RadioLib, SparkFun u-blox GNSS (v2), GxEPD, U8g2_for_Adafruit_GFX,
+Adafruit SHT4x / LSM6DS / LIS3MDL, Button2, Modulino.
+[`ci.yml`](.github/workflows/ci.yml) installs the exact set, and every push is
+compiled there.
+
+## Publishing a build
+
+1. Bump `OS_VERSION` in `Arduino/GLYPH_.ino`. It is the build date as
+   `DD.MM.YY`, and the app compares versions as dates.
+2. In Arduino IDE, use **Sketch › Export Compiled Binary**.
+3. Run:
+   ```bash
+   python flasher/publish.py <sketch>/build/esp32.esp32.esp32s3
+   ```
+   It copies both images into `flasher/` and writes `firmware.json` (version,
+   sizes, SHA-256). It refuses a build without two app slots, or a changed
+   image published under an unchanged version.
+4. Commit and push.
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `Arduino/` | Firmware: radio, mesh, crypto, GPS, e-ink UI, SD, BLE, Wi-Fi update |
+| `dashboard/` | The phone app: a single-file PWA using Web Bluetooth and Leaflet |
+| `flasher/` | USB installer (ESP Web Tools) and the published images |
+| `KML/` | Stand-alone route creator and viewer |
+| `test/` | Native tests for the pure firmware logic: time, distance, crypto, packets, KML |
+
+Run the tests with `./test/run.sh` (needs `g++` and `libmbedtls-dev`).
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).

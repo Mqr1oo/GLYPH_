@@ -157,7 +157,7 @@ jobs:
         run: |
           set -o pipefail
           arduino-cli compile \
-            --fqbn esp32:esp32:esp32s3 \
+            --fqbn esp32:esp32:esp32s3:PartitionScheme=min_spiffs \
             --warnings default \
             build/GLYPH_ 2>&1 | tee compile.log
 

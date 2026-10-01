@@ -346,8 +346,14 @@
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const m = await r.json();
     const kb = (n) => n ? Math.round(n / 1024) + ' KB' : '--';
+    // "2026-09-7" is not ISO 8601: Safari reads it as NaN and Chrome as local
+    // rather than UTC time. Parse the three numbers ourselves.
+    const builtAt = (() => {
+      const p = String(m.built || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      return p ? Date.UTC(+p[1], +p[2] - 1, +p[3]) : NaN;
+    })();
     const age = (() => {
-      const d = Date.parse(m.built);
+      const d = builtAt;
       if (isNaN(d)) return '';
       const days = Math.floor((Date.now() - d) / 86400000);
       if (days < 1)  return 'today';
@@ -355,7 +361,7 @@
       return days + ' days ago';
     })();
     const stale = (() => {
-      const d = Date.parse(m.built);
+      const d = builtAt;
       return !isNaN(d) && (Date.now() - d) > 14 * 86400000;
     })();
     box.innerHTML =
@@ -369,7 +375,7 @@
       + (stale
           ? '<div class="mt-3 text-amber-400 text-xs leading-relaxed">This is what '
           + 'will be written &mdash; not whatever you last compiled. If you just '
-          + 'built a new version, publish it first (<code>flasher/publish.py</code>), '
+          + 'built a new version, publish it first (<code>python flasher/publish.py &lt;build folder&gt;</code>), '
           + 'or flash straight from your build folder.</div>'
           : '');
   } catch (e) {
