@@ -28,6 +28,13 @@ static const float BATTERY_CUTOFF_V   = 3.40f;   // controlled shutdown
 // does not shut the device down for nothing.
 static const unsigned long BATTERY_CUTOFF_HOLD_MS = 30000;
 
+// After a low-battery shutdown the "battery empty" notice stays on the e-paper,
+// which keeps its image with no power. Once the pack reads above this on a
+// timer wake (a charger is in, or it has been charged), the notice is
+// replaced. Well above the cutoff, so a pack that only rebounds after the
+// load is gone does not count as charged.
+static const float BATTERY_RECOVER_V  = 3.70f;
+
 // ADC samples averaged. The ESP32 ADC is noisy; one reading can be off 100 mV.
 static const int BATTERY_ADC_SAMPLES = 16;
 

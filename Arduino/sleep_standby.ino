@@ -161,6 +161,10 @@ void evaluateSleep() {
             delay(50);
         }
         BLEDevice::deinit(true); 
+        // The characteristic is gone with the stack: nothing may notify on it
+        // while in standby (the battery check below can send a notice).
+        deviceConnected = false;
+        pTxCharacteristic = NULL;
         radio.sleep(); 
         setCpuFrequencyMhz(CPU_MHZ_STANDBY);
 
@@ -178,6 +182,16 @@ void evaluateSleep() {
             }
 
             if (usbHostPresent()) wakeUpTriggered = true;
+
+            // loop() does not run during standby, so the battery is watched
+            // from here. Left in standby, the pack used to run flat with no
+            // clean shutdown and no "battery empty" notice.
+            static unsigned long lastStandbyBatt = 0;
+            if (millis() - lastStandbyBatt >= 10000) {
+                lastStandbyBatt = millis();
+                sampleBattery();
+                checkBatteryCutoff();
+            }
 
 
             if (imu_ok && (millis() - lastPhysicalMovement < STANDBY_WAKE_MOVEMENT_MS)) {

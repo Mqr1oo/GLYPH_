@@ -38,7 +38,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "02.10.26"; 
+const String OS_VERSION = "03.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -145,6 +145,9 @@ int teammateCount = 0;
 
 RTC_DATA_ATTR unsigned long sessionActivityTime = 0;
 RTC_DATA_ATTR bool inDeepSleepMode = false;
+// The e-paper shows "battery empty" from a low-battery shutdown. Kept across
+// deep sleep so a timer wake knows the notice is there to be cleared.
+RTC_DATA_ATTR bool battEmptyOnScreen = false;
 unsigned long lastSensorCheck = 0;
 volatile unsigned long lastPhysicalMovement = 0; 
 
@@ -437,6 +440,18 @@ void setup() {
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     
     if (cause == ESP_SLEEP_WAKEUP_TIMER) {
+        // Shut down for an empty battery, the screen still says so: a timer
+        // wake used to check only buttons and motion, so a charger changed
+        // nothing and "battery empty" stayed on the glass even at 100%. Once
+        // the pack has charge again, put the normal sleep screen back.
+        if (battEmptyOnScreen) {
+            sampleBattery();
+            if (batVoltage >= BATTERY_RECOVER_V) {
+                battEmptyOnScreen = false;
+                enterDeepSleep8Min(true);   // never returns
+            }
+        }
+
         if (currentPowerMode == ECO_MODE && gps_ok && myGNSS.getGnssFixOk()) {
             logGPS((double)myGNSS.getLatitude()/1e7, (double)myGNSS.getLongitude()/1e7, myGNSS.getAltitudeMSL()/1e3);
         }
@@ -452,6 +467,8 @@ void setup() {
     if (cause == ESP_SLEEP_WAKEUP_EXT1) {
         currentState = PAGE_MENU_MAIN;
     }
+    // Starting up for real from here on: the screen gets redrawn.
+    battEmptyOnScreen = false;
     esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
     
     sampleBattery();

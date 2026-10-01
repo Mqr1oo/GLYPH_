@@ -182,7 +182,14 @@ void sampleBattery() {
             // Discharging and settled: this reading is the truth worth keeping.
             batRestingV = v;
         }
-    } else if (prev - v >= BATTERY_UNPLUG_STEP_V) {
+    } else if (prev - v >= BATTERY_UNPLUG_STEP_V
+               || v < chgStartV - BATTERY_UNPLUG_STEP_V) {
+        // A sharp drop is the cable coming out. Falling below where the
+        // charge started means it is out too: charging never takes the pack
+        // lower than it began. That second test catches an unplug at full
+        // charge, where the step is too small to see; missing it left the
+        // device "charging" for good, with no low-battery warning and no
+        // protective shutdown.
         batCharging = false;
         batSettling = true;
         batUnplugAt = millis();
@@ -272,6 +279,7 @@ void checkBatteryCutoff() {
 
     notifyPhone("[SYS] Battery critical, shutting down");
     stopRecordingSafely();
+    battEmptyOnScreen = true;
     showShutdownNotice(tr_batt_empty[currentLang]);
     enterDeepSleep8Min(false);
 }
