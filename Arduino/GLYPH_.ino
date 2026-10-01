@@ -34,7 +34,11 @@
 
 #include "glyph_types.h"
 
-const String OS_VERSION = "10.08.26"; 
+// Data compilarii, ZZ.LL.AA. SCHIMB-O LA FIECARE BUILD PE CARE IL PUBLICI:
+// aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
+// ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
+// spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
+const String OS_VERSION = "07.09.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -223,6 +227,8 @@ BLEServer *pServer = NULL;
 BLECharacteristic * pTxCharacteristic;
 bool deviceConnected = false;
 bool oldDeviceConnected = false;
+// Cate legaturi s-au rupt de la pornire. Apare in diagnostic.
+volatile uint32_t bleDisconnects = 0;
 
 // Static buffer, not an Arduino String: assigning a String mallocs, and malloc
 // with interrupts disabled can hang or crash on ESP32, so the critical section
@@ -273,11 +279,12 @@ void uploadChunk(const String &b64);
 void finishUpload();
 void abortUpload(const char *reason);
 bool uploadBusy();
-void startOta(uint32_t size);
-void otaChunk(const String &b64);
-void finishOta();
-void abortOta(const char *reason);
-bool otaBusy();
+void startWifiOta(const String &arg);
+void serviceWifiOta();
+void abortWifiOta(const char *reason);
+bool wifiOtaBusy();
+bool otaPartitionAvailable();
+uint32_t otaPartitionBytes();
 void reportDiagnostics();
 void updateUI();
 void sendInputPrompt(String msg);
@@ -490,7 +497,8 @@ void loop() {
     checkBLEInput(); 
     sendTelemetryBLE(); 
 
-    serviceFileTransfer(); 
+    serviceFileTransfer();
+    serviceWifiOta(); 
 
     serviceMesh();
 

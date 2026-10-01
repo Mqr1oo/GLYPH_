@@ -348,9 +348,14 @@ void reportDiagnostics() {
     notifyPhone("SYS_DIAG:memory|free " + String(ESP.getFreeHeap() / 1024) + " KB, largest block "
                 + String(ESP.getMaxAllocHeap() / 1024) + " KB");
     delay(BLE_NOTIFY_GAP_MS);
-    notifyPhone("SYS_DIAG:uptime|" + String(millis() / 60000) + " min");
+    notifyPhone("SYS_DIAG:uptime|" + String(millis() / 60000) + " min, "
+                + String((unsigned long)bleDisconnects) + " dropped links");
     delay(BLE_NOTIFY_GAP_MS);
     notifyPhone("SYS_DIAG:airtime|" + String(meshDutyPercent()) + "% of the hourly budget");
+    delay(BLE_NOTIFY_GAP_MS);
+    notifyPhone("SYS_DIAG:ota|" + String(otaPartitionAvailable()
+                    ? ("second slot present, " + String(otaPartitionBytes() / 1024) + " KB")
+                    : String("NO second app partition - this device cannot update itself")));
     delay(BLE_NOTIFY_GAP_MS);
     notifyPhone("SYS_DIAG:version|" + String(OS_VERSION));
 

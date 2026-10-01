@@ -89,7 +89,7 @@ void evaluateSleep() {
 
     // No standby during a transfer either: standby blanks the screen and cuts
     // the transfer in half, and the download fails with no explanation.
-    if (fileTransferBusy() || uploadBusy() || otaBusy()) {
+    if (fileTransferBusy() || uploadBusy() || wifiOtaBusy()) {
         sessionActivityTime = millis();
         return;
     }

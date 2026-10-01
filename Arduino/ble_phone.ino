@@ -4,14 +4,39 @@
 #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
 class MyServerCallbacks: public BLEServerCallbacks {
-    void onConnect(BLEServer* pServer) {
+    void onConnect(BLEServer* srv) {
         deviceConnected = true;
-        BLEDevice::startAdvertising(); 
-    };
-
-    void onDisconnect(BLEServer* pServer) {
-        deviceConnected = false;
+        // Advertising used to be restarted here, which left the device
+        // connectable while already connected: a second phone could attach and
+        // both would then fight over the same single receive buffer.
+        // Advertising is restarted on disconnect instead, in checkBLEInput().
     }
+
+    void onDisconnect(BLEServer* srv) {
+        deviceConnected = false;
+        bleDisconnects++;
+    }
+
+#if defined(CONFIG_BLUEDROID_ENABLED)
+    // The stack calls this in addition to the one above, and only this one
+    // carries the peer address, which updateConnParams needs. Guarded because
+    // the parameter type does not exist in a NimBLE build.
+    void onConnect(BLEServer* srv, esp_ble_gatts_cb_param_t *param) {
+        // THE SUPERVISION TIMEOUT IS THE REASON THE LINK KEPT DROPPING.
+        //
+        // The phone proposes the timing and the device just lives with it, and
+        // phones propose a short timeout - often around two seconds. Two
+        // seconds of a hand over the antenna, a body between phone and device,
+        // or a busy 2.4 GHz band is enough for the link to be declared dead.
+        // In the middle of a firmware update that means starting from zero.
+        //
+        // Units are the Bluetooth ones: interval in 1.25 ms steps, timeout in
+        // 10 ms steps. 12-24 keeps packets 15-30 ms apart, fast enough to push
+        // 1.4 MB through in a few minutes; 600 gives the link six seconds of
+        // silence before either side gives up.
+        srv->updateConnParams(param->connect.remote_bda, 12, 24, 0, 600);
+    }
+#endif
 };
 
 class MyCallbacks: public BLECharacteristicCallbacks {
@@ -109,6 +134,13 @@ void sendTelemetryBLE() {
         notifyPhone(isRecording ? "SYS_REC:1" : "SYS_REC:0"); delay(BLE_NOTIFY_GAP_MS);
 
         snprintf(buf, sizeof(buf), "SYS_SD:%d", sdDetected ? 1 : 0);
+        notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
+
+        // Seconds since the device booted. If this number ever goes DOWN, the
+        // device restarted - which looks exactly like a dropped link from the
+        // phone, but has a completely different cause. Sending it costs one
+        // short notification and removes the guesswork.
+        snprintf(buf, sizeof(buf), "SYS_UP:%lu", (unsigned long)(millis() / 1000UL));
         notifyPhone(buf);
 
         // Age in seconds matters: the app dims a stale position.

@@ -76,10 +76,9 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_PUTEND")         { finishUpload();                 return true; }
     if (cmd == "CMD_PUTABORT")       { abortUpload(NULL);              return true; }
 
-    if (cmd.startsWith("CMD_OTA:"))  { startOta((uint32_t)cmd.substring(8).toInt()); return true; }
-    if (cmd.startsWith("CMD_OTAD:")) { otaChunk(cmd.substring(9));                   return true; }
-    if (cmd == "CMD_OTAEND")         { finishOta();                                  return true; }
-    if (cmd == "CMD_OTAABORT")       { abortOta(NULL);                               return true; }
+    // Actualizarea o descarca aparatul singur, prin Wi-Fi.
+    if (cmd.startsWith("CMD_WOTA:")) { startWifiOta(cmd.substring(9)); return true; }
+    if (cmd == "CMD_WOTAABORT")      { abortWifiOta(NULL);             return true; }
 
     if (cmd == "CMD_PING")           { sendRangePing();                              return true; }
 
@@ -96,6 +95,14 @@ bool processVirtualCommand(String cmd) {
         notifyPhone("SYS_PWR:" + String((int)currentPowerMode)); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone(sdDetected ? "SYS_SD:1" : "SYS_SD:0"); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_VER:" + OS_VERSION); delay(BLE_NOTIFY_GAP_MS);
+
+        // Poate acest aparat sa se actualizeze singur? Cu o singura partitie de
+        // aplicatie, raspunsul e nu: nu exista unde sa scrie in afara de
+        // partitia care ruleaza chiar acum. Aplicatia trebuie sa stie asta
+        // inainte sa porneasca o descarcare care nu are cum sa se termine bine.
+        notifyPhone("SYS_OTASLOT:" + String(otaPartitionAvailable() ? 1 : 0)
+                    + "|" + String(otaPartitionBytes()));
+        delay(BLE_NOTIFY_GAP_MS);
         // Chunk size in raw bytes. The phone must not guess it: anything larger
         // than the receive buffer arrives truncated and base64 decoding fails.
         // Old firmware does not answer, and the app keeps its safe default.

@@ -142,6 +142,21 @@ static const int SD_LIST_MAX_FILES       = 60;
 // usable and a 40 KB track takes minutes instead of seconds.
 static const int BLE_REQUESTED_MTU       = 247;
 
+// ---- Actualizarea prin Wi-Fi ----
+// Cat asteptam sa intre in retea. Un router raspunde in 3-5 secunde; peste 25
+// inseamna parola gresita sau retea in alta parte.
+static const unsigned long WOTA_JOIN_TIMEOUT_MS  = 25000;
+
+// Cat poate tine tot transferul. 1,4 MB pe un Wi-Fi slab, cu Bluetooth pornit
+// in paralel, poate cere un minut si ceva; trei minute e limita de siguranta.
+static const unsigned long WOTA_TOTAL_TIMEOUT_MS = 180000;
+
+// Cat se citeste intr-o singura trecere prin loop(). Fara plafon, descarcarea
+// ar tine bucla ocupata zeci de secunde: butoanele nu ar mai raspunde si
+// watchdog-ul ar reporni aparatul chiar in mijlocul scrierii in flash.
+static const size_t   WOTA_READ_CHUNK     = 1024;
+static const uint32_t WOTA_BYTES_PER_LOOP = 8192;
+
 // --- Route upload from the phone ---
 // Chunk size BEFORE base64. Encoded plus the "CMD_OTAD:" prefix it reaches 233,
 // which fits both the receive buffer (BLE_RX_BUF_SIZE = 256) and a SINGLE BLE
