@@ -1,18 +1,16 @@
 {
   "_comment": [
-    "Descrie binarul de langa el. Aplicatia de telefon il citeste ca sa spuna",
-    "daca aparatul tau a ramas in urma fata de ce e publicat aici.",
-    "",
-    "DUPA FIECARE EXPORT DE BINAR, actualizeaza trei campuri:",
-    "  version - aceeasi valoare ca OS_VERSION din Arduino/GLYPH_.ino",
-    "  size    - dimensiunea reala, in octeti, a fisierului firmware.bin",
-    "  built   - data compilarii, ca AAAA-LL-ZZ",
-    "",
-    "Daca size nu se potriveste cu fisierul real, aplicatia spune ca descrierea",
-    "e invechita in loc sa te lase sa crezi ceva gresit."
+    "Written by flasher/publish.py - do not edit by hand.",
+    "version     OS_VERSION of the build (DD.MM.YY), what the device reports",
+    "size        bytes of firmware.bin, the merged image written over USB",
+    "app_size    bytes of firmware.app.bin, what the device downloads itself",
+    "app_sha256  checked by the device before it switches to a downloaded image",
+    "built       publication date, YYYY-MM-DD"
   ],
-  "version": "07.09.26",
+  "version": "01.10.26",
   "size": 4194304,
-  "built": "2026-09-7",
-  "notes": "Versiune de referinta - inlocuieste dupa prima compilare."
+  "app_size": 1629200,
+  "app_sha256": "895bff894cdead4b97fa068e04a4dc1ba2555191879e9f6797de95880c6581d9",
+  "built": "2026-10-02",
+  "notes": ""
 }

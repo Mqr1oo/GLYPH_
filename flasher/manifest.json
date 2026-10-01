@@ -1,12 +1,15 @@
 {
   "name": "GLYPH Tactical System",
-  "version": "1.0",
+  "version": "01.10.26",
   "home_ui_button": "https://github.com/Mqr1oo/GLYPH_",
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
-        { "path": "firmware.bin", "offset": 0 }
+        {
+          "path": "firmware.bin",
+          "offset": 0
+        }
       ]
     }
   ]
