@@ -18,29 +18,53 @@ long long getKmlTimestamp(String fname) {
 }
 
 void scanKMLFiles() {
-    kmlFileCount = 0; 
-    kmlFiles[kmlFileCount++] = "[ NO OVERLAY ]"; 
-    
-    if (!sdDetected) return; 
-    acquireSD(); 
-    
-    File root = SD.open("/"); 
+    kmlFileCount = 0;
+    kmlFiles[kmlFileCount++] = "[ NO OVERLAY ]";
+
+    if (!sdDetected) return;
+    acquireSD();
+
+    File root = SD.open("/");
     if (!root) return;
-    
-    String tempFiles[MAX_KML_FILES];
-    int tempCount = 0;
-    
+
+    // Planned routes (sent from the phone, or copied onto the card) first, by
+    // name; recorded tracks after them, newest first. Both lists are bounded
+    // while the card is read. The old limit was simply the first twelve files
+    // the card returned, so on a card with many old tracks a route sent from
+    // the phone could arrive and never appear in the list.
+    const int cap = MAX_KML_FILES - 1;
+    String planned[MAX_KML_FILES];
+    String recorded[MAX_KML_FILES];
+    long long recTs[MAX_KML_FILES];
+    int nPlanned = 0, nRec = 0;
+
     root.rewindDirectory();
     while (true) {
         File file = root.openNextFile();
         if (!file) break;
         if (!file.isDirectory()) {
-            String fname = String(file.name()); 
-            String fnameLower = fname; 
-            fnameLower.toLowerCase();
-            if (fnameLower.endsWith(".kml")) {
-                if (tempCount < MAX_KML_FILES - 1) {
-                    tempFiles[tempCount++] = fname;
+            String fname = String(file.name());
+            int slash = fname.lastIndexOf('/');
+            if (slash >= 0) fname = fname.substring(slash + 1);
+            String lower = fname;
+            lower.toLowerCase();
+            if (lower.endsWith(".kml") && !fname.startsWith(".")) {
+                if (lower.startsWith("route_")) {
+                    long long ts = getKmlTimestamp(fname);
+                    int pos = nRec;
+                    while (pos > 0 && recTs[pos - 1] < ts) pos--;
+                    if (pos < cap) {
+                        int last = (nRec < cap) ? nRec : cap - 1;
+                        for (int q = last; q > pos; q--) {
+                            recorded[q] = recorded[q - 1];
+                            recTs[q] = recTs[q - 1];
+                        }
+                        recorded[pos] = fname;
+                        recTs[pos] = ts;
+                        if (nRec < cap) nRec++;
+                    }
+                } else if (nPlanned < cap) {
+                    planned[nPlanned++] = fname;
                 }
             }
         }
@@ -48,21 +72,21 @@ void scanKMLFiles() {
     }
     root.close();
 
-    for (int i = 0; i < tempCount - 1; i++) {
-        for (int j = i + 1; j < tempCount; j++) {
-            if (getKmlTimestamp(tempFiles[i]) < getKmlTimestamp(tempFiles[j])) {
-                String t = tempFiles[i];
-                tempFiles[i] = tempFiles[j];
-                tempFiles[j] = t;
-            }
+    for (int i = 1; i < nPlanned; i++) {
+        String tmp = planned[i];
+        String tl = tmp; tl.toLowerCase();
+        int j = i - 1;
+        while (j >= 0) {
+            String jl = planned[j]; jl.toLowerCase();
+            if (jl <= tl) break;
+            planned[j + 1] = planned[j];
+            j--;
         }
+        planned[j + 1] = tmp;
     }
-    
-    for (int i = 0; i < tempCount; i++) {
-        if (kmlFileCount < MAX_KML_FILES) {
-            kmlFiles[kmlFileCount++] = tempFiles[i];
-        }
-    }
+
+    for (int i = 0; i < nPlanned && kmlFileCount < MAX_KML_FILES; i++) kmlFiles[kmlFileCount++] = planned[i];
+    for (int i = 0; i < nRec && kmlFileCount < MAX_KML_FILES; i++) kmlFiles[kmlFileCount++] = recorded[i];
 }
 
 #include "glyph_kml_parser.h"
@@ -95,6 +119,7 @@ void loadKMLCache() {
     kmlCacheDistance = 0.0;
     kmlCacheValid = false;
     kmlCachePointCount = 0;
+    kmlCacheFor = currentKmlOverlay;
 
     float prevLat = -999, prevLon = -999;
 
@@ -179,6 +204,45 @@ void drawKMLOverlay(double centerLat, double centerLon, float scale,
         prevX = px;
         prevY = py;
     }
+
+    // Start and finish: a ring where the route begins, a block where it ends,
+    // so the direction of a route is clear on the map.
+    auto toScreen = [&](int i, int &x, int &y) {
+        long px = cx + (kmlCachePoints[i].lon - centerLon) * scale * cosLat;
+        long py = cy - (kmlCachePoints[i].lat - centerLat) * scale;
+        x = (int)constrain(px, -30000L, 30000L);
+        y = (int)constrain(py, -30000L, 30000L);
+    };
+    int sx, sy, ex, ey;
+    toScreen(0, sx, sy);
+    toScreen(kmlCachePointCount - 1, ex, ey);
+    display.fillRect(ex - 3, ey - 3, 7, 7, GxEPD_BLACK);
+    display.fillCircle(sx, sy, 4, GxEPD_WHITE);
+    display.drawCircle(sx, sy, 4, GxEPD_BLACK);
+    display.drawCircle(sx, sy, 3, GxEPD_BLACK);
+}
+
+// Where a position stands against the loaded route: distance to the nearest
+// route point, and how much route is left from there to the end.
+bool routeProgress(double lat, double lon, double &offKm, double &leftKm) {
+    if (!kmlCacheValid || kmlCachePointCount < 2) return false;
+    int best = -1;
+    double bestD = 1e9;
+    for (int i = 0; i < kmlCachePointCount; i++) {
+        double dd = calculateDistance(lat, lon, kmlCachePoints[i].lat, kmlCachePoints[i].lon);
+        if (dd < bestD) { bestD = dd; best = i; }
+    }
+    if (best < 0) return false;
+    double left = 0;
+    for (int i = best + 1; i < kmlCachePointCount; i++) {
+        if (kmlCachePoints[i].newSegment) continue;
+        double leg = calculateDistance(kmlCachePoints[i - 1].lat, kmlCachePoints[i - 1].lon,
+                                       kmlCachePoints[i].lat, kmlCachePoints[i].lon);
+        if (leg < 50.0) left += leg;
+    }
+    offKm = bestD;
+    leftKm = left;
+    return true;
 }
 
 void logSystemData(String sysLog) {

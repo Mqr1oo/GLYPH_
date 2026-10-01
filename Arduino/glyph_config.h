@@ -183,11 +183,33 @@ static const int MAX_TEAMMATES = 5;
 
 static const int MAX_LORA_MSGS = 5;
 
-static const int MAX_KML_FILES = 12;
+// Routes listed on the device. Planned routes come first, then the newest
+// recorded tracks; at twelve, a card full of old tracks hid new routes.
+static const int MAX_KML_FILES = 24;
 
 static const unsigned int MAX_MESSAGE_LEN = 30;
 static const unsigned int MAX_NAME_LEN    = 16;
 static const unsigned int MAX_TEAM_LEN    = 16;
+
+// --- Map zoom (mapZoomLevel) ---
+static const int ZOOM_FIT   = 0;   // track, position and route together
+static const int ZOOM_NEAR  = 1;   // about 200 m top to bottom, around the position
+static const int ZOOM_ROUTE = 2;   // the loaded route, whole
+static const int ZOOM_MID   = 3;   // about 1 km
+static const double MAP_SPAN_NEAR_DEG = 0.0018;
+static const double MAP_SPAN_MID_DEG  = 0.009;
+// Further than this from every point of the loaded route counts as off route.
+static const double ROUTE_OFF_KM = 0.15;
+
+// --- Books (glyph_books.ino) ---
+#define BOOKS_DIR "/books"
+static const int      MAX_BOOK_FILES          = 24;
+static const uint32_t SD_BOOK_MAX_BYTES       = 3145728;  // 3 MB of text, a long novel
+static const int      BOOK_READ_BYTES         = 2048;     // read per page; a page holds far less
+static const int      BOOK_TEXT_TOP           = 14;       // below the slim header
+static const int      BOOK_HISTORY            = 64;       // page starts kept for going back
+static const uint32_t BOOK_BACK_SCAN          = 2600;     // re-laid out to find a previous page
+static const int      BOOK_FULL_REFRESH_EVERY = 8;        // page turns between full refreshes
 
 // --- Buttons ---
 static const unsigned long BTN_COMBO_HOLD_MS   = 1000;   // A+B, B+C, A+C

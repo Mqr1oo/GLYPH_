@@ -127,23 +127,29 @@ void evaluateSleep() {
     
 
     if(inactive > STANDBY_AFTER_MS && currentState != STANDBY_MODE && !isRecording) {
-        currentState = STANDBY_MODE; 
-        display.setRotation(currentScreenRotation); 
-        display.fillScreen(GxEPD_WHITE);
-        display.update(); 
-        
-        int rectW = 160; 
-        int rectH = 50; 
-        display.fillRoundRect((display.width() - rectW)/2, (display.height() - rectH)/2, rectW, rectH, 8, GxEPD_BLACK);
-        u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
-        u8g2Fonts.setBackgroundColor(GxEPD_BLACK); 
-        u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-        
-        int sw = u8g2Fonts.getUTF8Width(tr_standby[currentLang]); 
-        u8g2Fonts.setCursor((display.width() - sw)/2, (display.height() - rectH)/2 + 30); 
-        u8g2Fonts.print(tr_standby[currentLang]);
-        
-        display.update(); 
+        // A book page stays on the glass through standby: e-paper holds it
+        // with no power, and a reader who looks away should not come back to
+        // a STANDBY box. Any button brings the same page back.
+        const bool keepPage = (currentState == PAGE_READER);
+        currentState = STANDBY_MODE;
+        if (!keepPage) {
+            display.setRotation(currentScreenRotation); 
+            display.fillScreen(GxEPD_WHITE);
+            display.update(); 
+
+            int rectW = 160; 
+            int rectH = 50; 
+            display.fillRoundRect((display.width() - rectW)/2, (display.height() - rectH)/2, rectW, rectH, 8, GxEPD_BLACK);
+            u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
+            u8g2Fonts.setBackgroundColor(GxEPD_BLACK); 
+            u8g2Fonts.setFont(u8g2_font_helvB12_tf);
+
+            int sw = u8g2Fonts.getUTF8Width(tr_standby[currentLang]); 
+            u8g2Fonts.setCursor((display.width() - sw)/2, (display.height() - rectH)/2 + 30); 
+            u8g2Fonts.print(tr_standby[currentLang]);
+
+            display.update();
+        }
 
         delay(1000);
         display.powerDown();
@@ -199,7 +205,7 @@ void evaluateSleep() {
             }
 
             if (wakeUpTriggered) {
-                currentState = PAGE_MENU_MAIN;
+                currentState = keepPage ? PAGE_READER : PAGE_MENU_MAIN;
                 sessionActivityTime = millis();
                 break; 
             }

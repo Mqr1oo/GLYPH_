@@ -104,15 +104,53 @@ void drawHeader(String title, bool isMap = false) {
     }
 }
 
+// Scale bar in round lengths. scale is pixels per degree of latitude.
+static void drawScaleBar(double scale, int x, int y) {
+    if (scale <= 0) return;
+    const double mPerPx = 111320.0 / scale;
+    static const long nice[] = { 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000,
+                                 10000, 20000, 50000, 100000, 200000 };
+    long meters = 0;
+    int px = 0;
+    for (unsigned i = 0; i < sizeof(nice) / sizeof(nice[0]); i++) {
+        int p = (int)(nice[i] / mPerPx);
+        if (p > 56) break;
+        if (p >= 10) { meters = nice[i]; px = p; }
+    }
+    if (meters == 0) return;
+
+    char label[12];
+    if (meters >= 1000) snprintf(label, sizeof(label), "%ldkm", meters / 1000);
+    else snprintf(label, sizeof(label), "%ldm", meters);
+
+    u8g2Fonts.setFont(u8g2_font_5x7_tf);
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    const int lw = u8g2Fonts.getUTF8Width(label);
+    display.fillRect(x - 2, y - 8, px + lw + 8, 11, GxEPD_WHITE);
+    display.drawFastHLine(x, y, px, GxEPD_BLACK);
+    display.drawFastHLine(x, y - 1, px, GxEPD_BLACK);
+    display.drawFastVLine(x, y - 4, 5, GxEPD_BLACK);
+    display.drawFastVLine(x + px - 1, y - 4, 5, GxEPD_BLACK);
+    u8g2Fonts.setCursor(x + px + 3, y + 1);
+    u8g2Fonts.print(label);
+}
+
+static String formatMapDist(double dKm) {
+    if (dKm <= 0.001) return "0m";
+    if (dKm < 1.0) return String((int)(dKm * 1000.0)) + "m";
+    return String(dKm, dKm < 10.0 ? 2 : 1) + "km";
+}
+
 void renderMap() {
     display.fillScreen(GxEPD_WHITE);
-    
-    int scrW = display.width(); 
-    int scrH = display.height(); 
+
+    int scrW = display.width();
+    int scrH = display.height();
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
-    
+
     display.drawLine(contentW, 0, contentW, scrH, GxEPD_BLACK);
     display.drawLine(contentW, 20, scrW, 20, GxEPD_BLACK);
 
@@ -124,165 +162,167 @@ void renderMap() {
 
     int mapCX = contentW / 2;
     int mapCY = scrH / 2;
-    int userX = mapCX;
-    int userY = mapCY;
 
-    static String lastRenderedKml = "";
-    if (currentKmlOverlay != lastRenderedKml) {
-        lastRenderedKml = currentKmlOverlay;
-        kmlCacheValid = false;
-    }
-    if (currentKmlOverlay != "" && !kmlCacheValid) {
-        loadKMLCache();
-    }
+    // The cache is filled when a route is chosen or arrives. This catches a
+    // route restored at boot. Comparing the name the cache was built from
+    // keeps the same file from being parsed twice, which the old check did
+    // after every upload.
+    if (currentKmlOverlay != "" && kmlCacheFor != currentKmlOverlay) loadKMLCache();
+    if (currentKmlOverlay == "") kmlCacheValid = false;
 
-    bool hasMapContent = hasGpsFix || breadcrumbIdx > 0 || simActive || (currentKmlOverlay != "" && kmlCacheValid);
+    const bool hasRoute = (currentKmlOverlay != "" && kmlCacheValid);
+    const bool hasFix   = (hasGpsFix || simActive);
+    int zoom = mapZoomLevel;
+    if (zoom == ZOOM_ROUTE && !hasRoute) zoom = ZOOM_FIT;
+
+    const bool hasMapContent = hasFix || breadcrumbIdx > 0 || hasRoute;
+
+    // One coherent position read for the whole render, so the map cannot mix
+    // a latitude from one fix with a longitude from the next.
+    double posLat, posLon;
+    getGpsPosition(posLat, posLon);
+    double scale = 0;
 
     if (hasMapContent) {
-        // One coherent position read for the whole render, so the map cannot mix
-        // a latitude from one fix with a longitude from the next.
-        double posLat, posLon;
-        getGpsPosition(posLat, posLon);
-
         double centerLat = posLat;
         double centerLon = posLon;
-        double scale = 1000.0;
-        
-        if (!(hasGpsFix || simActive) && currentKmlOverlay != "" && kmlCacheValid) {
+        if (!hasFix && hasRoute) {
             centerLat = (kmlCacheMinLat + kmlCacheMaxLat) / 2.0;
             centerLon = (kmlCacheMinLon + kmlCacheMaxLon) / 2.0;
         }
 
-        if (mapZoomLevel == 0) { 
-            double minLat = centerLat, maxLat = centerLat;
-            double minLon = centerLon, maxLon = centerLon;
-            
-            if (hasGpsFix || breadcrumbIdx > 0) {
-                minLat = posLat; maxLat = posLat;
-                minLon = posLon; maxLon = posLon;
-                for(int i=0; i < breadcrumbIdx; i++){
-                    if (breadcrumbs[i].lat < minLat) minLat = breadcrumbs[i].lat;
-                    if (breadcrumbs[i].lat > maxLat) maxLat = breadcrumbs[i].lat;
-                    if (breadcrumbs[i].lon < minLon) minLon = breadcrumbs[i].lon;
-                    if (breadcrumbs[i].lon > maxLon) maxLon = breadcrumbs[i].lon;
-                }
-            } else if (currentKmlOverlay != "" && kmlCacheValid) {
+        if (zoom == ZOOM_FIT || zoom == ZOOM_ROUTE) {
+            double minLat, maxLat, minLon, maxLon;
+
+            if (zoom == ZOOM_ROUTE) {
+                // The whole route and nothing else: an old track or a fix far
+                // away used to shrink a route sent from the phone to a dot.
                 minLat = kmlCacheMinLat; maxLat = kmlCacheMaxLat;
                 minLon = kmlCacheMinLon; maxLon = kmlCacheMaxLon;
+            } else {
+                minLat = maxLat = centerLat;
+                minLon = maxLon = centerLon;
+                if (hasFix || breadcrumbIdx > 0) {
+                    minLat = maxLat = posLat;
+                    minLon = maxLon = posLon;
+                    for (int i = 0; i < breadcrumbIdx; i++) {
+                        if (breadcrumbs[i].lat < minLat) minLat = breadcrumbs[i].lat;
+                        if (breadcrumbs[i].lat > maxLat) maxLat = breadcrumbs[i].lat;
+                        if (breadcrumbs[i].lon < minLon) minLon = breadcrumbs[i].lon;
+                        if (breadcrumbs[i].lon > maxLon) maxLon = breadcrumbs[i].lon;
+                    }
+                } else if (hasRoute) {
+                    minLat = kmlCacheMinLat; maxLat = kmlCacheMaxLat;
+                    minLon = kmlCacheMinLon; maxLon = kmlCacheMaxLon;
+                }
+                if (hasRoute) {
+                    if (kmlCacheMinLat < minLat) minLat = kmlCacheMinLat;
+                    if (kmlCacheMaxLat > maxLat) maxLat = kmlCacheMaxLat;
+                    if (kmlCacheMinLon < minLon) minLon = kmlCacheMinLon;
+                    if (kmlCacheMaxLon > maxLon) maxLon = kmlCacheMaxLon;
+                }
             }
 
-            if (currentKmlOverlay != "" && kmlCacheValid) {
-                if (kmlCacheMinLat < minLat) minLat = kmlCacheMinLat;
-                if (kmlCacheMaxLat > maxLat) maxLat = kmlCacheMaxLat;
-                if (kmlCacheMinLon < minLon) minLon = kmlCacheMinLon;
-                if (kmlCacheMaxLon > maxLon) maxLon = kmlCacheMaxLon;
-            }
-            double dLat = maxLat - minLat;
-            double dLon = maxLon - minLon;
-            dLat *= 1.2; dLon *= 1.2; 
-            if (dLat < 0.0005) dLat = 0.0005; 
+            double dLat = (maxLat - minLat) * 1.15;
+            double dLon = (maxLon - minLon) * 1.15;
+            if (dLat < 0.0005) dLat = 0.0005;
             if (dLon < 0.0005) dLon = 0.0005;
             centerLat = (minLat + maxLat) / 2.0;
             centerLon = (minLon + maxLon) / 2.0;
             double cosL = cos(centerLat * PI / 180.0);
-            double scaleLat = (scrH / 2.0 - 15) / (dLat / 2.0);
-            double scaleLon = (contentW / 2.0 - 15) / ((dLon / 2.0) * cosL);
+            double scaleLat = (scrH / 2.0 - 12) / (dLat / 2.0);
+            double scaleLon = (contentW / 2.0 - 12) / ((dLon / 2.0) * cosL);
             scale = min(scaleLat, scaleLon);
-
-        } else if (mapZoomLevel == 1) { 
-            if (hasGpsFix || simActive) {
-                centerLat = posLat;
-                centerLon = posLon;
-            } else if (currentKmlOverlay != "" && kmlCacheValid) {
-                centerLat = (kmlCacheMinLat + kmlCacheMaxLat) / 2.0;
-                centerLon = (kmlCacheMinLon + kmlCacheMaxLon) / 2.0;
-            }
-
-            double dLat = 0.00018; 
-            double dLon = 0.00018; 
-            
+        } else {
+            const double span = (zoom == ZOOM_MID) ? MAP_SPAN_MID_DEG : MAP_SPAN_NEAR_DEG;
             double cosL = cos(centerLat * PI / 180.0);
-            double scaleLat = (scrH / 2.0 - 15) / (dLat / 2.0);
-            double scaleLon = (contentW / 2.0 - 15) / ((dLon / 2.0) * cosL);
+            double scaleLat = (scrH / 2.0 - 15) / (span / 2.0);
+            double scaleLon = (contentW / 2.0 - 15) / ((span / 2.0) * cosL);
             scale = min(scaleLat, scaleLon);
         }
 
         double cosLat = cos(centerLat * PI / 180.0);
-        mapCX = contentW / 2;
-        mapCY = scrH / 2;
 
-        if(currentKmlOverlay != "" && sdDetected) {
+        // Drawn from RAM: the route stays on the map even if the card comes out.
+        if (hasRoute) {
             drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY);
         }
 
-        // if (isRecording && sdDetected && strlen(currentRecordDate) > 0) {
-        //     String activeKml = "/route_" + String(currentRecordDate) + ".kml";
-        //     if (activeKml != currentKmlOverlay) {
-        //         drawKMLOverlay(activeKml, centerLat, centerLon, scale, cosLat, mapCX, mapCY, 0, 0, contentW, scrH);
-        //     }
-        // }
-
         if (breadcrumbIdx > 1) {
             for(int i=0; i < breadcrumbIdx - 1; i++){
-                int x1 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat; 
+                int x1 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
                 int y1 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
-                int x2 = mapCX + (breadcrumbs[i+1].lon - centerLon) * scale * cosLat; 
+                int x2 = mapCX + (breadcrumbs[i+1].lon - centerLon) * scale * cosLat;
                 int y2 = mapCY - (breadcrumbs[i+1].lat - centerLat) * scale;
-                display.drawLine(x1, y1, x2, y2, GxEPD_BLACK); 
+                display.drawLine(x1, y1, x2, y2, GxEPD_BLACK);
             }
         }
-        userX = mapCX + (posLon - centerLon) * scale * cosLat;
-        userY = mapCY - (posLat - centerLat) * scale;
-        
-        if (hasGpsFix || simActive) {
-            display.fillCircle(userX, userY, 4, GxEPD_BLACK); 
-            display.fillCircle(userX, userY, 2, GxEPD_WHITE); 
+
+        if (hasFix) {
+            int userX = mapCX + (posLon - centerLon) * scale * cosLat;
+            int userY = mapCY - (posLat - centerLat) * scale;
+            display.fillCircle(userX, userY, 4, GxEPD_BLACK);
+            display.fillCircle(userX, userY, 2, GxEPD_WHITE);
         }
     }
 
     if(isRecording) {
         display.fillRoundRect(4, scrH - 24, 48, 20, 4, GxEPD_BLACK);
         display.fillCircle(14, scrH - 14, 4, GxEPD_WHITE);
-        u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
+        u8g2Fonts.setForegroundColor(GxEPD_WHITE);
         u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
-        u8g2Fonts.setFont(u8g2_font_helvB08_tf); 
-        u8g2Fonts.setCursor(22, scrH - 10); 
+        u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+        u8g2Fonts.setCursor(22, scrH - 10);
         u8g2Fonts.print("REC");
     }
 
-    if (!(hasGpsFix || simActive)) {
-        u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
+    if (!hasFix) {
+        u8g2Fonts.setForegroundColor(GxEPD_BLACK);
         u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
         u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-        int tw = u8g2Fonts.getUTF8Width(tr_gps[currentLang]); 
+        int tw = u8g2Fonts.getUTF8Width(tr_gps[currentLang]);
         display.fillRect((contentW - tw)/2 - 2, 23, tw + 4, 16, GxEPD_WHITE);
-        u8g2Fonts.setCursor((contentW - tw)/2, 35); 
-        u8g2Fonts.print(tr_gps[currentLang]); 
+        u8g2Fonts.setCursor((contentW - tw)/2, 35);
+        u8g2Fonts.print(tr_gps[currentLang]);
     }
 
     display.fillRect(contentW, 0, rightPanelW, scrH, GxEPD_WHITE);
     display.drawLine(contentW, 0, contentW, scrH, GxEPD_BLACK);
     display.drawLine(contentW, 20, scrW, 20, GxEPD_BLACK);
 
-    drawHeader("", true); 
+    drawHeader("", true);
 
-    double displayDistKm = isRecording ? sessionTotalDistance : ((currentKmlOverlay != "" && kmlCacheValid) ? kmlCacheDistance : sessionTotalDistance);
-    
-    auto formatDist = [](double dKm) -> String {
-        if (dKm <= 0.001) return "0m";
-        if (dKm < 1.0) return String((int)(dKm * 1000.0)) + "m";
-        return String(dKm, 2) + "km";
-    };
-    String distStr = formatDist(displayDistKm);
-    
-    u8g2Fonts.setFont(u8g2_font_helvB10_tf); 
-    int dw = u8g2Fonts.getUTF8Width(distStr.c_str()); 
-    
-    display.fillRect(contentW - dw - 8, scrH - 15, dw + 4, 15, GxEPD_WHITE); 
-    u8g2Fonts.setCursor(contentW - dw - 6, scrH - 8); 
+    if (hasMapContent && scale > 0) drawScaleBar(scale, isRecording ? 58 : 6, scrH - 5);
+
+    // Bottom right: what is useful now. Recording: distance walked. Following
+    // a route with a fix: what is left of it, or how far off it you are.
+    // Otherwise the route length, or the distance of the last session.
+    String distStr;
+    double offKm = 0, leftKm = 0;
+    if (isRecording) {
+        distStr = formatMapDist(sessionTotalDistance);
+    } else if (hasRoute) {
+        if (hasFix && routeProgress(posLat, posLon, offKm, leftKm)) {
+            distStr = (offKm > ROUTE_OFF_KM) ? "OFF " + formatMapDist(offKm)
+                                             : formatMapDist(leftKm) + " LEFT";
+        } else {
+            distStr = formatMapDist(kmlCacheDistance);
+        }
+    } else {
+        distStr = formatMapDist(sessionTotalDistance);
+    }
+
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    int dw = u8g2Fonts.getUTF8Width(distStr.c_str());
+    display.fillRect(contentW - dw - 8, scrH - 15, dw + 4, 15, GxEPD_WHITE);
+    u8g2Fonts.setCursor(contentW - dw - 6, scrH - 4);
     u8g2Fonts.print(distStr.c_str());
 
-    String zoomTxt = (mapZoomLevel == 0) ? "FIT" : "ZOOM";
+    const char* zoomTxt = (zoom == ZOOM_ROUTE) ? "ROUTE" :
+                          (zoom == ZOOM_MID)   ? "1KM"   :
+                          (zoom == ZOOM_NEAR)  ? "200M"  : "FIT";
     drawSidebarBtn(cx, 30, "A", "EXT");
     drawSidebarBtn(cx, 58, "C", "KML");
     drawSidebarBtn(cx, 86, "B", zoomTxt);
@@ -338,8 +378,12 @@ void renderKmlList() {
                 u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
             }
             String fName = kmlFiles[idx];
-            if(fName.startsWith("/")) fName = fName.substring(1); 
-            fName.replace(".kml", ""); 
+            if(fName.startsWith("/")) fName = fName.substring(1);
+            // The route on the map now is marked.
+            bool active = (idx > 0 && currentKmlOverlay == "/" + fName);
+            fName.replace(".kml", "");
+            fName.replace(".KML", "");
+            if (active) fName = "* " + fName; 
             u8g2Fonts.setCursor(8, y); 
             u8g2Fonts.print(fName.c_str()); 
         }
@@ -641,8 +685,20 @@ void renderMenuMain() {
     bool isPortrait = (scrW < 200);
     String teamLabel = String(tr_team[currentLang]) + ": " + myTeam;
     
-    const char* titles[] = { tr_map[currentLang], tr_radio[currentLang], tr_clock[currentLang], teamLabel.c_str(), tr_power[currentLang], tr_lang[currentLang], tr_set_utc[currentLang] };
-    int totalItems = 7;
+    const char* titles[MAIN_MENU_COUNT];
+    for (int i = 0; i < MAIN_MENU_COUNT; i++) {
+        switch (MAIN_MENU[i]) {
+            case MI_MAP:   titles[i] = tr_map[currentLang]; break;
+            case MI_RADIO: titles[i] = tr_radio[currentLang]; break;
+            case MI_BOOKS: titles[i] = tr_books[currentLang]; break;
+            case MI_CLOCK: titles[i] = tr_clock[currentLang]; break;
+            case MI_TEAM:  titles[i] = teamLabel.c_str(); break;
+            case MI_POWER: titles[i] = tr_power[currentLang]; break;
+            case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
+            default:       titles[i] = tr_set_utc[currentLang]; break;
+        }
+    }
+    int totalItems = MAIN_MENU_COUNT;
     
     int maxVisible = isPortrait ? 6 : 3;
     
@@ -813,6 +869,8 @@ void updateUI() {
         case PAGE_MENU_POWER: renderMenuPower(); break;
         case PAGE_MENU_LANG: renderMenuLang(false); break;
         case PAGE_MENU_TIME: renderMenuTime(false); break;
+        case PAGE_BOOK_LIST: renderBookList(); break;
+        case PAGE_READER: renderReader(); break;
         default: break; 
     }
     

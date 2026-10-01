@@ -75,6 +75,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd.startsWith("CMD_PUTD:")) { uploadChunk(cmd.substring(9));  return true; }
     if (cmd == "CMD_PUTEND")         { finishUpload();                 return true; }
     if (cmd == "CMD_PUTABORT")       { abortUpload(NULL);              return true; }
+    if (cmd.startsWith("CMD_RM:"))   { removeCardFile(cmd.substring(7)); return true; }
 
     // Actualizarea o descarca aparatul singur, prin Wi-Fi.
     if (cmd.startsWith("CMD_WOTA2N:")) { wifiOtaNetwork(cmd.substring(11)); return true; }
@@ -112,6 +113,9 @@ bool processVirtualCommand(String cmd) {
         // than the receive buffer arrives truncated and base64 decoding fails.
         // Old firmware does not answer, and the app keeps its safe default.
         notifyPhone("SYS_BUF:" + String(bleUploadChunkBytes())); delay(BLE_NOTIFY_GAP_MS);
+        // What this build can do beyond the basics, so the app shows only
+        // what will work: books in /books, deleting files, route fit view.
+        notifyPhone("SYS_CAPS:books|rm|routefit"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -147,7 +151,8 @@ bool processVirtualCommand(String cmd) {
 
     if (!inSetup && cmd.length() == 2 && cmd[1] == '@') {
         char c = cmd[0];
-        if (c >= '1' && c <= '6') {
+        if (c >= '1' && c <= '7') {
+            if (c == '7') { openBookList(); pingActivity(); return true; }
             if (c == '1') currentState = PAGE_MAP;
             else if (c == '2') { 
                 currentState = PAGE_LORA; 
@@ -596,12 +601,15 @@ void handleButtons() {
             pingActivity(); 
         }
         if (pB) {
-            if (kmlSelectionIndex == 0) { 
-                currentKmlOverlay = ""; 
-                kmlCacheValid = false; 
-            } else { 
-                currentKmlOverlay = "/" + kmlFiles[kmlSelectionIndex]; 
-                loadKMLCache(); 
+            if (kmlSelectionIndex == 0) {
+                currentKmlOverlay = "";
+                kmlCacheValid = false;
+                prefs.remove("kml");
+            } else {
+                currentKmlOverlay = "/" + kmlFiles[kmlSelectionIndex];
+                loadKMLCache();
+                prefs.putString("kml", currentKmlOverlay);
+                mapZoomLevel = ZOOM_ROUTE;      // show the chosen route whole
             }
             currentState = PAGE_MAP; 
             fullRefreshNeeded = false; 
@@ -752,30 +760,49 @@ void handleButtons() {
     //     }
     // }
     else if (currentState == PAGE_MENU_MAIN) {
-        if (pA) { if (mainMenuItem > 0) mainMenuItem--; else mainMenuItem = 6; requestUIUpdate = true; fullRefreshNeeded = false; } 
-        else if (pC) { if (mainMenuItem < 6) mainMenuItem++; else mainMenuItem = 0; requestUIUpdate = true; fullRefreshNeeded = false; } 
-        else if (pB) { 
-            if (mainMenuItem == 0) currentState = PAGE_MAP; 
-            else if (mainMenuItem == 1) { 
-                currentState = PAGE_LORA; 
-                if(currentPowerMode!=STEALTH_MODE){
-                    radio.startReceive(); 
-                    loraListening = true;
-                } 
-            } 
-            else if (mainMenuItem == 2) currentState = PAGE_CLOCK; 
-            else if (mainMenuItem == 3) { currentState = PAGE_MENU_TEAM; } 
-            else if (mainMenuItem == 4) currentState = PAGE_MENU_POWER; 
-            else if (mainMenuItem == 5) currentState = PAGE_MENU_LANG;
-            else if (mainMenuItem == 6) { currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; }
-            fullRefreshNeeded = false; 
+        const int lastItem = MAIN_MENU_COUNT - 1;
+        if (mainMenuItem > lastItem) mainMenuItem = 0;
+        if (pA) { if (mainMenuItem > 0) mainMenuItem--; else mainMenuItem = lastItem; requestUIUpdate = true; fullRefreshNeeded = false; }
+        else if (pC) { if (mainMenuItem < lastItem) mainMenuItem++; else mainMenuItem = 0; requestUIUpdate = true; fullRefreshNeeded = false; }
+        else if (pB) {
+            switch (MAIN_MENU[mainMenuItem]) {
+                case MI_MAP:   currentState = PAGE_MAP; break;
+                case MI_RADIO:
+                    currentState = PAGE_LORA;
+                    if (currentPowerMode != STEALTH_MODE) {
+                        radio.startReceive();
+                        loraListening = true;
+                    }
+                    break;
+                case MI_BOOKS: openBookList(); break;
+                case MI_CLOCK: currentState = PAGE_CLOCK; break;
+                case MI_TEAM:  currentState = PAGE_MENU_TEAM; break;
+                case MI_POWER: currentState = PAGE_MENU_POWER; break;
+                case MI_LANG:  currentState = PAGE_MENU_LANG; break;
+                case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;
+            }
+            fullRefreshNeeded = false;
             requestUIUpdate = true;
         }
     }
+    else if (currentState == PAGE_BOOK_LIST || currentState == PAGE_READER) {
+        handleBookButtons(pA, pB, pC);
+    }
     else if (currentState == PAGE_MAP) {
-        if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; } 
+        if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; }
         if (pC) { scanKMLFiles(); currentState = PAGE_KML_LIST; fullRefreshNeeded = false; requestUIUpdate = true; }
-        if (pB) { mapZoomLevel = (mapZoomLevel + 1) % 2; fullRefreshNeeded = false; requestUIUpdate = true; }
+        if (pB) {
+            // ROUTE -> FIT -> 1 km -> 200 m -> ROUTE. ROUTE only while a route is loaded.
+            const bool hasRoute = (currentKmlOverlay != "" && kmlCacheValid);
+            switch (mapZoomLevel) {
+                case ZOOM_ROUTE: mapZoomLevel = ZOOM_FIT; break;
+                case ZOOM_FIT:   mapZoomLevel = ZOOM_MID; break;
+                case ZOOM_MID:   mapZoomLevel = ZOOM_NEAR; break;
+                default:         mapZoomLevel = hasRoute ? ZOOM_ROUTE : ZOOM_FIT; break;
+            }
+            fullRefreshNeeded = false;
+            requestUIUpdate = true;
+        }
     }
     else if (currentState == PAGE_CLOCK) { 
         if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; } 

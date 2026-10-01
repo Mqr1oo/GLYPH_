@@ -17,8 +17,12 @@ static uint32_t xferSent   = 0;
 static uint32_t xferTotal  = 0;
 static String   xferName   = "";
 
-// The name comes from the phone. It must not escape the card root.
-static bool isSafeFileName(const String &name) {
+// The name comes from the phone. It must not escape the card root; the one
+// folder it may name is books/, where the reader looks.
+static bool isBookPath(const String &name) { return name.startsWith("books/"); }
+
+static bool isSafeFileName(const String &fullName) {
+    String name = isBookPath(fullName) ? fullName.substring(6) : fullName;
     if (name.length() == 0 || name.length() > 64) return false;
     if (name.indexOf("..") >= 0) return false;
     for (size_t i = 0; i < name.length(); i++) {
@@ -58,6 +62,25 @@ void sendSDListing() {
         f.close();
     }
     root.close();
+
+    // Books, listed with their folder so the phone can tell them apart.
+    File books = SD.open(BOOKS_DIR);
+    if (books && books.isDirectory()) {
+        while (sent < SD_LIST_MAX_FILES) {
+            File f = books.openNextFile();
+            if (!f) break;
+            String name = String(f.name());
+            int slash = name.lastIndexOf('/');
+            if (slash >= 0) name = name.substring(slash + 1);
+            if (!f.isDirectory() && !name.startsWith(".")) {
+                notifyPhone("SYS_LS:books/" + name + "|" + String((uint32_t)f.size()));
+                delay(BLE_NOTIFY_GAP_MS);
+                sent++;
+            }
+            f.close();
+        }
+    }
+    if (books) books.close();
 
     notifyPhone("SYS_LS_END");
 }
@@ -154,11 +177,13 @@ void startUpload(const String &arg) {
 
     if (!sdDetected)              { notifyPhone("SYS_PUT_ERR:NO CARD");  return; }
     if (!isSafeFileName(name))    { notifyPhone("SYS_PUT_ERR:BAD NAME"); return; }
-    if (size == 0 || size > SD_UPLOAD_MAX_BYTES) {
+    const uint32_t limit = isBookPath(name) ? SD_BOOK_MAX_BYTES : SD_UPLOAD_MAX_BYTES;
+    if (size == 0 || size > limit) {
         notifyPhone("SYS_PUT_ERR:TOO BIG"); return;
     }
 
     acquireSD();
+    if (isBookPath(name) && !SD.exists(BOOKS_DIR)) SD.mkdir(BOOKS_DIR);
     // "w" truncates: re-uploading a route replaces it instead of appending.
     upFile = SD.open("/" + name, FILE_WRITE);
     if (!upFile) { notifyPhone("SYS_PUT_ERR:CANNOT WRITE"); return; }
@@ -213,16 +238,57 @@ void finishUpload() {
     // had arrived intact as a failed upload.
     notifyPhone("SYS_PUT_DONE:" + name);
 
+    if (isBookPath(name)) {
+        // A new copy of a book starts from its first page.
+        forgetBookmark(name.substring(6));
+        if (currentState == PAGE_BOOK_LIST) { scanBooks(); requestUIUpdate = true; }
+        return;
+    }
+
     scanKMLFiles();
 
     String lower = name; lower.toLowerCase();
     if (lower.endsWith(".kml")) {
+        // A route sent from the phone is shown at once, whole, and stays the
+        // route on the map after sleep or a restart.
         currentKmlOverlay = "/" + name;
+        prefs.putString("kml", currentKmlOverlay);
         loadKMLCache();
+        mapZoomLevel = ZOOM_ROUTE;
         currentState = PAGE_MAP;
         fullRefreshNeeded = true;
         requestUIUpdate = true;
     }
+}
+
+// Deleting a file from the phone. The track being recorded cannot go.
+void removeCardFile(const String &name) {
+    if (!sdDetected)           { notifyPhone("SYS_RM_ERR:NO CARD");  return; }
+    if (!isSafeFileName(name)) { notifyPhone("SYS_RM_ERR:BAD NAME"); return; }
+
+    const String path = "/" + name;
+    if (isRecording && strlen(currentRecordDate) > 0
+        && path == "/route_" + String(currentRecordDate) + ".kml") {
+        notifyPhone("SYS_RM_ERR:RECORDING");
+        return;
+    }
+    if (xferActive && xferName == name) abortFileTransfer(NULL);
+
+    acquireSD();
+    if (!SD.exists(path))  { notifyPhone("SYS_RM_ERR:NOT FOUND"); return; }
+    if (!SD.remove(path))  { notifyPhone("SYS_RM_ERR:FAILED");    return; }
+
+    if (currentKmlOverlay == path) {
+        currentKmlOverlay = "";
+        kmlCacheValid = false;
+        prefs.remove("kml");
+        if (currentState == PAGE_MAP) requestUIUpdate = true;
+    }
+    if (isBookPath(name)) {
+        forgetBookmark(name.substring(6));
+        if (currentState == PAGE_BOOK_LIST) { scanBooks(); bookSelectionIndex = 0; requestUIUpdate = true; }
+    }
+    notifyPhone("SYS_RM_DONE:" + name);
 }
 
 bool uploadBusy() { return upActive; }

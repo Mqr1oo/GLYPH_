@@ -34,11 +34,12 @@
 
 #include "glyph_types.h"
 
-// Data compilarii, ZZ.LL.AA. SCHIMB-O LA FIECARE BUILD PE CARE IL PUBLICI:
+// Data compilarii, ZZ.LL.AA, cu .N pentru a doua compilare din aceeasi zi
+// (03.10.26.2). SCHIMB-O LA FIECARE BUILD PE CARE IL PUBLICI:
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "03.10.26"; 
+const String OS_VERSION = "03.10.26.2"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -131,6 +132,7 @@ RTC_DATA_ATTR uint8_t gpsMonth = 0, gpsDay = 0, gpsHour = 0, gpsMinute = 0, gpsS
 float kmlCacheMinLat = 90, kmlCacheMaxLat = -90, kmlCacheMinLon = 180, kmlCacheMaxLon = -180;
 float kmlCacheDistance = 0.0;
 bool kmlCacheValid = false;
+String kmlCacheFor = "";   // the overlay the cache was built from
 
 const String KML_CLOSING = "    </coordinates></LineString></Placemark>\n  </Document>\n</kml>\n";
 
@@ -160,7 +162,12 @@ String myName = "";
 String myTeam = "ALPHA"; 
 
 RTC_DATA_ATTR PowerMode currentPowerMode = NORMAL_MODE;
-int mainMenuItem = 0; 
+int mainMenuItem = 0;
+// Main menu order. Items are looked up by id, so the order can change
+// without touching the button code.
+enum MainMenuId { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_LANG, MI_UTC };
+const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_LANG, MI_UTC };
+const int MAIN_MENU_COUNT = sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]); 
 int menuSelection = 0; 
 int tempLangSelection = 0; 
 int tempTimeSelection = 2; 
@@ -202,6 +209,9 @@ const char* tr_batt_empty[11] = { "BATERIE DESCARCATA", "BATTERY EMPTY", "BATERI
 const char* tr_batt_low[11] = { "BATERIE SCAZUTA", "LOW BATTERY", "BATERIA BAJA", "BATTERIE FAIBLE", "AKKU SCHWACH", "BATTERIA BASSA", "BATERIA FRACA", "NISKI POZIOM BATERII", "BATTERIJ BIJNA LEEG", "PIL AZ", "DIAN LIANG DI" };
 const char* tr_saving[11] = { "SE SALVEAZA...", "SAVING...", "GUARDANDO...", "SAUVEGARDE...", "SPEICHERN...", "SALVATAGGIO...", "SALVANDO...", "ZAPISYWANIE...", "OPSLAAN...", "KAYDEDILIYOR...", "BAO CUN ZHONG..." };
 const char* tr_standby[11] = { "STANDBY", "STANDBY", "EN ESPERA", "VEILLE", "STANDBY", "STANDBY", "EM ESPERA", "CZUWANIE", "STANDBY", "BEKLEME", "DAI JI" };
+const char* tr_books[11] = { "CARTI", "BOOKS", "LIBROS", "LIVRES", "BUECHER", "LIBRI", "LIVROS", "KSIAZKI", "BOEKEN", "KITAPLAR", "SHU JI" };
+const char* tr_no_books[11] = { "NICIO CARTE", "NO BOOKS YET", "SIN LIBROS", "AUCUN LIVRE", "KEINE BUECHER", "NESSUN LIBRO", "SEM LIVROS", "BRAK KSIAZEK", "GEEN BOEKEN", "KITAP YOK", "MEI YOU SHU" };
+const char* tr_add_books[11] = { "Adauga carti din aplicatie", "Add books from the phone app", "Anade libros desde la app", "Ajoutez-en depuis l'appli", "Buecher per App hinzufuegen", "Aggiungi libri dall'app", "Adicione livros pela app", "Dodaj ksiazki z aplikacji", "Voeg boeken toe via de app", "Uygulamadan kitap ekleyin", "Yong shou ji tian jia shu" };
 const char* tr_use_phone[11] = { "Tel. Keyboard Activ", "Phone keyboard active", "Teclado tel. activo", "Clavier tel. actif", "Handy-Tastatur aktiv", "Tastiera tel. attiva", "Teclado tel. ativo", "Klawiatura tel. akt.", "Telefoon toetsenbord", "Telefon klavyesi aktif", "Shou ji jian pan" };
 
 const char* tr_calib_title[11] = { "CALIBRARE BUSOLA", "COMPASS CALIB", "CALIBRAR BRUJULA", "CALIBRER BOUSSOLE", "KOMPASS KALIB", "CALIBRA BUSSOLA", "CALIBRAR BUSSOLA", "KALIBRACJA KOMPASU", "KOMPAS KALIB.", "PUSULA KALIB.", "ZHI NAN ZHEN XIAO ZHUN" };
@@ -318,6 +328,15 @@ extern bool batCharging;
 void checkBatteryCutoff();
 void stopRecordingSafely();
 void showShutdownNotice(const char* line);
+// Books (glyph_books.ino) and route helpers (sd_kml.ino), used before their files.
+void renderBookList();
+void renderReader();
+void openBookList();
+void scanBooks();
+bool handleBookButtons(bool pA, bool pB, bool pC);
+void forgetBookmark(const String &name);
+bool routeProgress(double lat, double lon, double &offKm, double &leftKm);
+void loadKMLCache();
 String healthBadge();
 bool inSetupPage();
 double calculateDistance(double lat1, double lon1, double lat2, double lon2);
@@ -480,8 +499,19 @@ void setup() {
     timeOffset = prefs.getInt("gmt", 2); 
     useAmPmFormat = prefs.getBool("ampm", false); 
     tempTimeSelection = timeOffset;
-    myName = prefs.getString("name", ""); 
-    myTeam = prefs.getString("team", "ALPHA"); 
+    myName = prefs.getString("name", "");
+    myTeam = prefs.getString("team", "ALPHA");
+    // The route on the map survives sleep and restarts.
+    currentKmlOverlay = prefs.getString("kml", "");
+
+    // A device set up before keeps its settings across a firmware update.
+    // The setup screens used to come back after every update, with the
+    // language reset to English, because the stored version no longer
+    // matched. Only a device never set up goes through them now.
+    if (savedVersion.length() > 0 && savedVersion != OS_VERSION && myName.length() > 0) {
+        prefs.putString("version", OS_VERSION);
+        savedVersion = OS_VERSION;
+    } 
     
     if(currentPowerMode != NORMAL_MODE) setCpuFrequencyMhz(CPU_MHZ_SAVING);
     else setCpuFrequencyMhz(CPU_MHZ_NORMAL);
@@ -511,8 +541,10 @@ void setup() {
     } 
     else {
         if(currentState == PAGE_INIT_LANG || currentState == PAGE_INIT_FREQ || currentState == PAGE_INIT_NAME || currentState == PAGE_INIT_TIME ) {
-            currentState = PAGE_MENU_MAIN; 
+            currentState = PAGE_MENU_MAIN;
         }
+        // No book is open after a restart; the reader would have nothing to show.
+        if (currentState == PAGE_READER || currentState == PAGE_BOOK_LIST) currentState = PAGE_MENU_MAIN;
         applyPowerMode(currentPowerMode);
     }
 
@@ -625,15 +657,19 @@ void loop() {
             getGpsPosition(gLat, gLon, gAlt);
             logGPS(gLat, gLon, gAlt);
 
+            // Only pages that show the position redraw when it moves. Every
+            // e-paper refresh costs power, and a menu or a book page looked
+            // the same before and after.
             if (fabs(gLat - lastRenderedLat) > UI_POSITION_REDRAW_DEG ||
                 fabs(gLon - lastRenderedLon) > UI_POSITION_REDRAW_DEG) {
                 lastRenderedLat = gLat;
                 lastRenderedLon = gLon;
-                requestUIUpdate = true;
+                if (currentState == PAGE_MAP || currentState == PAGE_CLOCK ||
+                    currentState == PAGE_MENU_TEAM) requestUIUpdate = true;
             }
         }
         
-        if (currentState != STANDBY_MODE && gpsTimeValid) { 
+        if (currentState != STANDBY_MODE && currentState != PAGE_READER && gpsTimeValid) { 
             int currentMin = gpsMinute; 
             if (lastRenderedMinute == -1) {
                 lastRenderedMinute = currentMin; 
@@ -659,8 +695,11 @@ void loop() {
             lastBattLow  = nowLow;
             lastCharging = nowChg;
             lastBattPct  = nowPct;
-            requestUIUpdate = true;
-            fullRefreshNeeded = false;
+            // A book page shows no battery; redrawing it would only flash.
+            if (currentState != PAGE_READER) {
+                requestUIUpdate = true;
+                fullRefreshNeeded = false;
+            }
         }
 
         static unsigned long lastSensorLog = 0;
