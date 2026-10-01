@@ -75,8 +75,9 @@ def os_version():
     if not m:
         die('OS_VERSION not found in ' + SKETCH)
     v = m.group(1).strip()
-    if not re.fullmatch(r'\d{2}\.\d{2}\.\d{2}', v):
-        die('OS_VERSION "%s" is not DD.MM.YY - the app compares versions as dates.' % v)
+    # DD.MM.YY, plus .N for a second build on the same day (03.10.26.2).
+    if not re.fullmatch(r'\d{2}\.\d{2}\.\d{2}(\.\d{1,2})?', v):
+        die('OS_VERSION "%s" is not DD.MM.YY[.N] - the app compares versions as dates.' % v)
     return v
 
 
@@ -127,7 +128,7 @@ def main():
     meta = {
         '_comment': [
             'Written by flasher/publish.py - do not edit by hand.',
-            'version     OS_VERSION of the build (DD.MM.YY), what the device reports',
+            'version     OS_VERSION of the build (DD.MM.YY[.N]), what the device reports',
             'size        bytes of firmware.bin, the merged image written over USB',
             'app_size    bytes of firmware.app.bin, what the device downloads itself',
             'app_sha256  checked by the device before it switches to a downloaded image',

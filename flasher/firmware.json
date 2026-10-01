@@ -1,16 +1,16 @@
 {
   "_comment": [
     "Written by flasher/publish.py - do not edit by hand.",
-    "version     OS_VERSION of the build (DD.MM.YY), what the device reports",
+    "version     OS_VERSION of the build (DD.MM.YY[.N]), what the device reports",
     "size        bytes of firmware.bin, the merged image written over USB",
     "app_size    bytes of firmware.app.bin, what the device downloads itself",
     "app_sha256  checked by the device before it switches to a downloaded image",
     "built       publication date, YYYY-MM-DD"
   ],
-  "version": "03.10.26",
+  "version": "03.10.26.2",
   "size": 4194304,
-  "app_size": 1629440,
-  "app_sha256": "08583f8b20da54d2ae548629305a6af119f4e7329d532bc68e77936dd01bde33",
+  "app_size": 1644784,
+  "app_sha256": "9d41a5b3d294cf07243dcfe8c95946df0d80bc2fab211659f618681dd1884593",
   "built": "2026-10-02",
   "notes": ""
 }
