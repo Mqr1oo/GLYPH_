@@ -88,6 +88,11 @@
   <!-- ---------------- STATUS ---------------- -->
   <div id="tab-status" class="tab-pane active">
 
+    <div class="page-head">
+      <h1>Status</h1>
+      <p>Live readings from your GLYPH</p>
+    </div>
+
     <!-- Bateria si starea legaturii traiesc in antet: capsula si inelul de pe
          logo. Aici raman numerele citite cel mai des, ca placi mari, lizibile
          dintr-o privire pe teren; restul sta in carduri sub ele. -->
@@ -159,6 +164,7 @@
   <!-- ---------------- MESAJE ---------------- -->
   <div id="tab-comms" class="tab-pane flush">
     <div class="comms-top">
+      <h1 class="page-title">Comms</h1>
       <button class="icon-btn" onclick="toggleSearch()" aria-label="Search messages">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
@@ -308,6 +314,11 @@
   <!-- ---------------- COMENZI ---------------- -->
   <div id="tab-control" class="tab-pane">
 
+    <div class="page-head">
+      <h1>Control</h1>
+      <p>Team channel, power, buttons and firmware</p>
+    </div>
+
     <div class="card">
       <div class="card-head">Network</div>
       <div class="field">
@@ -449,6 +460,11 @@
   <!-- ---------------- FISIERE ---------------- -->
   <div id="tab-files" class="tab-pane">
 
+    <div class="page-head">
+      <h1>Files</h1>
+      <p>Tracks on this phone and on the device's card</p>
+    </div>
+
     <div class="card">
       <div class="card-head">Recorded tracks
         <button class="mini" onclick="exportLog()">LOG CSV</button>
@@ -459,7 +475,7 @@
     </div>
 
     <div class="card needs-link" id="card-sd">
-      <div class="card-head">GLYPH memory card
+      <div class="card-head">Memory card
         <button class="mini" onclick="requestSDList()">REFRESH</button>
       </div>
 
@@ -486,29 +502,34 @@
 </div>
 
 
-<!-- ====================== BARA DE JOS ====================== -->
-<div class="bottom-nav">
-  <button class="nav-btn active" onclick="switchTab('tab-status', this)">
+<!-- ====================== BARA DE JOS ======================
+     O capsula de sticla care pluteste peste continut: harta si listele trec
+     pe sub ea, iar tab-ul activ e marcat de o "pastila" care aluneca de la
+     unul la altul. Pastila e ULTIMUL copil, ca selectorii .nav-btn:nth-child()
+     din ghid sa numere in continuare doar butoanele. -->
+<nav class="bottom-nav" aria-label="Sections">
+  <button class="nav-btn active" aria-current="page" onclick="switchTab('tab-status', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-    STATUS
+    <span>Status</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-comms', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-    COMMS
+    <span>Comms</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-map', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>
-    ROUTES
+    <span>Routes</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-files', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
-    FILES
+    <span>Files</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-control', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="8" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
-    CONTROL
+    <span>Control</span>
   </button>
-</div>
+  <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
+</nav>
 
 <div class="modal-bg" id="custom-modal">
   <div class="modal-box">

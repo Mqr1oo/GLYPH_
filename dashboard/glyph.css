@@ -32,7 +32,17 @@
   --r-lg:18px;
 
   --header-h:56px;
-  --nav-h:60px;
+  --nav-h:62px;
+  /* Room the floating tab bar takes at the bottom, safe area included.
+     Anything that must stay visible sits above it. */
+  --nav-space:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
+
+  /* The glass of the floating layer (tab bar, map tools, route panel).
+     Opaque enough that labels stay readable over the bright map tiles. */
+  --glass:rgba(23,26,30,.82);
+  --glass-solid:#1B1E22;
+  --glass-edge:rgba(255,255,255,.09);
+  --glass-shadow:0 10px 30px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.05) inset;
 
   --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
@@ -157,16 +167,26 @@ body.is-recording #link-text{display:none}
 .batt-pill.charging::after{background:var(--ok)}
 
 /* ---------- zona de continut ---------- */
-.content{flex:1 1 auto;overflow:hidden;position:relative}
+.content{flex:1 1 auto;overflow:hidden;position:relative;isolation:isolate}
 .tab-pane{
   position:absolute;inset:0;
   overflow-y:auto;-webkit-overflow-scrolling:touch;
-  padding:16px 16px 24px;
+  padding:6px 16px calc(var(--nav-space) + 20px);
   display:none;
   flex-direction:column;gap:14px;
 }
 .tab-pane.active{display:flex}
 .tab-pane.flush{padding:0}
+
+/* ---------- titlul fiecarui ecran ----------
+   Acelasi inceput pe Status, Comms, Files si Control: titlu mare, o linie
+   despre ce face ecranul. Harta e exceptia, cap la cap ca intr-o aplicatie
+   de harti. */
+.page-head{padding:10px 2px 4px}
+.page-head h1,.page-title{
+  margin:0;font-size:28px;line-height:1.15;font-weight:700;letter-spacing:-.02em;color:var(--ink);
+}
+.page-head p{margin:4px 0 0;font-size:13.5px;color:var(--ink-3)}
 /* BUG REPARAT: tab-pane e flex-column, iar elementele flex se micsoreaza
    implicit ca sa incapa in inaltimea disponibila. Cu multe carduri, ele se
    turteau si continutul lor iesea afara (butoanele NORMAL/ECO/STEALTH taiate)
@@ -274,10 +294,14 @@ body.is-recording #link-text{display:none}
 #tab-comms{display:none}
 #tab-comms.active{display:flex}
 .comms-top{
-  padding:12px 16px;border-bottom:1px solid var(--line);
-  display:flex;align-items:center;gap:12px;flex:0 0 auto;background:var(--bg);
+  padding:16px 16px 12px;border-bottom:1px solid var(--line-soft);
+  display:flex;align-items:center;gap:10px;flex:0 0 auto;background:var(--bg);
 }
-.comms-top .seg{flex:1;max-width:230px;margin-left:auto}
+.comms-top .page-title{margin-right:auto}
+.comms-top .seg{flex:0 1 190px}
+.comms-top .seg button{font-size:12px;padding:0 8px}
+/* The pane ends above the floating bar, so the message field is never under it. */
+#tab-comms{padding-bottom:var(--nav-space)}
 .comms-label{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
 .messages{
   flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
@@ -303,7 +327,6 @@ body.is-recording #link-text{display:none}
 }
 .input-row{
   flex:0 0 auto;display:flex;gap:10px;padding:12px 16px;
-  padding-bottom:calc(12px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:var(--bg);
 }
 .input-box{
@@ -381,6 +404,7 @@ body.is-recording #link-text{display:none}
 .card.needs-link .card-head::after{
   content:'connect first';margin-left:auto;text-transform:none;letter-spacing:0;
   font-family:var(--mono);font-size:10px;color:var(--warn);white-space:nowrap;
+  padding:3px 8px;border-radius:999px;background:rgba(255,176,32,.1);
 }
 /* Cand exista si un buton, el ia locul din dreapta si textul sta langa titlu. */
 .card.needs-link .card-head:has(.mini)::after{margin-left:0}
@@ -416,8 +440,9 @@ body.is-recording #link-text{display:none}
   position:absolute;top:12px;right:12px;z-index:500;display:flex;flex-direction:column;gap:8px;
 }
 .map-tool{
-  width:42px;height:42px;border-radius:12px;border:1px solid var(--line);
-  background:rgba(21,23,26,.94);backdrop-filter:blur(8px);
+  width:44px;height:44px;border-radius:14px;border:1px solid var(--glass-edge);
+  background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);
+  box-shadow:0 6px 18px rgba(0,0,0,.35);
   color:var(--ink);display:grid;place-items:center;cursor:pointer;
 }
 .map-tool svg{width:19px;height:19px}
@@ -425,17 +450,23 @@ body.is-recording #link-text{display:none}
 
 .map-stats{
   position:absolute;top:12px;left:12px;z-index:500;
-  background:rgba(21,23,26,.94);backdrop-filter:blur(8px);
-  border:1px solid var(--line);border-radius:12px;padding:8px 13px;
+  background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);
+  border:1px solid var(--glass-edge);border-radius:14px;padding:8px 13px;
+  box-shadow:0 6px 18px rgba(0,0,0,.35);
 }
+/* Leaflet's zoom buttons and credits sit above the floating tab bar. */
+#tab-map .leaflet-bottom{bottom:calc(var(--nav-space) + 4px)}
 .map-stats .k{font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
 .map-stats .v{font-family:var(--mono);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 
 .sheet{
-  flex:0 0 auto;background:var(--surface);border-top:1px solid var(--line);
-  border-radius:var(--r-lg) var(--r-lg) 0 0;
-  padding:10px 16px 14px;display:flex;flex-direction:column;gap:11px;
-  max-height:56vh;overflow-y:auto;
+  /* A floating panel above the tab bar, so the map runs under both. */
+  position:absolute;z-index:1100;left:12px;right:12px;
+  bottom:calc(var(--nav-space) + 8px);max-width:520px;margin:0 auto;
+  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
+  border:1px solid var(--glass-edge);border-radius:24px;box-shadow:var(--glass-shadow);
+  padding:6px 14px 14px;display:flex;flex-direction:column;gap:11px;
+  max-height:calc(100% - var(--nav-space) - 80px);overflow-y:auto;
 }
 .sheet-grip{
   display:block;width:100%;border:0;background:none;padding:7px 0 4px;cursor:pointer;
@@ -465,24 +496,46 @@ body.is-recording #link-text{display:none}
 
 /* ---------- bara de jos ---------- */
 .bottom-nav{
-  flex:0 0 auto;display:flex;
-  background:rgba(11,12,14,.94);backdrop-filter:blur(12px);
-  border-top:1px solid var(--line);
-  padding-bottom:env(safe-area-inset-bottom);
+  position:fixed;z-index:700;
+  left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
+  max-width:520px;margin:0 auto;height:var(--nav-h);
+  display:flex;padding:5px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--glass-edge);
+  -webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);
+  box-shadow:var(--glass-shadow);
 }
 .nav-btn{
-  flex:1;min-height:var(--nav-h);border:0;background:none;cursor:pointer;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  color:var(--ink-3);font-family:var(--sans);font-size:10px;font-weight:600;letter-spacing:.06em;
-  transition:color .15s;position:relative;
+  flex:1;min-width:0;border:0;background:none;cursor:pointer;border-radius:999px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  color:var(--ink-2);font-family:var(--sans);font-size:10.5px;font-weight:600;letter-spacing:.01em;
+  transition:color .2s;position:relative;z-index:1;
 }
+.nav-btn span{white-space:nowrap}
 .nav-btn.active{color:var(--accent)}
-.nav-btn.active::before{
-  content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);
-  width:26px;height:2px;background:var(--accent);border-radius:0 0 2px 2px;
-}
-.nav-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;
+.nav-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nav-icon{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;
   stroke-linecap:round;stroke-linejoin:round}
+.nav-btn.active .nav-icon{stroke-width:2.3}
+/* The active tab's pill. Positioned by JS (positionNavPill) under the active
+   button and slid between tabs. */
+.nav-pill{
+  position:absolute;top:5px;bottom:5px;left:0;width:0;border-radius:999px;
+  background:rgba(46,141,255,.17);box-shadow:0 0 0 1px rgba(46,141,255,.22) inset;
+  transition:transform .32s cubic-bezier(.32,.72,0,1),width .32s cubic-bezier(.32,.72,0,1);
+  pointer-events:none;
+}
+.nav-btn:active .nav-icon{transform:scale(.9)}
+.nav-icon{transition:transform .12s}
+/* Without backdrop blur, or when transparency is turned down, the glass
+   becomes a solid surface so the labels never sit on busy content. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .bottom-nav{background:var(--glass-solid)}
+}
+@media (prefers-reduced-transparency:reduce){
+  .bottom-nav,.map-tool,.map-stats,.sheet{background:var(--glass-solid);
+    -webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media (prefers-reduced-motion:reduce){ .nav-pill{transition:none} }
 
 /* ---------- ferestre ---------- */
 .modal-bg{
@@ -561,8 +614,8 @@ body.is-recording #link-text{display:none}
 /* Butonul de urmarire se aprinde cat timp harta tine pasul cu GLYPH. */
 .map-tool.on{background:rgba(53,208,127,.16);border-color:rgba(53,208,127,.5);color:var(--ok)}
 
-/* Cinci tab-uri in loc de patru: eticheta trebuie sa incapa pe ecrane inguste. */
-.nav-btn{font-size:9.5px;letter-spacing:.03em}
+/* Cinci tab-uri: pe ecranele cele mai inguste eticheta se strange putin. */
+@media (max-width:350px){ .nav-btn{font-size:9.5px} .nav-icon{width:21px;height:21px} }
 
 /* ---------- buton-iconita generic ---------- */
 .icon-btn{
@@ -688,7 +741,7 @@ body.is-recording #link-text{display:none}
 /* ---------- SOS in curs ---------- */
 .sos-banner{
   position:fixed;left:12px;right:12px;
-  bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 10px);
+  bottom:calc(var(--nav-space) + 8px);
   z-index:900;display:flex;align-items:center;gap:11px;
   padding:11px 13px;border-radius:13px;
   background:rgba(51,21,18,.97);border:1px solid rgba(255,90,77,.65);
@@ -698,14 +751,14 @@ body.is-recording #link-text{display:none}
 .sos-banner.standby .rec-dot{background:var(--warn)}
 .sos-text{font-size:13.5px;font-weight:700;color:#FFC9C3;letter-spacing:.02em}
 .sos-banner.standby .sos-text{color:#FFDFA8}
-body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
+body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 
 /* Confirmarea venita pe radio - o treapta peste "emis". */
 .msg-status.heard{color:#BFF3D8;font-weight:700}
 
 /* ---------- notificari scurte ---------- */
 #toasts{
-  position:fixed;left:0;right:0;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px);
+  position:fixed;left:0;right:0;bottom:calc(var(--nav-space) + 10px);
   z-index:800;display:flex;flex-direction:column;align-items:center;gap:7px;
   pointer-events:none;padding:0 16px;
 }

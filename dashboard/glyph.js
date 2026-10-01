@@ -13,7 +13,9 @@ function switchTab(tabId, btnElement) {
     // atunci il gasim dupa tab-ul pe care il deschide, ca bara de jos sa
     // ramana corecta in loc sa arunce eroare.
     const btn = btnElement || document.querySelector('.nav-btn[onclick*="' + tabId + '"]');
-    if (btn) btn.classList.add('active');
+    document.querySelectorAll('.nav-btn').forEach(el => el.removeAttribute('aria-current'));
+    if (btn) { btn.classList.add('active'); btn.setAttribute('aria-current', 'page'); }
+    positionNavPill();
 
     if (tabId === 'tab-comms') {
         const box = document.getElementById('chat-box');
@@ -26,6 +28,19 @@ function switchTab(tabId, btnElement) {
     if (tabId === 'tab-map') initMapIfNeeded();
     if (tabId === 'tab-files') renderSessions();
 }
+
+// The pill under the active tab. Measured, not computed from an index, so
+// it follows the real button whatever the screen width or label length.
+function positionNavPill() {
+    const pill = document.getElementById('nav-pill');
+    const btn = document.querySelector('.nav-btn.active');
+    if (!pill || !btn) return;
+    pill.style.width = btn.offsetWidth + 'px';
+    pill.style.transform = 'translateX(' + btn.offsetLeft + 'px)';
+}
+window.addEventListener('resize', positionNavPill);
+document.addEventListener('DOMContentLoaded', positionNavPill);
+if (document.readyState !== 'loading') positionNavPill();
 
 function showAlert(title, text) {
     document.getElementById('modal-title').innerText = title;
