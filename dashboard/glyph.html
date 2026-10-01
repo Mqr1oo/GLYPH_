@@ -4475,7 +4475,7 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
             return;
         }
 
-        if (btn) btn.disabled = (otaSlotOk === false || otaUnsupported());
+        if (btn) btn.disabled = (!isConnected || otaSlotOk === false || otaUnsupported());
         const cmp = compareVersions(deviceVersion, siteFirmware.version);
         let cls = '', note = '';
 
