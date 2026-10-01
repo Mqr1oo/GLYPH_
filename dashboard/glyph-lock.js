@@ -42,6 +42,13 @@ const GLYPH_LOCK = {
 
     const configured = GLYPH_LOCK.salt.length > 0 && GLYPH_LOCK.hash.length > 0;
 
+    // Inside the GLYPH app from the store there is no casual visitor to keep
+    // out: whoever installed it owns the device. The gate is for the website.
+    if (window.GlyphNative && window.GlyphNative.isApp) {
+        overlay.style.display = 'none';
+        return;
+    }
+
     function fail(text) {
         errorMsg.textContent = text;
         errorMsg.style.display = 'block';

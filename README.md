@@ -31,7 +31,9 @@ No SIM card, no mobile signal, no servers.
    in Chrome on Android, or in Bluefy on iOS (Web Bluetooth is required).
 2. Tap the logo to pair with the device. A short tour explains the rest.
 3. Add the app to your home screen. It works offline, and map tiles you have
-   already viewed stay cached.
+   already viewed stay cached. On Android there is also a native app in `mobile/`.
+4. Books: Files -> Books sends a novel to the card; on the device, menu ->
+   Books, C turns the page, A goes back, B returns to the list.
 
 ## Flashing a device
 
@@ -89,6 +91,9 @@ compiled there.
 | `flasher/` | USB installer (ESP Web Tools): `index.html`, `flasher.css`, `flasher.js`; the published images and `publish.py` |
 | `KML/` | Stand-alone route creator and viewer: `index.html`, `kml.css`, `kml.js` |
 | `test/` | Native tests for the pure firmware logic: time, distance, crypto, packets, KML |
+| `mobile/` | The Android app (Expo): the web app full screen with native Bluetooth, notifications and file saving. See `mobile/README.md` |
+| `dashboard/books/` | Public-domain adventure novels cleaned for the e-ink reader, built by `tools/make_books.py` |
+| `privacy.html` | Privacy policy for the store listing |
 
 Run the tests with `./test/run.sh` (needs `g++` and `libmbedtls-dev`).
 

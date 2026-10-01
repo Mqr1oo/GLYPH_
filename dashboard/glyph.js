@@ -98,6 +98,7 @@ let bleDevice, bleServer, rxChar, txChar, isConnected = false;
 let wakeLock = null;
 
 async function requestWakeLock() {
+    if (window.GlyphNative && window.GlyphNative.keepAwake) { window.GlyphNative.keepAwake(true); return; }
     if ('wakeLock' in navigator) {
         try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
     }
@@ -129,7 +130,7 @@ document.getElementById('btn-connect').addEventListener('click', async () => {
     userDisconnected = false;
 
     if (!navigator.bluetooth) {
-        showAlert("Unsupported Browser", "Please use Chrome (Android) or Bluefy (iOS) to connect via Web Bluetooth.");
+        showAlert("Bluetooth not available here", "Use the GLYPH app, or Chrome on Android. On iPhone, open this page in Bluefy.");
         return;
     }
 
@@ -253,6 +254,7 @@ function onDisconnected() {
     const btn = document.getElementById('btn-connect');
     btn.classList.remove('linked', 'busy');
     if (wakeLock) { wakeLock.release(); wakeLock = null; }
+    if (window.GlyphNative && window.GlyphNative.keepAwake) window.GlyphNative.keepAwake(false);
 
 
     lastBatteryPct = null;
@@ -333,10 +335,7 @@ function setFwText(v) {
 function copyPosition() {
     if (!lastDeviceFix) { showToast('No position yet', 'warning'); return; }
     const text = lastDeviceFix.lat.toFixed(6) + ', ' + lastDeviceFix.lng.toFixed(6);
-    if (!navigator.clipboard) { showAlert('Position', escapeHtml(text)); return; }
-    navigator.clipboard.writeText(text)
-        .then(() => showToast('Copied ' + text, 'success'))
-        .catch(() => showAlert('Position', escapeHtml(text)));
+    copyText(text, 'Copied ' + text);
 }
 
 function setRecording(on) {
@@ -1726,6 +1725,13 @@ function sessionToKML(s) {
 }
 
 function saveBlob(filename, text, mime) {
+    // In the Android app a page cannot download; the app hands the file to
+    // the share sheet instead (Files, Drive, any app).
+    if (window.GlyphNative && window.GlyphNative.saveFile) {
+        window.GlyphNative.saveFile(filename, text, mime || 'text/plain')
+            .catch(e => showToast('Could not save: ' + e.message, 'error'));
+        return;
+    }
     const blob = new Blob([text], { type: mime || 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2681,9 +2687,20 @@ function renderDiag() {
 
 function copyDiag() {
     const text = diagLines.map(d => d.k + ': ' + d.v).join('\n');
-    if (navigator.clipboard) {
-        navigator.clipboard.writeText(text).then(() => showToast('Copied', 'success'))
-            .catch(() => showToast('Could not copy', 'error'));
+    copyText(text, 'Copied');
+}
+
+// One way to copy: the app's own clipboard inside the Android app, the
+// browser's elsewhere, and a dialog showing the text when neither works.
+function copyText(text, okMsg) {
+    const done = () => showToast(okMsg || 'Copied', 'success');
+    const fallback = () => showAlert('Copy', '<span style="user-select:all">' + escapeHtml(text) + '</span>');
+    if (window.GlyphNative && window.GlyphNative.copy) {
+        window.GlyphNative.copy(text).then(done).catch(fallback);
+    } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else {
+        fallback();
     }
 }
 
@@ -3487,7 +3504,7 @@ function notify(kind, title, body, opts) {
 
     const tag = opts.tag || ('glyph-' + kind);
     if (window.GlyphNative && window.GlyphNative.notify) {
-        try { window.GlyphNative.notify(title, body, kind, tag); } catch (e) {}
+        try { window.GlyphNative.notify(title, body, kind, tag, opts.tab || null); } catch (e) {}
         return;
     }
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
