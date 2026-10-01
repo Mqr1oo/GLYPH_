@@ -125,7 +125,7 @@ void serviceFileTransfer() {
 bool fileTransferBusy() { return xferActive; }
 
 // Upload: every chunk is acknowledged before the phone sends the next one. The
-// BLE receive path has a single slot (bleRxBuffer); in a burst one chunk would
+// BLE receive queue has only a few slots (bleRxQueue); in a burst chunks would
 // overwrite another before loop() reads it and the file would be corrupt with
 // nothing reporting it. One chunk in flight makes that impossible.
 
@@ -208,6 +208,11 @@ void finishUpload() {
     upActive = false;
     upName = "";
 
+    // Answer FIRST. Re-reading the card and parsing a few thousand KML points
+    // takes seconds; the phone gives up after nine and reported a route that
+    // had arrived intact as a failed upload.
+    notifyPhone("SYS_PUT_DONE:" + name);
+
     scanKMLFiles();
 
     String lower = name; lower.toLowerCase();
@@ -218,8 +223,6 @@ void finishUpload() {
         fullRefreshNeeded = true;
         requestUIUpdate = true;
     }
-
-    notifyPhone("SYS_PUT_DONE:" + name);
 }
 
 bool uploadBusy() { return upActive; }

@@ -77,6 +77,8 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_PUTABORT")       { abortUpload(NULL);              return true; }
 
     // Actualizarea o descarca aparatul singur, prin Wi-Fi.
+    if (cmd.startsWith("CMD_WOTA2N:")) { wifiOtaNetwork(cmd.substring(11)); return true; }
+    if (cmd.startsWith("CMD_WOTA2:")) { startWifiOta2(cmd.substring(10)); return true; }
     if (cmd.startsWith("CMD_WOTA:")) { startWifiOta(cmd.substring(9)); return true; }
     if (cmd == "CMD_WOTAABORT")      { abortWifiOta(NULL);             return true; }
 
@@ -100,13 +102,16 @@ bool processVirtualCommand(String cmd) {
         // aplicatie, raspunsul e nu: nu exista unde sa scrie in afara de
         // partitia care ruleaza chiar acum. Aplicatia trebuie sa stie asta
         // inainte sa porneasca o descarcare care nu are cum sa se termine bine.
+        // Third field: the Wi-Fi update protocol this build speaks. 2 means
+        // CMD_WOTA2 (encoded fields, SHA-256 check); the app falls back to the
+        // old command only for a device that does not send it.
         notifyPhone("SYS_OTASLOT:" + String(otaPartitionAvailable() ? 1 : 0)
-                    + "|" + String(otaPartitionBytes()));
+                    + "|" + String(otaPartitionBytes()) + "|2");
         delay(BLE_NOTIFY_GAP_MS);
         // Chunk size in raw bytes. The phone must not guess it: anything larger
         // than the receive buffer arrives truncated and base64 decoding fails.
         // Old firmware does not answer, and the app keeps its safe default.
-        notifyPhone("SYS_BUF:" + String(SD_UPLOAD_CHUNK_BYTES)); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_BUF:" + String(bleUploadChunkBytes())); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own

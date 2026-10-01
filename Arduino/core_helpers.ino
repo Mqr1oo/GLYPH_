@@ -349,7 +349,8 @@ void reportDiagnostics() {
                 + String(ESP.getMaxAllocHeap() / 1024) + " KB");
     delay(BLE_NOTIFY_GAP_MS);
     notifyPhone("SYS_DIAG:uptime|" + String(millis() / 60000) + " min, "
-                + String((unsigned long)bleDisconnects) + " dropped links");
+                + String((unsigned long)bleDisconnects) + " dropped links, "
+                + String((unsigned long)bleRxDropped) + " lines lost");
     delay(BLE_NOTIFY_GAP_MS);
     notifyPhone("SYS_DIAG:airtime|" + String(meshDutyPercent()) + "% of the hourly budget");
     delay(BLE_NOTIFY_GAP_MS);

@@ -3,9 +3,15 @@
 #define CHARACTERISTIC_UUID_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
+// The MTU the phone actually agreed to. We ASK for BLE_REQUESTED_MTU, but the
+// phone decides: Android usually grants it, iOS settles at 185, and a phone
+// that never negotiates stays at the 23-byte default. 0 means "not told yet".
+static volatile uint16_t negotiatedMTU = 0;
+
 class MyServerCallbacks: public BLEServerCallbacks {
     void onConnect(BLEServer* srv) {
         deviceConnected = true;
+        negotiatedMTU = 0;
         // Advertising used to be restarted here, which left the device
         // connectable while already connected: a second phone could attach and
         // both would then fight over the same single receive buffer.
@@ -14,8 +20,15 @@ class MyServerCallbacks: public BLEServerCallbacks {
 
     void onDisconnect(BLEServer* srv) {
         deviceConnected = false;
-        bleDisconnects++;
+        negotiatedMTU = 0;
+        bleDisconnects = bleDisconnects + 1;
     }
+
+#if defined(CONFIG_BLUEDROID_ENABLED)
+    void onMtuChanged(BLEServer* srv, esp_ble_gatts_cb_param_t* param) {
+        negotiatedMTU = param->mtu.mtu;
+    }
+#endif
 
 #if defined(CONFIG_BLUEDROID_ENABLED)
     // The stack calls this in addition to the one above, and only this one
@@ -50,9 +63,14 @@ class MyCallbacks: public BLECharacteristicCallbacks {
 
         // memcpy only inside the critical section: no allocation here.
         portENTER_CRITICAL(&bleMux);
-        memcpy((void*)bleRxBuffer, src, n);
-        bleRxBuffer[n] = '\0';
-        bleDataReceived = true;
+        if (bleRxCount < BLE_RX_SLOTS) {
+            memcpy((void*)bleRxQueue[bleRxHead], src, n);
+            bleRxQueue[bleRxHead][n] = '\0';
+            bleRxHead = (bleRxHead + 1) % BLE_RX_SLOTS;
+            bleRxCount = bleRxCount + 1;
+        } else {
+            bleRxDropped = bleRxDropped + 1;          // loop() is stuck; counted in diagnostics
+        }
         portEXIT_CRITICAL(&bleMux);
     }
 };
@@ -77,6 +95,24 @@ void initBLE() {
     pRxCharacteristic->setCallbacks(new MyCallbacks());
     pService->start();
     pServer->getAdvertising()->start();
+}
+
+// How many RAW bytes of a file the phone may pack into one CMD_PUTD line.
+//
+// Not a constant: "CMD_PUTD:" + base64(n) + newline has to fit ONE ATT write,
+// which is MTU - 3 bytes. A chunk sized for 247 sent over iOS's 185-byte link
+// is split by the stack into a long write that this receive path does not
+// reassemble, so it arrives cut and base64 decoding fails with DECODE.
+// If the stack never reported the MTU we keep the old fixed value.
+int bleUploadChunkBytes() {
+    uint16_t mtu = negotiatedMTU;
+    if (mtu == 0) return SD_UPLOAD_CHUNK_BYTES;
+
+    int budget = (int)mtu - 3 - 10;          // ATT header, "CMD_PUTD:", newline
+    int raw = (budget / 4) * 3;              // base64 turns 3 bytes into 4
+    if (raw > SD_UPLOAD_CHUNK_BYTES) raw = SD_UPLOAD_CHUNK_BYTES;
+    if (raw < 12) raw = 12;
+    return raw;
 }
 
 void notifyPhone(String msg) { 
@@ -160,6 +196,58 @@ void sendInputPrompt(String msg) {
     notifyPhone(">> " + msg); 
 }
 
+// One line from the phone: a command, or text for the current screen.
+static void handleBleLine(char *localBuf) {
+    localBuf[BLE_RX_BUF_SIZE - 1] = '\0';
+    String btMsg = String(localBuf);
+    btMsg.trim();
+    if (btMsg.length() == 0) return;
+
+    if (introMode) introMode = false;
+    if (btMsg == "INPUT") return;
+    
+    pingActivity();
+    
+    if (!processVirtualCommand(btMsg)) {
+        // A protocol line this firmware does not know is NOT text from the
+        // user. Without this guard it fell through to executeSendMsg() and
+        // went out over LoRa: an app newer than the firmware could put a
+        // Wi-Fi password on the air (CMD_WOTA:<ssid>|<password>|...).
+        if (btMsg.startsWith("CMD_") || btMsg.startsWith("SYS_")) {
+            int colon = btMsg.indexOf(':');
+            notifyPhone("SYS_UNKNOWN:" + (colon > 0 ? btMsg.substring(0, colon) : btMsg));
+            return;
+        }
+
+        bool inSetup = inSetupPage();
+        
+        if (inSetup) {
+            processInitInput(btMsg);
+        }
+        else if (currentState == PAGE_KEYBOARD) { 
+            msgDraft = btMsg; 
+            if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN); 
+            requestUIUpdate = true; 
+            fullRefreshNeeded = false; 
+        }
+        else if (currentState == PAGE_TEAM_NAME_EDIT) {
+            teamDraft = btMsg;
+            if(teamDraft.length() > MAX_TEAM_LEN) teamDraft = teamDraft.substring(0, MAX_TEAM_LEN);
+            setTeamName(teamDraft);
+            currentState = PAGE_MENU_TEAM;
+            fullRefreshNeeded = true; 
+            requestUIUpdate = true; 
+        }
+        else if (currentPowerMode != STEALTH_MODE) {
+            String tmp = msgDraft;
+            msgDraft = btMsg;
+            if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN);
+            executeSendMsg();
+            msgDraft = tmp;
+        }
+    }
+}
+
 void checkBLEInput() {
     if (deviceConnected && !oldDeviceConnected) {
         oldDeviceConnected = true;
@@ -182,51 +270,19 @@ void checkBLEInput() {
         introMode = false;
     }
 
-    if (bleDataReceived) {
+    // Drain everything that arrived since the last pass, oldest first.
+    for (int k = 0; k < BLE_RX_SLOTS; k++) {
         char localBuf[BLE_RX_BUF_SIZE];
+        bool have = false;
         portENTER_CRITICAL(&bleMux);
-        memcpy(localBuf, (const void*)bleRxBuffer, BLE_RX_BUF_SIZE);
-        bleRxBuffer[0] = '\0';
-        bleDataReceived = false;
-        portEXIT_CRITICAL(&bleMux);
-
-        localBuf[BLE_RX_BUF_SIZE - 1] = '\0';
-        String btMsg = String(localBuf);
-        btMsg.trim();
-        if (btMsg.length() == 0) return;
-
-        if (introMode) introMode = false;
-        if (btMsg == "INPUT") return;
-        
-        pingActivity();
-        
-        if (!processVirtualCommand(btMsg)) {
-            bool inSetup = inSetupPage();
-            
-            if (inSetup) {
-                processInitInput(btMsg);
-            }
-            else if (currentState == PAGE_KEYBOARD) { 
-                msgDraft = btMsg; 
-                if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN); 
-                requestUIUpdate = true; 
-                fullRefreshNeeded = false; 
-            }
-            else if (currentState == PAGE_TEAM_NAME_EDIT) {
-                teamDraft = btMsg;
-                if(teamDraft.length() > MAX_TEAM_LEN) teamDraft = teamDraft.substring(0, MAX_TEAM_LEN);
-                setTeamName(teamDraft);
-                currentState = PAGE_MENU_TEAM;
-                fullRefreshNeeded = true; 
-                requestUIUpdate = true; 
-            }
-            else if (currentPowerMode != STEALTH_MODE) {
-                String tmp = msgDraft;
-                msgDraft = btMsg;
-                if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN);
-                executeSendMsg();
-                msgDraft = tmp;
-            }
+        if (bleRxCount > 0) {
+            memcpy(localBuf, (const void*)bleRxQueue[bleRxTail], BLE_RX_BUF_SIZE);
+            bleRxTail = (bleRxTail + 1) % BLE_RX_SLOTS;
+            bleRxCount = bleRxCount - 1;
+            have = true;
         }
+        portEXIT_CRITICAL(&bleMux);
+        if (!have) break;
+        handleBleLine(localBuf);
     }
 }

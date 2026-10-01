@@ -38,7 +38,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "07.09.26"; 
+const String OS_VERSION = "01.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -235,8 +235,14 @@ volatile uint32_t bleDisconnects = 0;
 // does only a memcpy. 256 because a base64 file chunk with prefix reaches 233
 // bytes; a buffer shorter than the longest command truncates it silently.
 #define BLE_RX_BUF_SIZE 256
-volatile char bleRxBuffer[BLE_RX_BUF_SIZE] = {0};
-volatile bool bleDataReceived = false;
+// A few slots, not one. With a single slot, a second write that landed before
+// loop() picked up the first simply replaced it: two quick taps lost one, and
+// any two commands sent back to back depended on luck. Four lines of 256
+// bytes is 1 KB, and loop() drains them every pass.
+#define BLE_RX_SLOTS 4
+volatile char bleRxQueue[BLE_RX_SLOTS][BLE_RX_BUF_SIZE];
+volatile uint8_t bleRxHead = 0, bleRxTail = 0, bleRxCount = 0;
+volatile uint32_t bleRxDropped = 0;
 portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
 
 RTC_DATA_ATTR GeoPoint breadcrumbs[MAX_BREADCRUMBS];     
@@ -280,6 +286,9 @@ void finishUpload();
 void abortUpload(const char *reason);
 bool uploadBusy();
 void startWifiOta(const String &arg);
+void startWifiOta2(const String &arg);
+void wifiOtaNetwork(const String &arg);
+int  bleUploadChunkBytes();
 void serviceWifiOta();
 void abortWifiOta(const char *reason);
 bool wifiOtaBusy();
@@ -408,6 +417,13 @@ void setup() {
         myGNSS.setI2COutput(COM_TYPE_UBX);
         // autoPVT makes the module push NAV-PVT, so getPVT() does not block.
         myGNSS.setAutoPVT(true);
+        // u-blox M8 receiver description, CFG-NAV5 dynModel: the default
+        // "portable" model allows car-like accelerations, so at walking speed
+        // the filter follows multipath noise and the track zig-zags. The
+        // pedestrian model assumes low speed and low acceleration (limits:
+        // 30 m/s, 9000 m), which is exactly a hiker, and gives a calmer line
+        // and fewer false "moving" points while standing still.
+        myGNSS.setDynamicModel(DYN_MODEL_PEDESTRIAN);
     }
     
     SPI.begin(RADIO_SCLK, RADIO_MISO, RADIO_MOSI); 
@@ -426,7 +442,7 @@ void setup() {
 
         if (!quickCheckActivity()) {
             esp_sleep_enable_timer_wakeup(5 * 60 * 1000000ULL);
-            esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ALL_LOW);
+            esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
             esp_deep_sleep_start(); 
         }
         currentState = PAGE_MENU_MAIN;
@@ -435,7 +451,7 @@ void setup() {
     if (cause == ESP_SLEEP_WAKEUP_EXT1) {
         currentState = PAGE_MENU_MAIN;
     }
-    esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ALL_LOW);
+    esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
     
     sampleBattery();
     pingActivity();

@@ -65,7 +65,7 @@ void enterDeepSleep8Min(bool showUI) {
         }
     }
     
-    esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ALL_LOW);
+    esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
     esp_sleep_enable_timer_wakeup((uint64_t)sleepTimeMs * 1000ULL); 
 
     inDeepSleepMode = true; 
