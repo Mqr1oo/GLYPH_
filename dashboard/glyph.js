@@ -3103,7 +3103,12 @@ async function checkPublishedImage() {
     }
     if (!r.ok) return { ok: false, why: 'The site answered HTTP ' + r.status + '.' };
 
-    const len = parseInt(r.headers.get('content-length') || '', 10) || 0;
+    // GitHub Pages gzips the file for a browser, and Content-Length is then
+    // the COMPRESSED size (1.6 MB arrives as ~1 MB). The device asks for the
+    // file uncompressed, so only an uncompressed length can be compared.
+    const enc = (r.headers.get('content-encoding') || 'identity').toLowerCase();
+    const len = enc === 'identity'
+              ? (parseInt(r.headers.get('content-length') || '', 10) || 0) : 0;
     const want = siteFirmware.app_size || 0;
     if (want && len && len !== want) {
         return { ok: false, why: 'firmware.json says ' + want + ' bytes but firmware.app.bin '
