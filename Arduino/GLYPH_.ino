@@ -38,7 +38,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "01.10.26"; 
+const String OS_VERSION = "02.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -319,6 +319,7 @@ String healthBadge();
 bool inSetupPage();
 double calculateDistance(double lat1, double lon1, double lat2, double lon2);
 void enterDeepSleep8Min(bool showUI);
+bool usbHostPresent();
 void cancelSosBroadcast(bool byUser);
 void acquireSD();
 String cryptMsg(String input);

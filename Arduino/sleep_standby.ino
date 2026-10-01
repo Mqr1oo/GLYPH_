@@ -72,12 +72,31 @@ void enterDeepSleep8Min(bool showUI) {
     esp_deep_sleep_start();
 }
 
+// A computer on the USB port, i.e. a host sending USB frames. A wall charger
+// sends none, so this is false while just charging.
+bool usbHostPresent() {
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+    return HWCDC::isPlugged();
+#else
+    return false;
+#endif
+}
+
 void evaluateSleep() {
    
     bool manualShutdown = (raw_A && raw_B && raw_C);
 
     if (manualShutdown) {
         enterDeepSleep8Min(true); 
+    }
+
+    // Plugged into a computer: stay awake. The USB port exists only while the
+    // chip is awake, so standby or deep sleep made the COM port vanish and
+    // the device looked dead to the flasher and to Arduino IDE. Charging from
+    // a wall plug still sleeps as before.
+    if (usbHostPresent()) {
+        sessionActivityTime = millis();
+        return;
     }
 
 
@@ -158,6 +177,8 @@ void evaluateSleep() {
                 wakeUpTriggered = true;
             }
 
+            if (usbHostPresent()) wakeUpTriggered = true;
+
 
             if (imu_ok && (millis() - lastPhysicalMovement < STANDBY_WAKE_MOVEMENT_MS)) {
                 wakeUpTriggered = true;
@@ -214,6 +235,10 @@ bool quickCheckActivity() {
     unsigned long checkStart = millis();
 
     while (millis() - checkStart < WAKE_CHECK_WINDOW_MS) {
+        // Woken by the timer while plugged into a computer: stay up, so the
+        // COM port is there for flashing instead of vanishing again.
+        if (usbHostPresent()) { activityDetected = true; break; }
+
         if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
             
 
