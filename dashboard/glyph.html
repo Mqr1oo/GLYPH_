@@ -218,6 +218,44 @@ body.is-recording #link-text{display:none}
 .row-value.good{color:var(--ok)}
 .row-value.bad{color:var(--danger)}
 .row.stack{flex-direction:column;align-items:stretch;gap:6px}
+
+/* ---------- Status: the live numbers as tiles ---------- */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{
+  position:relative;overflow:hidden;
+  background:linear-gradient(165deg,var(--surface-2),var(--surface) 70%);
+  border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:13px 15px 12px;min-height:96px;
+  display:flex;flex-direction:column;
+}
+.tile-label{
+  display:flex;align-items:center;gap:6px;
+  font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-3);
+}
+.tile-label svg{width:13px;height:13px;flex:none;opacity:.9}
+.tile-value{
+  margin-top:auto;padding-top:8px;
+  font-family:var(--mono);font-size:26px;font-weight:700;line-height:1.05;
+  font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tile-sub{
+  margin-top:4px;min-height:14px;
+  font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tile-sub.good{color:var(--ok)}
+.tile-sub.warn{color:var(--warn)}
+.tile.t-time  .tile-label svg{color:var(--accent)}
+.tile.t-sats  .tile-label svg{color:var(--ok)}
+.tile.t-temp  .tile-label svg{color:var(--warn)}
+.tile.t-hum   .tile-label svg{color:#59C2FF}
+.pos-block{padding:14px 16px 15px}
+.pos-block .row-value{
+  display:block;text-align:left;font-size:17px;font-weight:600;letter-spacing:-.01em;
+}
+.pos-hint{margin-top:6px;font-size:12px;color:var(--ink-3)}
 .row.stack .row-value{text-align:left;font-size:16px}
 
 .pill{
@@ -282,7 +320,7 @@ body.is-recording #link-text{display:none}
   border-top:1px solid var(--line);background:var(--bg);
 }
 .input-box{
-  flex:1;min-height:46px;padding:0 16px;
+  flex:1;min-width:0;min-height:46px;padding:0 16px;
   background:var(--surface-2);border:1px solid var(--line);border-radius:999px;
   color:var(--ink);font-family:var(--sans);font-size:16px;outline:none;
 }
@@ -302,7 +340,10 @@ body.is-recording #link-text{display:none}
 .field-label{font-size:13px;color:var(--ink-2);margin-bottom:9px}
 .field-row{display:flex;gap:10px}
 .text-input{
-  flex:1;min-height:44px;padding:0 14px;
+  /* min-width:0 - an <input> keeps an intrinsic width of ~20 characters, so
+     in a flex row it refused to shrink and pushed SAVE out of the card on a
+     narrow phone. */
+  flex:1;min-width:0;min-height:44px;padding:0 14px;
   background:var(--surface-2);border:1px solid var(--line);border-radius:10px;
   color:var(--ink);font-family:var(--mono);font-size:16px;outline:none;
 }
@@ -927,15 +968,56 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
   <div id="tab-status" class="tab-pane active">
 
     <!-- Bateria si starea legaturii traiesc in antet: capsula si inelul de pe
-         logo. Cardurile care le repetau aici au fost scoase - aceeasi cifra
-         scrisa de trei ori pe acelasi ecran nu spune nimic in plus. -->
+         logo. Aici raman numerele citite cel mai des, ca placi mari, lizibile
+         dintr-o privire pe teren; restul sta in carduri sub ele. -->
+    <div class="tiles">
+      <div class="tile t-time">
+        <div class="tile-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          Time
+        </div>
+        <div class="tile-value" id="val-time">--:--</div>
+        <div class="tile-sub">from GPS</div>
+      </div>
+      <div class="tile t-sats">
+        <div class="tile-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7 9 3 5 7l4 4M17 11l4 4-4 4-4-4M8 12l4 4M16 8l3-3M9 21a6 6 0 0 0-6-6"/></svg>
+          Satellites
+        </div>
+        <div class="tile-value" id="val-sats">0</div>
+        <div class="tile-sub" id="val-fix">offline</div>
+      </div>
+      <div class="tile t-temp">
+        <div class="tile-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>
+          Temp
+        </div>
+        <div class="tile-value" id="val-temp">--&deg;C</div>
+        <div class="tile-sub" id="val-trange"></div>
+      </div>
+      <div class="tile t-hum">
+        <div class="tile-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/></svg>
+          Humidity
+        </div>
+        <div class="tile-value" id="val-hum">--%</div>
+        <div class="tile-sub">relative</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">Position
+        <button class="mini" id="btn-copy-pos" onclick="copyPosition()" disabled>COPY</button>
+      </div>
+      <div class="pos-block">
+        <span class="row-value muted" id="val-gps">Searching&hellip;</span>
+        <div class="pos-hint">Latitude, longitude &mdash; paste into any map app.</div>
+      </div>
+    </div>
+
     <div class="card">
       <div class="card-head">Device</div>
       <div class="rows">
-        <div class="row">
-          <span class="row-label">Time</span>
-          <span class="row-value big" id="val-time">--:--</span>
-        </div>
         <div class="row">
           <span class="row-label">Recording</span>
           <span class="pill" id="val-rec"><span class="dot"></span>STOPPED</span>
@@ -944,33 +1026,9 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
           <span class="row-label">Hardware</span>
           <span class="row-value muted" id="val-health">--</span>
         </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">Position</div>
-      <div class="rows">
-        <div class="row stack">
-          <span class="row-label">Coordinates</span>
-          <span class="row-value muted" id="val-gps">Searching&hellip;</span>
-        </div>
         <div class="row">
-          <span class="row-label">Satellites</span>
-          <span class="row-value big" id="val-sats">0</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">Environment</div>
-      <div class="rows">
-        <div class="row">
-          <span class="row-label">Temperature</span>
-          <span class="row-value big" id="val-temp">--&deg;C</span>
-        </div>
-        <div class="row">
-          <span class="row-label">Humidity</span>
-          <span class="row-value big" id="val-hum">--%</span>
+          <span class="row-label">Firmware</span>
+          <span class="row-value muted" id="val-fw">--</span>
         </div>
       </div>
     </div>
@@ -1625,6 +1683,9 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         document.getElementById('val-time').innerText = "--:--";
         setGpsText('Offline', true);
         document.getElementById('val-sats').innerText = "0";
+        setFixText('offline', '');
+        setFwText(null);
+        document.getElementById('btn-copy-pos').disabled = true;
 
         const healthEl = document.getElementById('val-health');
         healthEl.innerText = "--";
@@ -1636,7 +1697,14 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         clearTeammates();
         deviceVersion = null;
         otaSlotOk = null;
+        otaProto = 0;
+        otaCapsKnown = false;
         noteDeviceAnswered();
+        // A route upload cannot survive the link: the device drops it too.
+        if (up) failUpload('the Bluetooth link dropped');
+        // An update over Wi-Fi CAN: the device downloads on its own and only
+        // reports over Bluetooth. Keep waiting instead of declaring failure.
+        otaOnLinkLost();
         uploadChunkBytes = UPLOAD_CHUNK_SAFE;
         renderFirmwareState();
         logEvent('link', 'disconnected');
@@ -1666,6 +1734,28 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         const el = document.getElementById('val-gps');
         el.innerText = text;
         el.className = 'row-value' + (muted ? ' muted' : '');
+    }
+
+    function setFixText(text, cls) {
+        const el = document.getElementById('val-fix');
+        el.innerText = text;
+        el.className = 'tile-sub' + (cls ? ' ' + cls : '');
+    }
+
+    function setFwText(v) {
+        const el = document.getElementById('val-fw');
+        el.innerText = v || '--';
+        el.className = 'row-value' + (v ? '' : ' muted');
+    }
+
+    // Coordinates to the clipboard, ready for a map app or a rescue call.
+    function copyPosition() {
+        if (!lastDeviceFix) { showToast('No position yet', 'warning'); return; }
+        const text = lastDeviceFix.lat.toFixed(6) + ', ' + lastDeviceFix.lng.toFixed(6);
+        if (!navigator.clipboard) { showAlert('Position', escapeHtml(text)); return; }
+        navigator.clipboard.writeText(text)
+            .then(() => showToast('Copied ' + text, 'success'))
+            .catch(() => showAlert('Position', escapeHtml(text)));
     }
 
     function setRecording(on) {
@@ -1735,6 +1825,8 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
             const noFix = gpsData.includes("NO FIX");
             setGpsText(gpsData, noFix);
             lastDeviceFix = parseFixFromTelemetry(gpsData);
+            setFixText(noFix ? 'searching…' : 'fix', noFix ? 'warn' : 'good');
+            document.getElementById('btn-copy-pos').disabled = !lastDeviceFix;
             alertOnce('fix', noFix, 'GLYPH lost its GPS fix');
             if (lastDeviceFix) {
                 updateDeviceMarker(lastDeviceFix.lat, lastDeviceFix.lng);
@@ -1749,6 +1841,10 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
                 document.getElementById('val-temp').innerText = parts[0] + "°C";
                 document.getElementById('val-hum').innerText = parts[1] + "%";
                 feedTrip('temp', parseFloat(parts[0]));
+                if (trip.tMin !== null && trip.tMax !== null && trip.tMax - trip.tMin >= 0.5) {
+                    document.getElementById('val-trange').innerText =
+                        '↓' + trip.tMin.toFixed(1) + '  ↑' + trip.tMax.toFixed(1);
+                }
             }
             return;
         }
@@ -1787,14 +1883,24 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
             return;
         }
         if (val.startsWith("SYS_PWR:")) { markPowerMode(parseInt(val.split(":")[1], 10)); return; }
-        if (val.startsWith("SYS_BUF:")) { setDeviceChunkSize(parseInt(val.substring(8), 10)); return; }
+        if (val.startsWith("SYS_BUF:")) {
+            setDeviceChunkSize(parseInt(val.substring(8), 10));
+            // SYS_BUF closes the CMD_STATE answer. A firmware that can update
+            // itself has said SYS_OTASLOT by now; one that has not, cannot.
+            otaCapsKnown = true;
+            renderFirmwareState();
+            return;
+        }
+        if (val.startsWith("SYS_UNKNOWN:")) { noteUnknownCommand(val.substring(12)); return; }
         if (val.startsWith("SYS_RECFILE:")) { noteRecordingFile(val.substring(12).trim()); return; }
         if (val.startsWith("SYS_CHG:")) { setCharging(val.substring(8).trim() === '1'); return; }
         if (val.startsWith("SYS_UP:"))  { noteUptime(parseInt(val.substring(7), 10)); return; }
         if (val.startsWith("SYS_OTASLOT:")) { noteOtaSlot(val.substring(12)); return; }
         if (val.startsWith("SYS_VER:")) {
             deviceVersion = val.substring(8).trim();
+            setFwText(deviceVersion);
             noteDeviceAnswered();
+            otaOnVersion(deviceVersion);
             renderFirmwareState();
             return;
         }
@@ -1863,14 +1969,14 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         if (val === "SYS_PUT_READY")        { sendNextUploadChunk(); return; }
         if (val.startsWith("SYS_PUT_ACK:")) { sendNextUploadChunk(); return; }
         if (val.startsWith("SYS_PUT_DONE:")) { finishUploadUI(val.substring(13)); return; }
-        if (val.startsWith("SYS_PUT_ERR:"))  { failUpload(val.substring(12)); return; }
+        if (val.startsWith("SYS_PUT_ERR:"))  { failUpload(putErrorText(val.substring(12))); return; }
 
         // ---- actualizarea firmware-ului ----
         // Aparatul isi descarca singur imaginea; noi doar aratam pe unde e.
         if (val.startsWith("SYS_WOTA_STATE:")) { noteOtaState(val.substring(15)); return; }
         if (val.startsWith("SYS_WOTA_SIZE:"))  { noteOtaSize(parseInt(val.substring(14), 10)); return; }
-        if (val.startsWith("SYS_WOTA_ERR:"))   { failOta(val.substring(13)); return; }
-        if (val === "SYS_WOTA_DONE")           { finishOtaUI(); return; }
+        if (val.startsWith("SYS_WOTA_ERR:"))   { failOta(wotaErrorText(val.substring(13))); return; }
+        if (val === "SYS_WOTA_DONE")           { noteOtaDone(); return; }
         if (val.startsWith("SYS_WOTA:"))       { noteOtaProgress(parseInt(val.substring(9), 10)); return; }
 
         // ---- confirmare venita pe radio de la un coechipier ----
@@ -2008,12 +2114,82 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         box.scrollTop = box.scrollHeight;
     }
 
-    async function sendCmd(cmd) {
-        if (!txChar) { showAlert("Offline", "Please connect to the device first."); return false; }
-        try {
-            await txChar.writeValue(new TextEncoder().encode(cmd + '\n'));
-            return true;
-        } catch(e) { console.error(e); return false; }
+    // Web Bluetooth allows exactly ONE GATT operation at a time. A second
+    // write started before the first settles throws "GATT operation already
+    // in progress", and the old sendCmd swallowed that: the command was simply
+    // gone. In a route upload that is one chunk lost, the device stops
+    // acknowledging, and all the user saw was "no answer from the device".
+    // Everything now goes through one queue, in order, retried once.
+    let gattQueue = Promise.resolve();
+
+    function bleWrite(bytes) {
+        if (!txChar) return Promise.reject(new Error('not connected'));
+        return txChar.writeValueWithResponse
+             ? txChar.writeValueWithResponse(bytes)
+             : txChar.writeValue(bytes);
+    }
+
+    function sendCmd(cmd, opts) {
+        const quiet = opts && opts.quiet;
+        if (!txChar) {
+            if (!quiet) showAlert("Offline", "Please connect to the device first.");
+            return Promise.resolve(false);
+        }
+        const bytes = new TextEncoder().encode(cmd + '\n');
+        const run = gattQueue.then(async () => {
+            try { await bleWrite(bytes); return true; }
+            catch (e) {
+                try {
+                    await new Promise(r => setTimeout(r, 60));
+                    await bleWrite(bytes);
+                    return true;
+                } catch (e2) {
+                    console.error('BLE write failed:', e2);
+                    return false;
+                }
+            }
+        });
+        // The queue itself must never reject, or every later command is lost.
+        gattQueue = run.then(() => {}, () => {});
+        return run;
+    }
+
+    // What the device answers in SYS_PUT_ERR, in words.
+    function putErrorText(code) {
+        const c = String(code || '').trim().toUpperCase();
+        return ({
+            'NO CARD':      'there is no memory card in GLYPH',
+            'BAD NAME':     'GLYPH refused that file name',
+            'TOO BIG':      'the file is larger than GLYPH accepts (256 KB)',
+            'CANNOT WRITE': 'the card could not be written (locked or full)',
+            'DECODE':       'a piece arrived damaged',
+            'WRITE':        'the card stopped accepting data',
+            'SHORT':        'part of the file never arrived',
+            'OVERRUN':      'GLYPH received more than it expected',
+            'NOT STARTED':  'GLYPH was not expecting a file'
+        })[c] || c.toLowerCase() || 'unknown reason';
+    }
+
+    // What the device answers in SYS_WOTA_ERR, in words.
+    function wotaErrorText(code) {
+        const c = String(code || '').trim().toUpperCase();
+        if (c.startsWith('HTTP ')) return 'the site answered ' + c + ' for the firmware file';
+        return ({
+            'ALREADY RUNNING':  'an update is already running on GLYPH',
+            'NO SECOND SLOT':   'GLYPH has a single application partition, so it cannot update itself. Flash it once over USB with the two-slot table.',
+            'BAD ARGS':         'GLYPH could not read the network details it was sent',
+            'BAD HASH':         'the published checksum is malformed',
+            'NO NETWORK GIVEN': 'the network details did not reach GLYPH',
+            'BAD URL':          'the firmware address is not valid',
+            'COULD NOT JOIN THE NETWORK': 'GLYPH could not join the network. Check the name and password, and that it is a 2.4 GHz network in range.',
+            'SERVER DID NOT SAY THE SIZE': 'the site did not report the file size',
+            'FILE TOO SMALL':   'the file on the site is too small to be firmware',
+            'IMAGE LARGER THAN THE SLOT': 'the published image does not fit the update partition',
+            'IMAGE DOES NOT MATCH THE PUBLISHED ONE': 'the downloaded image did not match the published checksum, so it was thrown away. Try again on a network you trust.',
+            'STREAM LOST':      'the download was interrupted',
+            'CONNECTION LOST':  'the Wi-Fi connection dropped during the download',
+            'TOOK TOO LONG':    'the download took too long (weak Wi-Fi?)'
+        })[c] || c.toLowerCase() || 'unknown reason';
     }
 
     // FIX: sendCmd este async, deci intoarce un Promise, care e MEREU truthy.
@@ -2605,9 +2781,12 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
     }
 
     /* ---------- KML ---------- */
-    function getKMLString() {
-        if (routePoints.length < 2) return null;
-        const coords = routePoints.map(p => p.lng + ',' + p.lat + ',0').join(' ');
+    function getKMLString(points) {
+        const pts = points || routePoints;
+        if (pts.length < 2) return null;
+        // Six decimals is about 10 cm. The digits past that are routing-engine
+        // noise that tripled the size of the file sent to the device.
+        const coords = pts.map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6) + ',0').join(' ');
         const name = (document.getElementById('filename').value.trim() || 'GLYPH Route')
             .replace(/[<>&]/g, '');
         return '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -3556,35 +3735,62 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         return btoa(bin);
     }
 
-    function sendRouteToDevice() {
+    // The device keeps 600 points of an overlay (MAX_KML_CACHE_POINTS) and its
+    // card refuses a file over 256 KB. A route from OSRM comes at full
+    // precision - thousands of points, past 250 KB on a long leg - so the
+    // upload died with TOO BIG or crawled until it timed out. What leaves the
+    // phone is the same line, resampled to what the device can draw.
+    const DEVICE_MAX_ROUTE_POINTS = 600;
+    const DEVICE_MAX_UPLOAD_BYTES = 262144;
+
+    function thinRoute(points, max) {
+        if (points.length <= max) return points;
+        const out = [];
+        for (let i = 0; i < max; i++) {
+            out.push(points[Math.round(i * (points.length - 1) / (max - 1))]);
+        }
+        return out;
+    }
+
+    async function sendRouteToDevice() {
         if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
         if (legacyBlocked('Sending routes to the card')) return;
         if (up) { showToast('An upload is already running', 'warning'); return; }
+        if (routePoints.length < 2) { showToast('Draw at least two points first', 'warning'); return; }
 
-        const kml = getKMLString();
-        if (!kml) { showToast('Draw at least two points first', 'warning'); return; }
+        const forDevice = thinRoute(routePoints, DEVICE_MAX_ROUTE_POINTS);
+        const kml = getKMLString(forDevice);
 
         let name = (document.getElementById('filename').value || '').trim() || 'My_Route';
         name = name.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 40);
         if (!/\.kml$/i.test(name)) name += '.kml';
 
         const bytes = utf8ToBytes(kml);
-        up = { name, bytes, sent: 0, timer: null };
+        if (bytes.length > DEVICE_MAX_UPLOAD_BYTES) {
+            showAlert('Route too large',
+                'The file is ' + Math.round(bytes.length / 1024) + ' KB and GLYPH accepts '
+              + '256 KB. Shorten the route, or save it as KML and copy it to the card.');
+            return;
+        }
 
+        up = { name, bytes, sent: 0, timer: null, t0: Date.now() };
         document.getElementById('up-bar').classList.remove('hidden');
-        document.getElementById('up-name').innerText = name;
+        document.getElementById('up-name').innerText =
+            name + ' · ' + forDevice.length + ' points · '
+            + Math.max(1, Math.round(bytes.length / 1024)) + ' KB';
         document.getElementById('up-fill').style.width = '0%';
 
-        sendCmd('CMD_PUT:' + name + '|' + bytes.length);
         armUploadTimeout();
+        const ok = await sendCmd('CMD_PUT:' + name + '|' + bytes.length, { quiet: true });
+        if (!ok && up) failUpload('the phone could not send over Bluetooth');
     }
 
     // Un transfer care se opreste are trei explicatii, si aplicatia le poate
     // deosebi: legatura a cazut, aparatul s-a resetat, sau chiar nu raspunde.
     // Sunt lucruri diferite si se repara diferit, deci merita numite.
-    function stallReason() {
-        if (!isConnected)      return 'the Bluetooth link dropped';
-        if (deviceReboots > 0) return 'the device restarted';
+    function stallReason(since) {
+        if (!isConnected)                       return 'the Bluetooth link dropped';
+        if (lastRebootAt && lastRebootAt >= (since || 0)) return 'the device restarted';
         return 'no answer from the device';
     }
 
@@ -3595,24 +3801,31 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         clearTimeout(up.timer);
         up.timer = setTimeout(() => {
             if (!up) return;
-            sendCmd('CMD_PUTABORT');
-            failUpload(stallReason());
+            if (isConnected) sendCmd('CMD_PUTABORT', { quiet: true });
+            failUpload(stallReason(up.t0));
         }, 9000);
     }
 
-    function sendNextUploadChunk() {
+    // The counter moves only after the write has actually gone out, and a
+    // failed write fails the upload with a reason instead of a frozen bar.
+    async function sendNextUploadChunk() {
         if (!up) return;
+        armUploadTimeout();
+
         if (up.sent >= up.bytes.length) {
-            sendCmd('CMD_PUTEND');
-            armUploadTimeout();
+            const done = await sendCmd('CMD_PUTEND', { quiet: true });
+            if (up && !done) failUpload('the phone could not send the last piece');
             return;
         }
+
         const slice = up.bytes.slice(up.sent, up.sent + uploadChunkBytes);
+        const ok = await sendCmd('CMD_PUTD:' + bytesToB64(slice), { quiet: true });
+        if (!up) return;                       // cancelled or failed meanwhile
+        if (!ok) { failUpload('a Bluetooth write failed'); return; }
+
         up.sent += slice.length;
-        sendCmd('CMD_PUTD:' + bytesToB64(slice));
         document.getElementById('up-fill').style.width =
             Math.round(up.sent * 100 / up.bytes.length) + '%';
-        armUploadTimeout();
     }
 
     function finishUploadUI(name) {
@@ -3634,7 +3847,7 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
 
     function cancelUpload() {
         if (!up) return;
-        sendCmd('CMD_PUTABORT');
+        sendCmd('CMD_PUTABORT', { quiet: true });
         clearTimeout(up.timer);
         up = null;
         document.getElementById('up-bar').classList.add('hidden');
@@ -3803,32 +4016,48 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
     // pe firmware-ul pe care il avea, functional.
     // =====================================================================
 
-    let ota = null;                  // { timer, pct, t0 }
-    let otaSlotOk = null;            // are aparatul o a doua partitie?
+    let ota = null;                  // see startWifiUpdate
+    let otaSlotOk = null;            // second app partition? null = not reported
     let otaSlotBytes = 0;
+    let otaProto = 0;                // Wi-Fi update protocol the firmware speaks
+    let otaCapsKnown = false;        // the CMD_STATE answer has finished
 
     const WIFI_SSID_KEY = 'glyph_wifi_ssid';
     const WIFI_PASS_KEY = 'glyph_wifi_pass';
 
+    // SYS_OTASLOT:<1|0>|<bytes>[|<protocol>]
     function noteOtaSlot(raw) {
         const p = String(raw).split('|');
         otaSlotOk    = p[0] === '1';
         otaSlotBytes = parseInt(p[1], 10) || 0;
+        otaProto     = parseInt(p[2], 10) || 1;
+        otaCapsKnown = true;
         renderFirmwareState();
     }
 
-    // Fara a doua partitie nu exista actualizare prin niciun drum: aparatul ar
-    // trebui sa scrie peste programul care ruleaza chiar in acel moment.
+    // Firmware that never says SYS_OTASLOT predates updates over Wi-Fi, and
+    // does not know CMD_WOTA. Such a build used to treat an unknown line as a
+    // chat message and broadcast it over LoRa - with the Wi-Fi password in it.
+    // Nothing is sent to it.
+    function otaUnsupported() { return otaCapsKnown && otaSlotOk === null; }
+
     function otaSlotBlocked() {
+        if (otaUnsupported()) {
+            showAlert('This GLYPH cannot update itself yet',
+                'The firmware it runs (<b>' + escapeHtml(deviceVersion || '?') + '</b>) is '
+              + 'older than updates over Wi-Fi, so it would not understand the request.'
+              + '<br><br><b>It needs a cable once.</b> Open the flasher page on a computer, '
+              + 'connect GLYPH over USB and write the published build. From then on it '
+              + 'updates itself.');
+            return true;
+        }
         if (otaSlotOk !== false) return false;
         showAlert('This device cannot update itself',
             'Its partition table has a single application slot, so there is '
-          + 'nowhere to write an update except over the firmware that is running. '
-          + 'The chip refuses that, which is why updates end in silence.'
-          + '<br><br>The fix is a partition table with two slots — '
-          + '<code>Arduino/partitions.csv</code> in the project — and that table '
-          + 'is itself written over USB. Flash once from the flasher page with '
-          + 'the new build, and from then on GLYPH updates itself over Wi-Fi.');
+          + 'nowhere to write an update except over the firmware that is running.'
+          + '<br><br>Flash it once over USB from the flasher page with the current '
+          + 'build - it carries the two-slot table - and from then on GLYPH updates '
+          + 'itself over Wi-Fi.');
         return true;
     }
 
@@ -3840,7 +4069,14 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
             document.getElementById('wifi-pass').value = pass || '';
             document.getElementById('wifi-remember').checked = !!pass;
         } catch (e) {}
+        document.getElementById('wifi-note').innerHTML =
+            'GLYPH needs a <b>2.4 GHz</b> network with internet. The password goes to it '
+          + 'once over Bluetooth, is used to join, and is never stored on the device.'
+          + (otaProto >= 2 && pendingFirmware && pendingFirmware.sha
+              ? ' The download is checked against the published SHA-256 before GLYPH switches to it.'
+              : '');
         form.classList.remove('hidden');
+        form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         document.getElementById('wifi-ssid').focus();
     }
 
@@ -3848,104 +4084,210 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         document.getElementById('wifi-form').classList.add('hidden');
     }
 
+    // The longest line the link takes in one write, worked out from the chunk
+    // size the device derived from the negotiated MTU (see SYS_BUF).
+    function maxLineBytes() {
+        return Math.floor(uploadChunkBytes / 3) * 4 + 10;
+    }
+
+    let pendingFirmware = null;      // { url, len, sha } from checkPublishedImage
+
     async function startWifiUpdate() {
+        if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
+        if (ota) { showToast('An update is already running', 'warning'); return; }
+        if (otaSlotBlocked() || !pendingFirmware) return;
+
         const ssid = document.getElementById('wifi-ssid').value.trim();
         const pass = document.getElementById('wifi-pass').value;
         if (!ssid) { showToast('Which network?', 'warning'); return; }
+        if (utf8ToBytes(ssid).length > 32) { showToast('A network name is at most 32 bytes', 'warning'); return; }
+        if (pass.length && (pass.length < 8 || utf8ToBytes(pass).length > 63)) {
+            showToast('A Wi-Fi password is 8 to 63 characters', 'warning'); return;
+        }
 
-        // Parola ramane pe telefon si numai daca ceri asta. Pe aparat nu se
-        // scrie niciodata in memoria permanenta.
-        try {
-            localStorage.setItem(WIFI_SSID_KEY, ssid);
-            if (document.getElementById('wifi-remember').checked) {
-                localStorage.setItem(WIFI_PASS_KEY, pass);
-            } else {
-                localStorage.removeItem(WIFI_PASS_KEY);
+        const url = pendingFirmware.url;
+        let lines;
+        if (otaProto >= 2) {
+            lines = [
+                'CMD_WOTA2N:' + bytesToB64(utf8ToBytes(ssid)) + '|' + bytesToB64(utf8ToBytes(pass)),
+                'CMD_WOTA2:' + bytesToB64(utf8ToBytes(url)) + '|' + (pendingFirmware.sha || '')
+            ];
+        } else {
+            // The first firmware with Wi-Fi updates splits on '|' and trims the
+            // line: such characters would arrive mangled and it would fail to
+            // join with no clue why. Say so up front.
+            if (/\|/.test(ssid + pass) || pass !== pass.trim()) {
+                showAlert('This password cannot be sent to this firmware',
+                    'GLYPH runs <b>' + escapeHtml(deviceVersion || '?') + '</b>, which cannot receive '
+                  + 'a "|" or spaces at the start or end of the network name or password. '
+                  + 'Use another network (a phone hotspot works) for this one update; '
+                  + 'the next firmware takes any password.');
+                return;
             }
-        } catch (e) {}
-
-        // Adresa completa a fisierului, ca sa o poata cere aparatul singur.
-        const url = new URL(FW_APP_URL, location.href).href;
-        if (url.startsWith('file:')) {
-            showAlert('Not served from a site',
-                'This page is open from a file on the phone, so there is no address '
-              + 'GLYPH could download from. Open the app from the site instead.');
+            lines = ['CMD_WOTA:' + ssid + '|' + pass + '|' + url];
+        }
+        if (lines.some(l => utf8ToBytes(l).length + 1 > maxLineBytes())) {
+            showAlert('Too long for this Bluetooth link',
+                'The firmware address plus the network details do not fit one Bluetooth '
+              + 'write on this phone. Publish the site under a shorter address, or update '
+              + 'over USB.');
             return;
         }
 
+        try {
+            localStorage.setItem(WIFI_SSID_KEY, ssid);
+            if (document.getElementById('wifi-remember').checked) localStorage.setItem(WIFI_PASS_KEY, pass);
+            else localStorage.removeItem(WIFI_PASS_KEY);
+        } catch (e) {}
+
         closeWifiForm();
-        ota = { timer: null, pct: 0, t0: Date.now() };
+        ota = { timer: null, pct: 0, t0: Date.now(), fromVersion: deviceVersion,
+                toVersion: siteFirmware && siteFirmware.version, linkLost: false,
+                expectReboot: false };
         document.getElementById('ota-bar').classList.remove('hidden');
         document.getElementById('ota-fill').style.width = '0%';
-        document.getElementById('ota-name').innerText = 'asking GLYPH to join ' + ssid + '…';
-        sendCmd('CMD_WOTA:' + ssid + '|' + pass + '|' + url);
+        setOtaText('asking GLYPH to join ' + ssid + '…');
         armOtaTimeout(45000);
+
+        for (const line of lines) {
+            if (!(await sendCmd(line, { quiet: true }))) {
+                if (ota) failOta('the phone could not send the request over Bluetooth');
+                return;
+            }
+        }
     }
 
-    // Cat asteptam un semn de viata. Intrarea in retea si stergerea partitiei
-    // sunt amandoua lungi si tacute, deci fereastra e larga la inceput.
+    function setOtaText(t) { document.getElementById('ota-name').innerText = t; }
+
+    // How long to wait for a sign of life. Joining a network and erasing the
+    // spare partition are both slow and silent.
     function armOtaTimeout(ms) {
         if (!ota) return;
         clearTimeout(ota.timer);
         ota.timer = setTimeout(() => {
             if (!ota) return;
-            sendCmd('CMD_WOTAABORT');
-            failOta(stallReason());
+            if (!isConnected || ota.linkLost || ota.expectReboot) {
+                // Without the link we do not know how it ended - and it may well
+                // have finished: the device downloads on its own.
+                const was = ota.toVersion;
+                closeOtaBar();
+                showAlert('Update status unknown',
+                    'GLYPH has not reconnected since the link dropped during the update. '
+                  + 'It carries on over Wi-Fi by itself, so it may already be running '
+                  + (was ? '<b>' + escapeHtml(was) + '</b>' : 'the new build')
+                  + '.<br><br>Reconnect to see which version it is on. If the download '
+                  + 'did not finish, it is still on the firmware it had.');
+                return;
+            }
+            sendCmd('CMD_WOTAABORT', { quiet: true });
+            failOta(stallReason(ota.t0));
         }, ms || 30000);
     }
 
     function noteOtaState(text) {
         if (!ota) return;
-        document.getElementById('ota-name').innerText = text;
-        armOtaTimeout(text.indexOf('clearing') === 0 ? 45000 : 45000);
+        ota.linkLost = false;
+        if (/^verified/.test(text)) ota.expectReboot = true;
+        setOtaText(text + '…');
+        armOtaTimeout(45000);
     }
 
     function noteOtaSize(bytes) {
         if (!ota) return;
         ota.total = bytes;
-        document.getElementById('ota-name').innerText =
-            'downloading ' + Math.round(bytes / 1024) + ' KB…';
+        ota.linkLost = false;
+        setOtaText('downloading ' + Math.round(bytes / 1024) + ' KB…');
         armOtaTimeout(60000);
     }
 
     function noteOtaProgress(pct) {
         if (!ota) return;
         ota.pct = pct;
+        ota.linkLost = false;
+        if (!ota.dlStart) ota.dlStart = Date.now();
         document.getElementById('ota-fill').style.width = pct + '%';
-        const elapsed = (Date.now() - ota.t0) / 1000;
-        const left = pct > 5 && elapsed > 3 ? Math.round(elapsed * (100 / pct - 1)) : 0;
-        document.getElementById('ota-name').innerText =
-            'downloading — ' + pct + '%' + (left ? ' · ~' + left + 's left' : '');
+        const elapsed = (Date.now() - ota.dlStart) / 1000;
+        const left = pct > 5 && elapsed > 2 ? Math.round(elapsed * (100 / pct - 1)) : 0;
+        setOtaText('downloading — ' + pct + '%' + (left ? ' · ~' + left + 's left' : ''));
         armOtaTimeout(60000);
     }
 
-    function finishOtaUI() {
+    // The image checked out and the device is about to restart into it. The
+    // real confirmation is the version it reports after reconnecting.
+    function noteOtaDone() {
+        if (!ota) { showToast('GLYPH installed an update and is restarting', 'success'); return; }
+        ota.expectReboot = true;
+        document.getElementById('ota-fill').style.width = '100%';
+        setOtaText('verified — restarting into the new firmware…');
+        armOtaTimeout(120000);
+    }
+
+    function otaOnLinkLost() {
+        if (!ota) return;
+        if (ota.pct >= 100) ota.expectReboot = true;
+        ota.linkLost = true;
+        setOtaText(ota.expectReboot ? 'restarting into the new firmware…'
+                                    : 'Bluetooth dropped — GLYPH keeps downloading on its own…');
+        armOtaTimeout(120000);
+    }
+
+    // After a reconnect the version decides how the update ended.
+    function otaOnVersion(v) {
+        if (!ota || !(ota.linkLost || ota.expectReboot)) return;
+        if ((ota.toVersion && v === ota.toVersion) || (ota.fromVersion && v !== ota.fromVersion)) {
+            finishOtaUI(v);
+            return;
+        }
+        if (ota.expectReboot || (lastRebootAt && lastRebootAt >= ota.t0)) {
+            failOta('GLYPH restarted but is still running ' + v + ', so the new image was not accepted');
+            return;
+        }
+        // Link back mid-download: the device is still at it.
+        ota.linkLost = false;
+        setOtaText('connected again — GLYPH is still downloading…');
+        armOtaTimeout(60000);
+    }
+
+    function closeOtaBar() {
         if (ota) clearTimeout(ota.timer);
         ota = null;
         document.getElementById('ota-bar').classList.add('hidden');
         document.getElementById('ota-fill').style.width = '0%';
+    }
+
+    function finishOtaUI(v) {
+        closeOtaBar();
         showAlert('Update complete',
-            'GLYPH checked the image, switched to it and is restarting. '
-          + 'Reconnect in a few seconds.');
+            'GLYPH checked the image, switched to it and is now running <b>'
+          + escapeHtml(v || deviceVersion || 'the new build') + '</b>.');
+        logEvent('ota', 'updated to ' + (v || '?'));
     }
 
     function failOta(why) {
-        if (ota) clearTimeout(ota.timer);
-        ota = null;
-        document.getElementById('ota-bar').classList.add('hidden');
-        document.getElementById('ota-fill').style.width = '0%';
+        const running = !!ota;
+        closeOtaBar();
+        if (!running && /already running/.test(why)) return;   // our own double tap
         showAlert('Update failed',
-            escapeHtml(why) + '<br><br>The device kept the firmware it already had, '
+            escapeHtml(why) + (/[.!?]$/.test(why) ? '' : '.')
+          + '<br><br>The device kept the firmware it already had, '
           + 'so it is still working. You can try again.');
     }
 
     function cancelOta() {
         if (!ota) return;
-        sendCmd('CMD_WOTAABORT');
-        clearTimeout(ota.timer);
-        ota = null;
-        document.getElementById('ota-bar').classList.add('hidden');
+        sendCmd('CMD_WOTAABORT', { quiet: true });
+        closeOtaBar();
         showToast('Update cancelled');
+    }
+
+    // A line the firmware did not recognise. Usually the app is newer than the
+    // device; the device now says so instead of treating it as a message.
+    let unknownWarned = false;
+    function noteUnknownCommand(name) {
+        logEvent('link', 'device did not know ' + name);
+        if (unknownWarned) return;
+        unknownWarned = true;
+        showToast('GLYPH did not understand "' + name + '" - its firmware is older than the app', 'warning');
     }
 
     // =====================================================================
@@ -3991,34 +4333,44 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
 
     let deviceLegacy = false;
     let legacyProbe  = null;
-    let lastUptimeSec = null;     // ultima valoare SYS_UP primita
-    let deviceReboots = 0;        // de cate ori a repornit in sesiunea asta
+    let sawDeviceReply = false;   // at least one SYS_ line arrived
 
     // =====================================================================
-    // A CAZUT LEGATURA, SAU S-A RESETAT APARATUL?
+    // LINK DROPPED, OR DID THE DEVICE RESTART?
     //
-    // Din telefon arata identic: transferul se opreste si nu mai vine niciun
-    // raspuns. Cauzele n-au insa nimic in comun - una e semnal, cealalta e
-    // firmware sau alimentare - si se repara diferit. Aparatul trimite acum
-    // secundele de la pornire; daca numarul SCADE, s-a repornit, si atunci o
-    // spunem in loc sa dam vina pe Bluetooth.
+    // From the phone both look the same. The device reports its uptime; if,
+    // after allowing for the time that passed, it is SMALLER than before, the
+    // device booted again in between. Every reboot drops the link, so the
+    // comparison has to survive reconnects - it is anchored to the clock.
     // =====================================================================
+    let lastUptimeSec = null;
+    let lastUptimeAt  = 0;
+    let lastRebootAt  = 0;
+
     function noteUptime(sec) {
         if (isNaN(sec)) return;
-        if (lastUptimeSec !== null && sec < lastUptimeSec - 2) {
-            deviceReboots++;
-            logEvent('link', 'device restarted');
-            showAlert('GLYPH restarted',
-                'The device rebooted just now — it reported being up for '
-              + sec + ' seconds after ' + lastUptimeSec + '. That is not a Bluetooth '
-              + 'problem: the firmware reset, or the power did.<br><br>'
-              + 'If this happens while a transfer is running, the transfer cannot '
-              + 'survive it. Common causes are a battery too low to hold up under '
-              + 'the radio, or a loose battery connector.');
+        const now = Date.now();
+        if (lastUptimeSec !== null) {
+            const expected = lastUptimeSec + (now - lastUptimeAt) / 1000;
+            if (sec + 15 < expected) {
+                lastRebootAt = now;
+                logEvent('link', 'device restarted');
+                if (ota && (ota.expectReboot || ota.linkLost)) {
+                    // The update did that; otaOnVersion() reports the result.
+                } else if (up || dl) {
+                    showAlert('GLYPH restarted',
+                        'The device rebooted while a transfer was running, so the transfer '
+                      + 'could not finish. That is not a Bluetooth problem: the firmware or '
+                      + 'the power reset. A battery too low to hold up under the radio, or '
+                      + 'a loose battery connector, are the usual causes.');
+                } else {
+                    showToast('GLYPH restarted since it was last connected');
+                }
+            }
         }
         lastUptimeSec = sec;
+        lastUptimeAt  = now;
     }
-    let sawDeviceReply = false;   // a venit MACAR o linie SYS_ de la aparat
 
     const LEGACY_HTML =
         'The GLYPH you are connected to is running a firmware build made before '
@@ -4026,22 +4378,31 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
       + 'is sending. Nothing is broken — the device simply cannot do it yet.'
       + '<br><br><b>It needs a cable once.</b> Open the flasher page on a computer, '
       + 'connect GLYPH over USB and write <code>firmware.bin</code>. From then on '
-      + 'routes and updates work over Bluetooth alone.';
+      + 'routes and updates work without it.';
 
+    // New firmware always answers CMD_STATE with SYS_VER. One answer can still
+    // be lost in a busy moment, so before concluding "old firmware" the app
+    // asks a second time.
     function armLegacyProbe() {
         clearTimeout(legacyProbe);
         deviceLegacy = false;
         sawDeviceReply = false;
-        legacyProbe = setTimeout(() => {
-            // Tacerea totala inseamna doar ca aparatul n-a apucat sa vorbeasca:
-            // asta nu e o dovada. Concluzia se trage doar cand aparatul VORBESTE
-            // (trimite telemetrie) dar nu stie sa spuna ce versiune are.
-            if (isConnected && sawDeviceReply && deviceVersion === null) {
-                deviceLegacy = true;
-                renderFirmwareState();
-                showAlert('This GLYPH needs a cable, once', LEGACY_HTML);
+        let retried = false;
+        const check = () => {
+            if (!isConnected || deviceVersion !== null) return;
+            // Total silence proves nothing: the device may not have spoken yet.
+            if (!sawDeviceReply) return;
+            if (!retried) {
+                retried = true;
+                sendCmd('CMD_STATE', { quiet: true });
+                legacyProbe = setTimeout(check, 4000);
+                return;
             }
-        }, 6000);
+            deviceLegacy = true;
+            renderFirmwareState();
+            showAlert('This GLYPH needs a cable, once', LEGACY_HTML);
+        };
+        legacyProbe = setTimeout(check, 6000);
     }
 
     function noteDeviceAnswered() {
@@ -4049,10 +4410,8 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
         deviceLegacy = false;
     }
 
-    // Orice linie SYS_ dovedeste ca legatura merge si ca aparatul raspunde.
     function noteDeviceSpoke() { sawDeviceReply = true; }
 
-    // Intoarce true daca actiunea nu are rost pe firmware-ul de pe aparat.
     function legacyBlocked(what) {
         if (!deviceLegacy) return false;
         showAlert(what + ' needs newer firmware', LEGACY_HTML);
@@ -4116,11 +4475,15 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
             return;
         }
 
-        if (btn) btn.disabled = (otaSlotOk === false);
+        if (btn) btn.disabled = (otaSlotOk === false || otaUnsupported());
         const cmp = compareVersions(deviceVersion, siteFirmware.version);
         let cls = '', note = '';
 
-        if (deviceLegacy) {
+        if (otaUnsupported()) {
+            cls = 'behind';
+            note = 'The firmware on GLYPH is older than updates over Wi-Fi. Flash it '
+                 + 'once over USB from the flasher page; after that it updates itself.';
+        } else if (deviceLegacy) {
             cls = 'behind';
             note = 'The device did not answer with a version, so it is on a build '
                  + 'older than these features. It has to be flashed once over USB '
@@ -4162,6 +4525,14 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
     // costa un minut si o repornire degeaba.
     async function checkPublishedImage() {
         const url = new URL(FW_APP_URL, location.href).href;
+        if (!/^https?:/.test(url)) {
+            return { ok: false, why: 'This page is open from a file, so there is no address '
+                   + 'GLYPH could download from. Open the app from the site instead.' };
+        }
+        if (/^https?:\/\/(localhost|127\.|\[::1\])/.test(url)) {
+            return { ok: false, why: 'The app is open from <code>localhost</code>, which GLYPH '
+                   + 'cannot reach. Open it from the published site.' };
+        }
         let r;
         try {
             r = await fetch(url, { method: 'HEAD', cache: 'no-store' });
@@ -4169,24 +4540,32 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
             return { ok: false, why: 'Could not reach ' + escapeHtml(url) };
         }
         if (r.status === 404) {
-            return { ok: false, why: 'The site has no <code>firmware.app.bin</code>. '
-                   + 'Run <code>flasher/publish.py</code> to publish it — it is the '
-                   + 'application image, the one GLYPH writes into itself.' };
+            return { ok: false, why: 'The site has no <code>firmware.app.bin</code>. Run '
+                   + '<code>python flasher/publish.py</code> after compiling to publish it.' };
         }
         if (!r.ok) return { ok: false, why: 'The site answered HTTP ' + r.status + '.' };
 
-        const len = parseInt(r.headers.get('content-length') || '', 10);
-        if (siteFirmware.app_size && len && len !== siteFirmware.app_size) {
-            return { ok: false, why: 'firmware.json says ' + siteFirmware.app_size
-                   + ' bytes but firmware.app.bin is ' + len + '. One was updated '
-                   + 'without the other, so the version shown cannot be trusted.' };
+        const len = parseInt(r.headers.get('content-length') || '', 10) || 0;
+        const want = siteFirmware.app_size || 0;
+        if (want && len && len !== want) {
+            return { ok: false, why: 'firmware.json says ' + want + ' bytes but firmware.app.bin '
+                   + 'is ' + len + '. One was updated without the other, so the version shown '
+                   + 'cannot be trusted. Run <code>python flasher/publish.py</code> again.' };
         }
-        return { ok: true, url: url, len: len || siteFirmware.app_size || 0 };
+        const sha = /^[0-9a-f]{64}$/i.test(siteFirmware.app_sha256 || '')
+                  ? siteFirmware.app_sha256.toLowerCase() : '';
+        return { ok: true, url, len: len || want, sha };
     }
 
     async function updateFromSite() {
         if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
         if (legacyBlocked('Updating')) return;
+        if (!otaCapsKnown) {
+            // The CMD_STATE answer has not arrived (or was lost): ask again.
+            sendCmd('CMD_STATE', { quiet: true });
+            showToast('Still talking to GLYPH — try again in a second', 'warning');
+            return;
+        }
         if (otaSlotBlocked()) return;
         if (ota) { showToast('An update is already running', 'warning'); return; }
         if (!siteFirmware) { showToast('No firmware published on the site', 'error'); return; }
@@ -4201,33 +4580,31 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
               + 'spare partition is only ' + Math.round(otaSlotBytes / 1024) + ' KB.');
             return;
         }
+        pendingFirmware = chk;
 
         const cmp = compareVersions(deviceVersion, siteFirmware.version);
         if (cmp === 0) {
             showConfirm('Already on this build',
                 'GLYPH is running <b>' + escapeHtml(siteFirmware.version) + '</b>, the same '
-              + 'version published here. Send it again anyway?',
-                function () { openWifiForm(); });
+              + 'version published here. Send it again anyway?', openWifiForm);
             return;
         }
         if (cmp === 1) {
             showConfirm('This would go backwards',
                 'GLYPH is running <b>' + escapeHtml(deviceVersion) + '</b>, which is NEWER '
               + 'than the <b>' + escapeHtml(siteFirmware.version) + '</b> published here. '
-              + 'Sending it would move the device back.<br><br>Continue?',
-                function () { openWifiForm(); });
+              + 'Sending it would move the device back.<br><br>Continue?', openWifiForm);
             return;
         }
 
         showConfirm('Update over Wi-Fi',
             'GLYPH will join a Wi-Fi network, download version <b>'
           + escapeHtml(siteFirmware.version) + '</b> ('
-          + Math.round(chk.len / 1024) + ' KB) itself, and restart into it.'
+          + Math.round((chk.len || 0) / 1024) + ' KB) itself, and restart into it.'
           + '<br><br>It takes well under a minute. The phone only passes on the '
-          + 'network name and the address — it does not carry the file.'
+          + 'network and the address — it does not carry the file.'
           + '<br><br>If anything interrupts it, the device keeps the firmware it '
-          + 'has now.',
-            function () { openWifiForm(); });
+          + 'has now.', openWifiForm);
     }
 
     // =====================================================================

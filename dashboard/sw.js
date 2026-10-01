@@ -4,7 +4,7 @@
 // Acum: numele cache-ului e versionat, cache-urile vechi se sterg la activate,
 // HTML-ul merge network-first (cu fallback pe cache offline), restul cache-first.
 
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
