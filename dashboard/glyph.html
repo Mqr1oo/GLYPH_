@@ -8,10 +8,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<!-- Everything the app needs is served from here, nothing from a CDN, so it
+     opens and works the same with no internet at all. -->
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <title>GLYPH</title>
 <link rel="stylesheet" href="glyph.css">
 </head>
@@ -249,7 +249,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
         </svg>
-        <span>You are offline. Map tiles, address search and routing need a connection. Drawing and KML files still work.</span>
+        <span>You are offline. The map shows the places you have already looked at; address search and auto routes need a connection. Drawing, KML files and the device all work.</span>
       </div>
 
       <div class="seg">
@@ -443,8 +443,17 @@
     <!-- Reluarea ghidului sta aici, nu in antet: antetul e ingust si semnul de
          intrebare se suprapunea peste insigna de mod. -->
     <div class="card">
-      <div class="card-head">Help</div>
+      <div class="card-head">App</div>
       <div class="action-list">
+        <!-- Shown only while the browser offers to install the app. -->
+        <button class="action hidden" id="btn-install" onclick="installApp()">
+          <span class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10 18h4"/>
+            </svg>
+          </span>
+          <span>Install GLYPH on this phone<span class="sub">own icon, opens without internet</span></span>
+        </button>
         <button class="action" onclick="openGuide()">
           <span class="ico">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -584,7 +593,7 @@
 
 <div id="toasts"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script src="vendor/leaflet/leaflet.js" defer></script>
 <script src="glyph.js"></script>
 </body>
 </html>

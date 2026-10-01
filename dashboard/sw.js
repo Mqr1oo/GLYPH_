@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v8';
+const CACHE_VERSION = 'v9';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -22,12 +22,21 @@ const ASSETS = [
   './logo.svg',      // logo-ul, scos din pagina intr-un fisier separat
   './icon-512.png',  // FIX: lipsea din lista, iconul mare nu era disponibil offline
 
-  // Biblioteca hartii, de pe CDN. E pusa aici ca sa fie descarcata din start:
-  // altfel, prima deschidere a tab-ului Routes fara internet nu ar avea harta
-  // deloc. Tile-urile (imaginile hartii) tot au nevoie de conexiune - de aceea
-  // tab-ul arata un avertisment cand esti offline.
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+  // The map library and the fonts live next to the app now, not on a CDN, so
+  // the first launch with no signal has everything. Map tiles are the only
+  // thing that still needs the network, and the ones already seen are kept.
+  './vendor/leaflet/leaflet.js',
+  './vendor/leaflet/leaflet.css',
+  './vendor/leaflet/images/layers.png',
+  './vendor/leaflet/images/layers-2x.png',
+  './vendor/leaflet/images/marker-icon.png',
+  './vendor/leaflet/images/marker-icon-2x.png',
+  './vendor/leaflet/images/marker-shadow.png',
+  './vendor/fonts/fonts.css',
+  './vendor/fonts/inter-latin.woff2',
+  './vendor/fonts/inter-latin-ext.woff2',
+  './vendor/fonts/jetbrains-mono-latin.woff2',
+  './vendor/fonts/jetbrains-mono-latin-ext.woff2'
 ];
 
 self.addEventListener('install', (e) => {
@@ -61,8 +70,10 @@ self.addEventListener('message', (e) => {
 // vazut deja se afiseaza si fara semnal. Sunt tinute deoparte de fisierele
 // aplicatiei fiindca se strang cu miile si trebuie sa poata fi taiate singure
 // fara sa atinga aplicatia.
-const TILE_CACHE = 'GLYPH-tiles-v1';
-const TILE_CACHE_MAX = 1200;   // ~40-60 MB, cat o zona de oras la zoom mare
+// v2: tiles are fetched with CORS now. v1 held opaque copies, which a CORS
+// request cannot use, so it is dropped on activate.
+const TILE_CACHE = 'GLYPH-tiles-v2';
+const TILE_CACHE_MAX = 3000;   // ~60-90 MB: a few hiking areas at trail zoom
 
 function isTileRequest(url) {
   return /(^|\.)(mt\d\.google\.com|tile\.openstreetmap\.org)$/.test(url.hostname);
@@ -75,6 +86,30 @@ async function trimTileCache() {
   if (keys.length <= TILE_CACHE_MAX) return;
   const excess = keys.length - TILE_CACHE_MAX;
   for (let i = 0; i < excess; i++) await cache.delete(keys[i]);
+}
+
+// Network first, but never wait long for it. With no signal at all fetch
+// fails at once; with one bar on a ridge it can hang for a minute, and the app
+// sat on a blank screen. After NET_WAIT_MS the saved copy answers instead, and
+// the network reply, if it ever comes, still refreshes the cache for next time.
+const NET_WAIT_MS = 3000;
+
+function networkFirst(req, fallback) {
+  const network = fetch(req).then((res) => {
+    if (res.ok) {
+      const copy = res.clone();
+      caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+    }
+    return res;
+  });
+  network.catch(() => {});   // a late failure after the cache answered is fine
+  const saved = () => caches.match(req).then((r) => r || (fallback ? caches.match(fallback) : undefined));
+  const timer = new Promise((resolve) => setTimeout(resolve, NET_WAIT_MS))
+    .then(saved)
+    .then((r) => r || network);
+  return Promise.race([network.catch(() => saved().then((r) => r || timer)), timer])
+    .then((r) => r || Response.error())
+    .catch(() => Response.error());
 }
 
 self.addEventListener('fetch', (e) => {
@@ -98,11 +133,14 @@ self.addEventListener('fetch', (e) => {
         cache.match(req).then((hit) => {
           if (hit) return hit;
           return fetch(req).then((res) => {
-            // Raspunsul e opac (alt domeniu, fara CORS): nu-l putem citi, dar
-            // il putem pastra si reda mai tarziu, ceea ce e tot ce ne trebuie.
-            cache.put(req, res.clone()).then(trimTileCache).catch(() => {});
+            // Only real tiles are kept: an error page saved here would stand
+            // in for the tile for good. An opaque reply (a request made
+            // without CORS) cannot be checked, so it is kept as before.
+            if (res.ok || res.type === 'opaque') {
+              cache.put(req, res.clone()).then(trimTileCache).catch(() => {});
+            }
             return res;
-          }).catch(() => hit || Response.error());
+          }).catch(() => Response.error());
         })
       )
     );
@@ -115,15 +153,7 @@ self.addEventListener('fetch', (e) => {
 
   if (isDocument) {
     // Network-first: userul primeste mereu ultima versiune cand are internet.
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match(req).then((r) => r || caches.match('./glyph.html')))
-    );
+    e.respondWith(networkFirst(req, './glyph.html'));
     return;
   }
 
@@ -131,15 +161,7 @@ self.addEventListener('fetch', (e) => {
   // offline. Now that the page is split, cache-first here would pair a fresh
   // glyph.html with the previous glyph.js after every update.
   if (reqUrl && reqUrl.origin === self.location.origin) {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match(req))
-    );
+    e.respondWith(networkFirst(req));
     return;
   }
 

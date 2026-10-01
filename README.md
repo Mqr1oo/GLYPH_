@@ -85,7 +85,7 @@ compiled there.
 | Path | What it is |
 |---|---|
 | `Arduino/` | Firmware: radio, mesh, crypto, GPS, e-ink UI, SD, BLE, Wi-Fi update |
-| `dashboard/` | The phone app, a PWA on Web Bluetooth and Leaflet: `glyph.html` (markup), `glyph.css`, `glyph.js`, `glyph-lock.js` (access screen), `sw.js` (offline) |
+| `dashboard/` | The phone app, a PWA on Web Bluetooth and Leaflet: `glyph.html` (markup), `glyph.css`, `glyph.js`, `glyph-lock.js` (access screen), `sw.js` (offline), `vendor/` (Leaflet and the fonts, kept here so nothing loads from a CDN) |
 | `flasher/` | USB installer (ESP Web Tools): `index.html`, `flasher.css`, `flasher.js`; the published images and `publish.py` |
 | `KML/` | Stand-alone route creator and viewer: `index.html`, `kml.css`, `kml.js` |
 | `test/` | Native tests for the pure firmware logic: time, distance, crypto, packets, KML |

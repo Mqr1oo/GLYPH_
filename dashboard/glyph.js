@@ -938,8 +938,12 @@ function confirmShutdown() {
 }
 
 if ('serviceWorker' in navigator) {
+    // No controller yet means this is the first visit: the worker is about to
+    // save the app on the phone, and nothing needs reloading when it takes over.
+    const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('./sw.js').then(reg => {
-        reg.update();
+        // Offline the check simply fails; the saved copy keeps running.
+        reg.update().catch(() => {});
         // FIX: versiunea veche a service worker-ului servea la infinit din cache,
         // deci utilizatorii nu primeau niciodata o actualizare a aplicatiei.
         if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -955,10 +959,39 @@ if ('serviceWorker' in navigator) {
     }).catch(()=>{});
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) {
+            showToast('Saved on this phone: GLYPH now opens without internet', 'success');
+            return;
+        }
         if (reloaded) return;
         reloaded = true;
         location.reload();
     });
+}
+
+// Installing as an app: Chrome offers it once the page qualifies (manifest
+// and service worker). The button is shown only while that offer stands;
+// on iPhone there is no offer, the app is added from the Share menu.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    const btn = document.getElementById('btn-install');
+    if (btn) btn.classList.remove('hidden');
+});
+window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    const btn = document.getElementById('btn-install');
+    if (btn) btn.classList.add('hidden');
+    showToast('GLYPH is installed', 'success');
+});
+async function installApp() {
+    if (!installPrompt) return;
+    const offer = installPrompt;
+    installPrompt = null;
+    document.getElementById('btn-install').classList.add('hidden');
+    offer.prompt();
+    try { await offer.userChoice; } catch (e) {}
 }
 
 
@@ -1052,10 +1085,14 @@ function initMapIfNeeded() {
     map = L.map('map', { zoomControl: false }).setView([45.9432, 24.9668], 6);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
+    // crossOrigin: the tile server allows it, and a readable tile is kept for
+    // offline at its real size. Without it every tile was opaque, which the
+    // browser counts as megabytes against the phone's storage, so very few
+    // fitted in the offline map.
     streetLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-        { attribution: '&copy; Google', maxZoom: 20 });
+        { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     satelliteLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-        { attribution: '&copy; Google', maxZoom: 20 });
+        { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     streetLayer.addTo(map);
 
     mainPolyline = L.polyline([], {
