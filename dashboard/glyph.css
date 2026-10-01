@@ -1,0 +1,754 @@
+/* glyph.css - styles for dashboard/glyph.html.
+   Kept out of the page so each part can be read and edited on its own. */
+
+/* ==========================================================================
+   GLYPH - aplicatia companion
+   Proiectata pentru telefon tinut in mana, cu o singura mana, pe teren:
+   tinte de atins mari, contrast puternic, cifrele importante mari si aliniate.
+   ========================================================================== */
+
+:root{
+  --bg:#0B0C0E;
+  --surface:#15171A;
+  --surface-2:#1D2024;
+  --surface-3:#252A2F;
+  --line:#262A2F;
+  --line-soft:#1E2226;
+
+  --ink:#F0F2F4;
+  --ink-2:#9AA3AB;
+  --ink-3:#6B747C;
+
+  --accent:#2E8DFF;
+  --accent-dim:#123258;
+  --ok:#35D07F;
+  --ok-dim:#0E2C1E;
+  --warn:#FFB020;
+  --danger:#FF5A4D;
+  --danger-dim:#331512;
+
+  --r-sm:8px;
+  --r:12px;
+  --r-lg:18px;
+
+  --header-h:56px;
+  --nav-h:60px;
+
+  --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+
+html,body{height:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior-y:none;
+  display:flex;
+  flex-direction:column;
+}
+
+/* ---------- antet ---------- */
+header{
+  height:var(--header-h);
+  padding:0 16px;
+  padding-top:env(safe-area-inset-top);
+  height:calc(var(--header-h) + env(safe-area-inset-top));
+  background:rgba(11,12,14,.92);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  position:sticky;top:0;z-index:40;flex:0 0 auto;
+}
+/* flex:1 + overflow:hidden - fara ele numele si insignele se intindeau peste
+   butonul de ajutor, exact cum se vedea pe telefon. */
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto;overflow:hidden}
+.brand > div{min-width:0;overflow:hidden}
+/* Logo-ul GLYPH, fisier SVG separat: ramane clar la orice marime si nu
+   umfla pagina asa cum o facea varianta lipita in cod (268 KB). */
+.brand img{width:32px;height:32px;display:block;flex:none}
+.brand-name{
+  font-weight:700;font-size:16px;letter-spacing:.12em;
+}
+.link-state{
+  display:flex;align-items:center;gap:6px;min-width:0;
+  font-family:var(--mono);font-size:10px;letter-spacing:.08em;
+  color:var(--ink-3);text-transform:uppercase;
+}
+#link-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+/* Indicatorul de inregistrare, mutat in antet: se vede din orice tab fara sa
+   mai stea o banda peste continut, si duce la harta cand il apesi. */
+.rec-chip{
+  display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;
+  padding:2px 8px 2px 6px;border-radius:6px;cursor:pointer;
+  background:rgba(255,90,77,.15);border:1px solid rgba(255,90,77,.45);
+  color:#FF8B80;font-family:var(--mono);font-size:9.5px;font-weight:700;
+  letter-spacing:.06em;
+}
+.rec-chip:active{background:rgba(255,90,77,.3)}
+/* Insigna se poate ingusta si taia cu trei puncte. Fara asta, flex:none o
+   facea sa impinga randul si sa treaca pe sub butonul DISCONNECT. */
+.rec-chip{min-width:0;overflow:hidden}
+#rec-chip-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Cat inregistreaza, cuvantul CONNECTED cedeaza locul cifrelor. */
+body.is-recording #link-text{display:none}
+.rec-chip .rec-dot{width:6px;height:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ink-3);flex:0 0 auto}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(53,208,127,.16)}
+
+/* ---------- the logo is the connect button ---------- */
+.logo-btn{
+  position:relative;flex:none;width:44px;height:44px;padding:0;
+  background:none;border:0;cursor:pointer;display:grid;place-items:center;
+}
+.logo-btn img{width:30px;height:30px;display:block;opacity:.55;transition:opacity .2s}
+.logo-btn.linked img{opacity:1}
+.logo-ring{
+  position:absolute;inset:1px;border-radius:50%;
+  border:2px solid var(--surface-3);transition:border-color .25s, box-shadow .25s;
+}
+.logo-btn.linked .logo-ring{
+  border-color:var(--ok);box-shadow:0 0 0 3px rgba(53,208,127,.14);
+}
+.logo-btn.busy .logo-ring{border-color:var(--warn);animation:recPulse 1.2s ease-in-out infinite}
+/* A small power glyph while disconnected, so the logo reads as something to
+   press rather than decoration. It goes away once linked. */
+.logo-plug{
+  position:absolute;right:-1px;bottom:-1px;width:13px;height:13px;
+  color:var(--ink-3);background:var(--bg);border-radius:50%;padding:1px;
+}
+.logo-btn.linked .logo-plug{display:none}
+.logo-btn:active{transform:scale(.94)}
+
+/* ---------- battery capsule ---------- */
+.batt-pill{
+  position:relative;flex:0 0 auto;
+  display:inline-flex;align-items:center;justify-content:center;gap:3px;
+  width:56px;height:26px;padding:0 7px;
+  border-radius:999px;border:1.5px solid var(--ink-3);
+  background:var(--surface-2);color:var(--ink);cursor:pointer;overflow:hidden;
+}
+/* The nub on the end of a battery symbol. */
+.batt-pill::after{
+  content:'';position:absolute;right:-4px;top:50%;transform:translateY(-50%);
+  width:3px;height:9px;border-radius:0 2px 2px 0;background:var(--ink-3);
+}
+.batt-pill-fill{
+  position:absolute;left:0;top:0;bottom:0;width:0;
+  background:var(--ok);opacity:.5;transition:width .5s ease, background .3s;
+}
+.batt-pill-fill.mid{background:var(--warn)}
+.batt-pill-fill.low{background:var(--danger)}
+.batt-pill.low{border-color:var(--danger)}
+.batt-pill.low::after{background:var(--danger)}
+.batt-pill-num{
+  position:relative;font-family:var(--mono);font-size:12.5px;font-weight:700;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+}
+.batt-pill-bolt{position:relative;width:10px;height:10px;color:var(--ok);flex:none}
+.batt-pill.charging{border-color:var(--ok)}
+.batt-pill.charging::after{background:var(--ok)}
+
+/* ---------- zona de continut ---------- */
+.content{flex:1 1 auto;overflow:hidden;position:relative}
+.tab-pane{
+  position:absolute;inset:0;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:16px 16px 24px;
+  display:none;
+  flex-direction:column;gap:14px;
+}
+.tab-pane.active{display:flex}
+.tab-pane.flush{padding:0}
+/* BUG REPARAT: tab-pane e flex-column, iar elementele flex se micsoreaza
+   implicit ca sa incapa in inaltimea disponibila. Cu multe carduri, ele se
+   turteau si continutul lor iesea afara (butoanele NORMAL/ECO/STEALTH taiate)
+   sau era tuns de overflow:hidden (lista de trasee), in loc ca pagina sa
+   deruleze. flex:0 0 auto le lasa inaltimea lor reala si derularea revine. */
+.tab-pane > *{flex:0 0 auto}
+
+/* ---------- carduri ---------- */
+.card{
+  background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);overflow:hidden;
+}
+.card-head{
+  display:flex;align-items:center;gap:9px;
+  padding:11px 16px;min-height:44px;
+  font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-3);border-bottom:1px solid var(--line-soft);
+}
+/* Butonul din capul cardului se lipeste la dreapta prin flex, nu prin float:
+   cu float se suprapunea peste avertismentul "connect first". */
+.card-head .mini{margin-left:auto}
+.rows{display:flex;flex-direction:column}
+.row{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  padding:13px 16px;border-bottom:1px solid var(--line-soft);min-height:52px;
+}
+.row:last-child{border-bottom:0}
+.row-label{color:var(--ink-2);font-size:14px}
+.row-value{
+  font-family:var(--mono);font-size:15px;font-weight:500;
+  font-variant-numeric:tabular-nums;text-align:right;
+  overflow-wrap:anywhere;
+}
+.row-value.big{font-size:20px;font-weight:700}
+.row-value.muted{color:var(--ink-3)}
+.row-value.good{color:var(--ok)}
+.row-value.bad{color:var(--danger)}
+.row.stack{flex-direction:column;align-items:stretch;gap:6px}
+
+/* ---------- Status: the live numbers as tiles ---------- */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{
+  position:relative;overflow:hidden;
+  background:linear-gradient(165deg,var(--surface-2),var(--surface) 70%);
+  border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:13px 15px 12px;min-height:96px;
+  display:flex;flex-direction:column;
+}
+.tile-label{
+  display:flex;align-items:center;gap:6px;
+  font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-3);
+}
+.tile-label svg{width:13px;height:13px;flex:none;opacity:.9}
+.tile-value{
+  margin-top:auto;padding-top:8px;
+  font-family:var(--mono);font-size:26px;font-weight:700;line-height:1.05;
+  font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--ink);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tile-sub{
+  margin-top:4px;min-height:14px;
+  font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tile-sub.good{color:var(--ok)}
+.tile-sub.warn{color:var(--warn)}
+.tile.t-time  .tile-label svg{color:var(--accent)}
+.tile.t-sats  .tile-label svg{color:var(--ok)}
+.tile.t-temp  .tile-label svg{color:var(--warn)}
+.tile.t-hum   .tile-label svg{color:#59C2FF}
+.pos-block{padding:14px 16px 15px}
+.pos-block .row-value{
+  display:block;text-align:left;font-size:17px;font-weight:600;letter-spacing:-.01em;
+}
+.pos-hint{margin-top:6px;font-size:12px;color:var(--ink-3)}
+.row.stack .row-value{text-align:left;font-size:16px}
+
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.06em;
+  padding:4px 9px;border-radius:999px;text-transform:uppercase;white-space:nowrap;
+  background:var(--surface-3);color:var(--ink-3);
+}
+.pill.rec{background:var(--danger-dim);color:var(--danger)}
+.pill.ok{background:var(--ok-dim);color:var(--ok)}
+@keyframes blip{0%,100%{opacity:1}50%{opacity:.35}}
+.pill.rec .dot{background:currentColor;animation:blip 1.4s infinite}
+
+/* ---------- comutator cu doua/trei stari ---------- */
+.seg{
+  display:flex;background:var(--surface-2);border:1px solid var(--line);
+  border-radius:10px;padding:3px;gap:3px;
+}
+.seg button{
+  flex:1;min-height:38px;padding:0 10px;border:0;border-radius:8px;
+  background:transparent;color:var(--ink-3);
+  font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:.03em;
+  cursor:pointer;transition:.15s;
+}
+.seg button.active{background:var(--accent);color:#fff}
+.seg button.active.secure-on{background:var(--ok);color:#04220F}
+
+/* ---------- mesaje ---------- */
+#tab-comms{display:none}
+#tab-comms.active{display:flex}
+.comms-top{
+  padding:12px 16px;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:12px;flex:0 0 auto;background:var(--bg);
+}
+.comms-top .seg{flex:1;max-width:230px;margin-left:auto}
+.comms-label{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.messages{
+  flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:16px;display:flex;flex-direction:column;gap:10px;
+}
+.msg{
+  max-width:82%;padding:10px 13px;border-radius:16px;
+  font-size:14.5px;line-height:1.4;overflow-wrap:anywhere;
+}
+.msg.rx{align-self:flex-start;background:var(--surface-2);border-bottom-left-radius:5px}
+.msg.tx{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:5px}
+.msg.tx.secure{background:var(--ok);color:#04220F}
+.msg.sys-alert{
+  align-self:stretch;max-width:100%;background:var(--danger-dim);
+  border:1px solid rgba(255,90,77,.3);color:#FFC9C3;text-align:center;
+}
+.msg-username{
+  display:block;font-family:var(--mono);font-size:10.5px;font-weight:700;
+  letter-spacing:.06em;text-transform:uppercase;opacity:.75;margin-bottom:3px;
+}
+.chat-empty{
+  margin:auto;text-align:center;color:var(--ink-3);font-size:14px;padding:40px 20px;
+}
+.input-row{
+  flex:0 0 auto;display:flex;gap:10px;padding:12px 16px;
+  padding-bottom:calc(12px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);background:var(--bg);
+}
+.input-box{
+  flex:1;min-width:0;min-height:46px;padding:0 16px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:999px;
+  color:var(--ink);font-family:var(--sans);font-size:16px;outline:none;
+}
+.input-box:focus{border-color:var(--accent)}
+.input-box::placeholder{color:var(--ink-3)}
+.btn-send{
+  width:46px;height:46px;flex:0 0 auto;border:0;border-radius:50%;
+  background:var(--accent);color:#fff;display:grid;place-items:center;cursor:pointer;
+}
+.btn-send.secure{background:var(--ok);color:#04220F}
+.btn-send svg{width:20px;height:20px;fill:currentColor}
+.btn-send:active{transform:scale(.94)}
+
+/* ---------- comenzi ---------- */
+.field{padding:13px 16px;border-bottom:1px solid var(--line-soft)}
+.field:last-child{border-bottom:0}
+.field-label{font-size:13px;color:var(--ink-2);margin-bottom:9px}
+.field-row{display:flex;gap:10px}
+.text-input{
+  /* min-width:0 - an <input> keeps an intrinsic width of ~20 characters, so
+     in a flex row it refused to shrink and pushed SAVE out of the card on a
+     narrow phone. */
+  flex:1;min-width:0;min-height:44px;padding:0 14px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:10px;
+  color:var(--ink);font-family:var(--mono);font-size:16px;outline:none;
+}
+.text-input:focus{border-color:var(--accent)}
+.text-input::placeholder{color:var(--ink-3);font-family:var(--sans)}
+.btn{
+  min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;
+  background:var(--surface-2);color:var(--ink);
+  font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:.03em;
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  transition:.15s;white-space:nowrap;
+}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{background:var(--danger-dim);border-color:rgba(255,90,77,.35);color:var(--danger)}
+.btn.wide{width:100%}
+.btn svg{width:16px;height:16px;flex:0 0 auto}
+
+.btn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:14px 16px}
+.btn-hw{
+  min-height:64px;flex-direction:column;gap:3px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);font-family:var(--sans);font-weight:600;font-size:14px;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+}
+.btn-hw:active{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-hw span{font-family:var(--mono);font-size:10px;color:var(--ink-3);font-weight:500}
+.btn-hw:active span{color:rgba(255,255,255,.8)}
+.action-list{display:flex;flex-direction:column;gap:9px;padding:14px 16px}
+.action{
+  display:flex;align-items:center;gap:13px;width:100%;
+  min-height:56px;padding:0 15px;text-align:left;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:12px;
+  color:var(--ink);font-family:var(--sans);font-size:15px;font-weight:500;cursor:pointer;
+}
+.action:active{transform:scale(.985);background:var(--surface-3);border-color:var(--ink-3)}
+/* Sageata din dreapta: fara ea randurile arata ca niste casute de informatii,
+   nu ca butoane - exact reprosul primit. */
+.action::after{
+  content:'';margin-left:auto;flex:none;width:7px;height:7px;
+  border-right:2px solid var(--ink-3);border-top:2px solid var(--ink-3);
+  transform:rotate(45deg);opacity:.75;
+}
+/* Deconectat, comenzile catre aparat nu au ce sa faca: se vede ca sunt stinse
+   in loc sa para ca aplicatia nu raspunde. */
+.action:disabled,.btn-hw:disabled{opacity:.38;cursor:not-allowed}
+.action:disabled:active,.btn-hw:disabled:active{transform:none;background:var(--surface-2)}
+.card.needs-link .card-head::after{
+  content:'connect first';margin-left:auto;text-transform:none;letter-spacing:0;
+  font-family:var(--mono);font-size:10px;color:var(--warn);white-space:nowrap;
+}
+/* Cand exista si un buton, el ia locul din dreapta si textul sta langa titlu. */
+.card.needs-link .card-head:has(.mini)::after{margin-left:0}
+.card.needs-link.linked .card-head::after{content:''}
+.action .ico{
+  width:34px;height:34px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;
+  background:var(--surface-3);color:var(--ink-2);
+}
+.action .ico svg{width:17px;height:17px}
+.action.warn .ico{background:var(--danger-dim);color:var(--danger)}
+.action.warn{color:var(--danger)}
+.action .sub{display:block;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);font-weight:400;margin-top:1px}
+
+/* ---------- harta ---------- */
+#tab-map{display:none}
+#tab-map.active{display:flex}
+.map-wrap{position:relative;flex:1 1 auto;min-height:0}
+#map{position:absolute;inset:0;background:var(--surface-2)}
+.leaflet-container{background:var(--surface-2);font-family:var(--sans)}
+.leaflet-control-zoom a{
+  background:var(--surface)!important;color:var(--ink)!important;
+  border-color:var(--line)!important;
+}
+.map-fail{
+  position:absolute;inset:0;display:none;
+  flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  padding:32px;text-align:center;color:var(--ink-3);background:var(--bg);
+}
+.map-fail.show{display:flex}
+.map-fail strong{color:var(--ink);font-size:16px}
+
+.map-tools{
+  position:absolute;top:12px;right:12px;z-index:500;display:flex;flex-direction:column;gap:8px;
+}
+.map-tool{
+  width:42px;height:42px;border-radius:12px;border:1px solid var(--line);
+  background:rgba(21,23,26,.94);backdrop-filter:blur(8px);
+  color:var(--ink);display:grid;place-items:center;cursor:pointer;
+}
+.map-tool svg{width:19px;height:19px}
+.map-tool:active{background:var(--accent);border-color:var(--accent);color:#fff}
+
+.map-stats{
+  position:absolute;top:12px;left:12px;z-index:500;
+  background:rgba(21,23,26,.94);backdrop-filter:blur(8px);
+  border:1px solid var(--line);border-radius:12px;padding:8px 13px;
+}
+.map-stats .k{font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
+.map-stats .v{font-family:var(--mono);font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+
+.sheet{
+  flex:0 0 auto;background:var(--surface);border-top:1px solid var(--line);
+  border-radius:var(--r-lg) var(--r-lg) 0 0;
+  padding:10px 16px 14px;display:flex;flex-direction:column;gap:11px;
+  max-height:56vh;overflow-y:auto;
+}
+.sheet-grip{
+  display:block;width:100%;border:0;background:none;padding:7px 0 4px;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.sheet-grip::before{
+  content:'';display:block;width:38px;height:4px;border-radius:2px;
+  background:var(--surface-3);margin:0 auto;transition:background .15s;
+}
+.sheet-grip:active::before{background:var(--accent)}
+/* Restrans: raman doar cele doua butoane de mod, harta primeste restul ecranului. */
+/* Ascuns de tot: harta ia tot ecranul. Uneltele de traseu se cheama cu
+   butonul-creion de pe harta, cand chiar vrei sa desenezi ceva. */
+.sheet{transition:max-height .22s ease}
+.sheet.gone{display:none}
+.map-tool.editing{background:var(--accent);border-color:var(--accent);color:#fff}
+.sheet-row{display:flex;gap:9px}
+.sheet-row > *{flex:1}
+.hidden{display:none!important}
+.offline-note{
+  display:none;align-items:center;gap:9px;
+  background:var(--danger-dim);border:1px solid rgba(255,90,77,.28);
+  border-radius:10px;padding:10px 12px;font-size:13px;color:#FFC9C3;
+}
+.offline-note.show{display:flex}
+.offline-note svg{width:16px;height:16px;flex:0 0 auto}
+
+/* ---------- bara de jos ---------- */
+.bottom-nav{
+  flex:0 0 auto;display:flex;
+  background:rgba(11,12,14,.94);backdrop-filter:blur(12px);
+  border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.nav-btn{
+  flex:1;min-height:var(--nav-h);border:0;background:none;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:var(--ink-3);font-family:var(--sans);font-size:10px;font-weight:600;letter-spacing:.06em;
+  transition:color .15s;position:relative;
+}
+.nav-btn.active{color:var(--accent)}
+.nav-btn.active::before{
+  content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);
+  width:26px;height:2px;background:var(--accent);border-radius:0 0 2px 2px;
+}
+.nav-icon{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- ferestre ---------- */
+.modal-bg{
+  position:fixed;inset:0;background:rgba(0,0,0,.66);backdrop-filter:blur(5px);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+  z-index:900;opacity:0;pointer-events:none;transition:.2s;
+}
+.modal-bg.show{opacity:1;pointer-events:auto}
+.modal-box{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
+  padding:22px;width:100%;max-width:340px;text-align:center;
+  transform:scale(.95);transition:.2s;
+}
+.modal-bg.show .modal-box{transform:scale(1)}
+.modal-title{font-size:17px;font-weight:600;margin-bottom:8px}
+.modal-text{font-size:14px;color:var(--ink-2);margin-bottom:20px;line-height:1.5}
+.modal-buttons{display:flex;gap:10px}
+.m-btn{
+  flex:1;min-height:46px;border:0;border-radius:11px;
+  font-family:var(--sans);font-size:14px;font-weight:600;cursor:pointer;
+}
+.m-btn.ok{background:var(--accent);color:#fff}
+.m-btn.cancel{background:var(--surface-2);color:var(--ink)}
+
+/* ---------- insigna de mod din antet ---------- */
+.sec-badge{
+  display:inline-flex;align-items:center;gap:3px;margin-left:7px;
+  padding:1px 6px;border-radius:5px;
+  font-family:var(--mono);font-size:9.5px;font-weight:600;letter-spacing:.06em;
+  background:var(--surface-3);color:var(--ink-3);border:1px solid var(--line);
+}
+.sec-badge svg{width:9px;height:9px}
+.sec-badge.on{background:rgba(53,208,127,.14);color:var(--ok);border-color:rgba(53,208,127,.4)}
+
+/* Punctul rosu care pulseaza, folosit in insigna de inregistrare din antet. */
+.rec-dot{
+  width:10px;height:10px;border-radius:50%;background:var(--danger);flex:none;
+  animation:recPulse 1.6s ease-in-out infinite;
+}
+@keyframes recPulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ---------- liste de fisiere si sesiuni ---------- */
+.list-body{padding:6px 0}
+.file-row{
+  display:flex;align-items:center;gap:8px;padding:10px 16px;
+  border-top:1px solid var(--line);
+}
+.file-row:first-child{border-top:0}
+.file-main{flex:1;min-width:0}
+.file-name{
+  font-size:14px;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.file-sub{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-top:2px}
+.mini{
+  flex:none;min-height:32px;padding:0 11px;border-radius:8px;
+  background:var(--surface-3);border:1px solid var(--line);color:var(--ink-2);
+  font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.05em;cursor:pointer;
+}
+.mini:active{background:var(--accent);border-color:var(--accent);color:#fff}
+.mini.danger{color:var(--danger)}
+.mini.danger:active{background:var(--danger);border-color:var(--danger);color:#fff}
+.mini:disabled{opacity:.4;cursor:not-allowed}
+.empty{padding:26px 18px;text-align:center;color:var(--ink-3);font-size:13px;line-height:1.6}
+
+/* ---------- bara de descarcare ---------- */
+.dl-bar{padding:11px 16px;border-top:1px solid var(--line)}
+.dl-top{
+  display:flex;align-items:center;gap:9px;margin-bottom:8px;
+  font-family:var(--mono);font-size:11px;color:var(--ink-2);
+}
+.dl-top span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dl-track{height:5px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.dl-fill{height:100%;width:0;background:var(--accent);transition:width .2s}
+
+/* Butonul de urmarire se aprinde cat timp harta tine pasul cu GLYPH. */
+.map-tool.on{background:rgba(53,208,127,.16);border-color:rgba(53,208,127,.5);color:var(--ok)}
+
+/* Cinci tab-uri in loc de patru: eticheta trebuie sa incapa pe ecrane inguste. */
+.nav-btn{font-size:9.5px;letter-spacing:.03em}
+
+/* ---------- buton-iconita generic ---------- */
+.icon-btn{
+  flex:none;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;
+  background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);cursor:pointer;
+}
+.icon-btn svg{width:18px;height:18px}
+.icon-btn:active{background:var(--surface-3);color:var(--ink)}
+.header-help{width:34px;height:34px;margin-right:8px}
+.header-help svg{width:16px;height:16px}
+
+/* Reconectare in curs: textul pulseaza, ca sa se vada ca aplicatia incearca
+   si nu ca a renuntat. */
+#link-text.retrying{color:var(--warn);animation:recPulse 1.4s ease-in-out infinite}
+
+/* ---------- starea de livrare a mesajului ---------- */
+.msg-status{
+  display:block;margin-top:4px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;
+  color:rgba(255,255,255,.55);
+}
+.msg-status.sent{color:rgba(255,255,255,.75)}
+.msg-status.failed{color:#FFD9D5;font-weight:700}
+.msg-status.unknown{color:rgba(255,255,255,.5)}
+
+/* ---------- cautare si mesaje gata facute ---------- */
+.search-wrap{max-height:0;overflow:hidden;transition:max-height .2s ease;flex:none}
+.search-wrap.open{max-height:64px;padding:10px 14px 0}
+.quick-bar{
+  display:flex;gap:7px;overflow-x:auto;flex:none;
+  padding:9px 14px 0;scrollbar-width:none;
+}
+.quick-bar::-webkit-scrollbar{display:none}
+.chip{
+  flex:none;min-height:34px;padding:0 13px;border-radius:999px;white-space:nowrap;
+  background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);
+  font-family:var(--sans);font-size:12.5px;font-weight:500;cursor:pointer;
+}
+.chip:active{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* ---------- ghidul: aplicatia reala, cu reflector pe butonul explicat ------
+   Fara ceata (backdrop-filter) peste tot: ar face ilizibil chiar butonul
+   despre care vorbim. Intunecarea vine din dreptunghiul SVG, care are o gaura
+   decupata exact peste element - deci elementul evidentiat ramane clar. */
+#coach{position:fixed;inset:0;z-index:1200;display:none}
+#coach.show{display:block}
+#coach-svg{position:absolute;inset:0;width:100%;height:100%}
+/* Numai fisa de text prinde apasarile; restul ecranului nu, ca sa nu apesi
+   din greseala butonul evidentiat in timp ce citesti despre el. */
+#coach-svg{pointer-events:auto}
+.coach-card{
+  position:absolute;left:14px;right:14px;
+  background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:16px 17px 13px;
+  box-shadow:0 16px 44px rgba(0,0,0,.7);
+  transition:top .28s cubic-bezier(.4,0,.2,1);
+}
+.coach-step{
+  font-family:var(--mono);font-size:10px;letter-spacing:.1em;
+  color:var(--accent);font-weight:700;margin-bottom:6px;
+}
+.coach-title{font-size:17px;font-weight:700;color:var(--ink);margin-bottom:6px}
+.coach-body{font-size:13.5px;line-height:1.6;color:var(--ink-2)}
+.coach-body b{color:var(--ink);font-weight:600}
+.coach-img{
+  display:block;width:100%;max-width:190px;margin:13px auto 2px;
+  border-radius:10px;border:1px solid var(--line);
+}
+.coach-actions{display:flex;align-items:center;gap:9px;margin-top:15px}
+.coach-actions .btn{flex:1;min-height:40px}
+.coach-skip{
+  flex:none;background:none;border:0;cursor:pointer;padding:8px 4px;
+  color:var(--ink-3);font-family:var(--sans);font-size:12.5px;
+}
+/* Inelul respira usor, ca ochiul sa mearga acolo fara sa fie o animatie
+   care distrage la fiecare pas. */
+#coach-ring{animation:coachRing 2.1s ease-in-out infinite}
+@keyframes coachRing{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){
+  #coach-ring{animation:none}
+  .coach-card{transition:none}
+}
+
+/* ---------- reteaua pentru actualizare ---------- */
+.wifi-form{padding:4px 16px 14px;border-top:1px solid var(--line-soft)}
+.wifi-row{display:flex;align-items:center;gap:10px;margin-top:10px}
+.wifi-row span{font-size:12.5px;color:var(--ink-3);width:74px;flex:none}
+.wifi-row input{
+  flex:1;min-width:0;background:var(--surface-3);color:var(--ink);
+  border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:14px;
+}
+.wifi-row input:focus{outline:none;border-color:var(--accent)}
+.wifi-remember{display:flex;align-items:center;gap:8px;margin-top:11px;
+  font-size:12.5px;color:var(--ink-3)}
+.wifi-note{margin-top:10px;font-size:12px;line-height:1.5;color:var(--ink-3)}
+.wifi-actions{display:flex;gap:10px;margin-top:13px}
+.wifi-actions .m-btn{flex:1}
+
+/* ---------- starea firmware-ului ---------- */
+.fw-state{padding:12px 16px;border-bottom:1px solid var(--line-soft)}
+.fw-line{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  font-size:13.5px;color:var(--ink-2);padding:3px 0;
+}
+.fw-line b{font-family:var(--mono);font-size:14px;color:var(--ink);font-weight:600}
+.fw-line em{font-style:normal;font-size:10.5px;color:var(--ink-3)}
+.fw-note{font-size:12.5px;line-height:1.5;color:var(--ink-3);margin-top:7px}
+
+/* Rosu cand aparatul a ramas in urma - starea in care se afla acum oricine a
+   flash-uit de pe site inainte de o actualizare. */
+.fw-state.behind{background:var(--danger-dim);border-bottom-color:rgba(255,90,77,.3)}
+.fw-state.behind .fw-note{color:#FFC9C3;font-weight:600}
+.fw-state.behind .fw-line b{color:#FF8B80}
+
+.fw-state.ok{background:rgba(53,208,127,.07)}
+.fw-state.ok .fw-note{color:#9FE9C2}
+
+/* Aparatul e mai nou decat site-ul: binarul publicat e vechi si oricine il
+   foloseste primeste build-ul depasit. */
+.fw-state.ahead{background:rgba(255,176,32,.08)}
+.fw-state.ahead .fw-note{color:#FFDFA8}
+
+/* ---------- SOS in curs ---------- */
+.sos-banner{
+  position:fixed;left:12px;right:12px;
+  bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 10px);
+  z-index:900;display:flex;align-items:center;gap:11px;
+  padding:11px 13px;border-radius:13px;
+  background:rgba(51,21,18,.97);border:1px solid rgba(255,90,77,.65);
+  box-shadow:0 8px 26px rgba(0,0,0,.6);
+}
+.sos-banner.standby{background:rgba(30,24,16,.97);border-color:rgba(255,176,32,.55)}
+.sos-banner.standby .rec-dot{background:var(--warn)}
+.sos-text{font-size:13.5px;font-weight:700;color:#FFC9C3;letter-spacing:.02em}
+.sos-banner.standby .sos-text{color:#FFDFA8}
+body.sos-on .tab-pane:not(.flush){padding-bottom:96px}
+
+/* Confirmarea venita pe radio - o treapta peste "emis". */
+.msg-status.heard{color:#BFF3D8;font-weight:700}
+
+/* ---------- notificari scurte ---------- */
+#toasts{
+  position:fixed;left:0;right:0;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 12px);
+  z-index:800;display:flex;flex-direction:column;align-items:center;gap:7px;
+  pointer-events:none;padding:0 16px;
+}
+.toast{
+  background:var(--surface-3);border:1px solid var(--line);border-radius:999px;
+  padding:9px 17px;font-size:13.5px;color:var(--ink);
+  box-shadow:0 6px 20px rgba(0,0,0,.5);
+  animation:toastIn .22s ease-out;max-width:100%;
+}
+.toast.success{border-color:rgba(53,208,127,.4);color:var(--ok)}
+.toast.error{border-color:rgba(255,90,77,.4);color:var(--danger)}
+.toast.warning{border-color:rgba(255,176,32,.4);color:var(--warn)}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* ---------- ecran de blocare ---------- */
+#glyph-security-overlay{
+  position:fixed;inset:0;z-index:999999;background:var(--bg);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+}
+.lock-card{
+  width:100%;max-width:330px;text-align:center;
+  background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:30px 24px;
+}
+.lock-card img{width:88px;height:88px;margin-bottom:16px}
+.lock-title{font-size:19px;font-weight:700;letter-spacing:.1em;margin-bottom:5px}
+.lock-sub{color:var(--ink-3);font-size:13px;margin-bottom:22px}
+.lock-card input{
+  width:100%;min-height:50px;padding:0 16px;margin-bottom:11px;
+  background:var(--bg);border:1px solid var(--line);border-radius:13px;
+  color:var(--ink);font-family:var(--mono);font-size:17px;text-align:center;outline:none;
+}
+.lock-card input:focus{border-color:var(--accent)}
+.lock-show{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  color:var(--ink-3);font-size:13px;margin-bottom:16px;cursor:pointer;
+}
+.lock-show input{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
+#glyph-unlock-btn{
+  width:100%;min-height:50px;border:0;border-radius:13px;
+  background:var(--accent);color:#fff;
+  font-family:var(--sans);font-size:14px;font-weight:600;letter-spacing:.06em;cursor:pointer;
+}
+#glyph-error-msg{color:var(--danger);font-size:13px;margin-top:14px;display:none}
+.lock-note{color:var(--ink-3);font-size:11.5px;line-height:1.55;margin-top:20px}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

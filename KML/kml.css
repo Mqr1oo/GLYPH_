@@ -1,0 +1,39 @@
+/* kml.css - styles for KML/index.html (the rest is Tailwind classes). */
+
+body { font-family: 'Inter', sans-serif; overflow: hidden; margin: 0; padding: 0; }
+#map { width: 100vw; height: 100vh; z-index: 1; }
+
+/* Custom scrollbar - Dark Theme */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+/* Glassmorphism panel - Dark Theme */
+.glass-panel {
+    background: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+    color: #f8fafc;
+}
+
+/* Toast Notifications */
+#toast-container { z-index: 99999; }
+.toast-enter { animation: slideIn 0.3s ease-out forwards; }
+.toast-leave { animation: fadeOut 0.3s ease-in forwards; }
+
+@keyframes slideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+@keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+/* Leaflet custom controls positioning - Dark Theme */
+.leaflet-control-zoom { border: none !important; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.5) !important; }
+.leaflet-bar a { background-color: #1e293b !important; color: #94a3b8 !important; border-bottom: 1px solid #334155 !important; }
+.leaflet-bar a:hover { background-color: #334155 !important; color: #fff !important; }

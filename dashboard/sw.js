@@ -2,14 +2,21 @@
 // pentru TOT. Odata instalata, aplicatia servea la infinit din cache si
 // utilizatorii nu mai primeau niciodata o actualizare.
 // Acum: numele cache-ului e versionat, cache-urile vechi se sterg la activate,
-// HTML-ul merge network-first (cu fallback pe cache offline), restul cache-first.
+// HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
+// offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v6';
+const CACHE_VERSION = 'v7';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
   './',
   './glyph.html',
+  // The page is split into markup, styles and code; offline it needs all of
+  // them, plus the button photo the guided tour shows.
+  './glyph.css',
+  './glyph.js',
+  './glyph-lock.js',
+  './buttons.jpg',
   './manifest.json',
   './icon-192.png',
   './logo.svg',      // logo-ul, scos din pagina intr-un fisier separat
@@ -120,7 +127,24 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Restul (iconuri, manifest): cache-first, cu completare in fundal.
+  // The app's own files (styles, code, icons): network first, cache when
+  // offline. Now that the page is split, cache-first here would pair a fresh
+  // glyph.html with the previous glyph.js after every update.
+  if (reqUrl && reqUrl.origin === self.location.origin) {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Libraries from a CDN (Leaflet), versioned in their URL: cache-first,
+  // refreshed in the background.
   e.respondWith(
     caches.match(req).then((cached) => {
       const network = fetch(req)
