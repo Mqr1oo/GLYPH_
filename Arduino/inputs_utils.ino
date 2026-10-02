@@ -34,6 +34,13 @@ bool processVirtualCommand(String cmd) {
     if (handlePairCommand(cmd)) return true;
     if (handleSetupCommand(cmd)) return true;
 
+    if (cmd.startsWith("CMD_HOLD:")) {
+        phoneHold = (cmd.substring(9).toInt() == 1);
+        if (phoneHold) pingActivity();
+        notifyPhone(phoneHold ? "SYS_HOLD:1" : "SYS_HOLD:0");
+        return true;
+    }
+
     if (cmd.startsWith("CMD_PWR:")) {
         int mode = cmd.substring(8).toInt();
         if (mode >= 0 && mode <= 2) {
@@ -119,7 +126,8 @@ bool processVirtualCommand(String cmd) {
         // what will work: books in /books, deleting files, route fit view.
         // setup/cfg: CMD_SETUP and the settings commands (glyph_setup.ino);
         // clock: CMD_TIME; pair: CMD_PAIR, CMD_FORGET (ble_phone.ino).
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair"); delay(BLE_NOTIFY_GAP_MS);
+        // trip: SYS_TRIP / SYS_ROUTE in the telemetry; hold: CMD_HOLD.
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -405,7 +413,8 @@ void handleButtons() {
                 isRecording = !isRecording;
                 notifyPhone(isRecording ? "SYS_REC:1" : "SYS_REC:0");
                 if(isRecording) {
-                    breadcrumbIdx = 0;          
+                    recStartedMs = millis();
+                    breadcrumbIdx = 0;
                     sessionTotalDistance = 0.0; 
                     lastLoggedLat = 0.0; 
                     lastLoggedLon = 0.0; 

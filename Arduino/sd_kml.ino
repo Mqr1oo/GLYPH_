@@ -245,6 +245,22 @@ bool routeProgress(double lat, double lon, double &offKm, double &leftKm) {
     return true;
 }
 
+// The whole length of the loaded route, worked out once per route.
+double routeTotalKm() {
+    static String totalFor = "";
+    static double total = 0;
+    if (totalFor == kmlCacheFor && totalFor.length()) return total;
+    total = 0;
+    for (int i = 1; i < kmlCachePointCount; i++) {
+        if (kmlCachePoints[i].newSegment) continue;
+        double leg = calculateDistance(kmlCachePoints[i - 1].lat, kmlCachePoints[i - 1].lon,
+                                       kmlCachePoints[i].lat, kmlCachePoints[i].lon);
+        if (leg < 50.0) total += leg;      // the same rule as routeProgress()
+    }
+    totalFor = kmlCacheFor;
+    return total;
+}
+
 void logSystemData(String sysLog) {
     if (!sdDetected) return;
     acquireSD(); 

@@ -113,7 +113,11 @@ RTC_DATA_ATTR bool isRecording = false;
 RTC_DATA_ATTR char currentRecordDate[32] = ""; 
 RTC_DATA_ATTR bool secureMode = true; 
 RTC_DATA_ATTR int currentScreenRotation = 3; 
-RTC_DATA_ATTR double sessionTotalDistance = 0.0; 
+RTC_DATA_ATTR double sessionTotalDistance = 0.0;
+unsigned long recStartedMs = 0;       // millis() when the recording started
+// The phone asked GLYPH to stay awake while it is linked (CMD_HOLD:1), to
+// keep its notifications coming. Cleared when the link ends.
+bool phoneHold = false;
 
 RTC_DATA_ATTR float currentTemp = 0.0;
 RTC_DATA_ATTR float currentHum = 0.0;

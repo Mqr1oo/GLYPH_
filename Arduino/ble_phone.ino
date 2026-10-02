@@ -381,7 +381,47 @@ void sendTelemetryBLE() {
                         + String(teammates[i].lon, 6) + "|"
                         + String((unsigned long)ageSec));
         }
+
+        sendTripTelemetry();
     }
+}
+
+// The trip, for the phone's ongoing notification: the recording (distance
+// and time) and the route on the map (how much is left, how far off it).
+// Sent at the end of each telemetry tick, and once more when either ends.
+static void sendTripTelemetry() {
+    static bool tripSent = false, routeSent = false;
+    char buf[96];
+
+    if (isRecording) {
+        unsigned long el = recStartedMs ? (millis() - recStartedMs) / 1000UL : millis() / 1000UL;
+        snprintf(buf, sizeof(buf), "SYS_TRIP:1|%lu|%lu",
+                 (unsigned long)lround(sessionTotalDistance * 1000.0), el);
+        delay(BLE_NOTIFY_GAP_MS); notifyPhone(buf);
+        tripSent = true;
+    } else if (tripSent) {
+        delay(BLE_NOTIFY_GAP_MS); notifyPhone("SYS_TRIP:0|0|0");
+        tripSent = false;
+    }
+
+    if (currentKmlOverlay.length() == 0) {
+        if (routeSent) { delay(BLE_NOTIFY_GAP_MS); notifyPhone("SYS_ROUTE:"); routeSent = false; }
+        return;
+    }
+    if (!(hasGpsFix || simActive)) return;
+    if (kmlCacheFor != currentKmlOverlay) loadKMLCache();   // the map was not opened since boot
+    double lat, lon, offKm, leftKm;
+    getGpsPosition(lat, lon);
+    if (!routeProgress(lat, lon, offKm, leftKm)) return;
+    String name = currentKmlOverlay;
+    if (name.startsWith("/")) name = name.substring(1);
+    if (name.endsWith(".kml") || name.endsWith(".KML")) name = name.substring(0, name.length() - 4);
+    name.replace("|", "_");
+    if (name.length() > 40) name = name.substring(0, 40);
+    snprintf(buf, sizeof(buf), "SYS_ROUTE:%s|%ld|%ld|%ld", name.c_str(),
+             lround(routeTotalKm() * 1000.0), lround(leftKm * 1000.0), lround(offKm * 1000.0));
+    delay(BLE_NOTIFY_GAP_MS); notifyPhone(buf);
+    routeSent = true;
 }
 
 void sendInputPrompt(String msg) { 
@@ -540,6 +580,7 @@ void checkBLEInput() {
         oldDeviceConnected = false;
         introMode = false;
         promptNeedsResend = false;
+        phoneHold = false;               // the next link asks again if it wants it
     }
 
     if (introMode && (millis() - phoneConnectedTime > 10000)) {

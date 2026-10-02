@@ -113,6 +113,13 @@ void evaluateSleep() {
         return;
     }
 
+    // The phone app keeps GLYPH awake while it is linked (CMD_HOLD), or its
+    // notifications would stop with standby.
+    if (phoneHold && deviceConnected) {
+        sessionActivityTime = millis();
+        return;
+    }
+
     if (inSetupPage() || isRecording) {
         sessionActivityTime = millis(); 
         return; 
