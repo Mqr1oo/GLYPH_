@@ -36,7 +36,9 @@ internal object GlyphWebServer {
   const val FIRST_PORT = 47631
   private const val PORT_TRIES = 16
   private const val ROOT = "www"
-  private const val WORKERS = 4
+  // Chromium opens up to six connections to one host, and may open one more
+  // ahead of time that sits idle until it has a request to send.
+  private const val WORKERS = 8
   private const val MAX_HEAD = 16 * 1024
   private const val READ_TIMEOUT_MS = 10_000
   private const val TAG = "GlyphWeb"
@@ -66,6 +68,7 @@ internal object GlyphWebServer {
         failure = e
         continue
       }
+      if (port != FIRST_PORT) Log.w(TAG, "Port $FIRST_PORT is taken, serving on $port")
       server = socket
       thread(name = "glyph-web-accept", isDaemon = true) { accept(socket, pool, assets) }
       return port

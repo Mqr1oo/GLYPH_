@@ -4,8 +4,10 @@
 // the parts a phone app needs done natively: Bluetooth (react-native-ble-plx,
 // handed to the page as navigator.bluetooth by src/bridge.ts), notifications
 // that arrive with the app in the background, saving files, keeping the
-// screen on while a route is followed. The page caches itself for offline use
-// on the first launch, so after that it opens without internet.
+// screen on while a route is followed. The web app itself ships inside the
+// APK and is served from the phone (modules/glyph-web), so the app works
+// without internet from the first launch; only map tiles, address search,
+// routes and firmware downloads go online.
 
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,9 +24,9 @@ import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { BRIDGE_JS } from './src/bridge';
+import * as GlyphWeb from './modules/glyph-web';
 
-const APP_URL = 'https://mqr1oo.github.io/GLYPH_/dashboard/glyph.html?app=android';
-const APP_ORIGIN = 'https://mqr1oo.github.io';
+const APP_PAGE = '/dashboard/glyph.html?app=android';
 const SCAN_SECONDS = 20;
 const MTU = 247;   // the firmware sizes its upload chunks for one write at this MTU
 
@@ -41,6 +43,13 @@ Notifications.setNotificationHandler({
 
 type Found = { id: string; name: string; rssi: number | null };
 type Picker = { prefixes: string[]; resolve: (d: Found) => void; reject: (e: Error) => void };
+
+// Exactly the app's own server: a prefix test would also let in
+// http://127.0.0.1:476310 or a look-alike host.
+function sameOrigin(url: string, origin: string | null) {
+  if (!origin) return false;
+  try { return new URL(url).origin === origin; } catch { return false; }
+}
 
 function namedError(name: string, message: string) {
   const e = new Error(message);
@@ -78,14 +87,30 @@ async function bluetoothPermissions(): Promise<boolean> {
 
 export default function App() {
   const web = useRef<WebView>(null);
+  const [origin, setOrigin] = useState<string | null>(null);   // http://127.0.0.1:<port>
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [pageKey, setPageKey] = useState(0);   // a new key mounts a new WebView
+  const canGoBack = useRef(false);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [found, setFound] = useState<Found[]>([]);
   const [scanning, setScanning] = useState(false);
-  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const monitors = useRef(new Map<string, Subscription>());
   const disconnectSubs = useRef(new Map<string, Subscription>());
   const appState = useRef(AppState.currentState);
+
+  // ---------------------------------------------------------------- local server
+  // The page's saved data (localStorage, IndexedDB, saved map areas) belongs
+  // to its origin, so the server keeps the same port from launch to launch.
+  const startServer = useCallback(() => {
+    setServerError(null);
+    setLoading(true);
+    GlyphWeb.start()
+      .then(s => { setOrigin(s.url); setPageKey(k => k + 1); })
+      .catch(e => { setLoading(false); setServerError(e?.message || String(e)); });
+  }, []);
+
+  useEffect(startServer, [startServer]);
 
   // ---------------------------------------------------------------- page I/O
   const toPage = useCallback((js: string) => {
@@ -168,6 +193,14 @@ export default function App() {
     picker?.reject(namedError('NotFoundError', 'User cancelled the requestDevice() chooser.'));
     setPicker(null);
   }, [picker, stopScan]);
+
+  // A new page (a reload, the privacy page and back, a new WebView) knows
+  // nothing of the links the previous one opened, and could not connect
+  // again while they stay up, so they end with it.
+  const dropLinks = useCallback(() => {
+    disconnectSubs.current.forEach((_, dev) => { ble.cancelDeviceConnection(dev).catch(() => {}); });
+    deactivateKeepAwake('glyph').catch(() => {});
+  }, []);
 
   // ---------------------------------------------------------------- Bluetooth calls
   const handleCall = useCallback(async (id: number, op: string, a: any) => {
@@ -279,7 +312,7 @@ export default function App() {
 
   const onMessage = useCallback((e: WebViewMessageEvent) => {
     // Only the GLYPH page may drive Bluetooth.
-    if (!e.nativeEvent.url.startsWith(APP_ORIGIN)) return;
+    if (!sameOrigin(e.nativeEvent.url, origin)) return;
     let msg: any;
     try { msg = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (msg.kind === 'call') handleCall(msg.id, msg.op, msg.args || {});
@@ -288,12 +321,14 @@ export default function App() {
       if (msg.on) activateKeepAwakeAsync('glyph').catch(() => {});
       else deactivateKeepAwake('glyph').catch(() => {});
     }
-  }, [handleCall, notify]);
+  }, [handleCall, notify, origin]);
 
-  // Back goes back inside the page first (a dialog, a sheet), then leaves.
+  // Back closes the device chooser, then a page opened from the app (the
+  // privacy policy), then leaves the app.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (picker) { cancelPicker(); return true; }
+      if (canGoBack.current) { web.current?.goBack(); return true; }
       return false;
     });
     return () => sub.remove();
@@ -304,46 +339,59 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
         <StatusBar style="light" />
-        {failed ? (
+        {serverError ? (
           <View style={styles.center}>
-            <Text style={styles.title}>Connect to the internet once</Text>
+            <Text style={styles.title}>GLYPH could not start</Text>
             <Text style={styles.body}>
-              GLYPH saves itself on your phone the first time it opens. After that it works without internet.
+              The app could not open its own pages on this phone. Try again, or restart the phone if it keeps happening.
             </Text>
-            <Pressable style={styles.button} onPress={() => { setFailed(false); setLoading(true); web.current?.reload(); }}>
+            <Text style={styles.detail}>{serverError}</Text>
+            <Pressable style={styles.button} onPress={startServer}>
               <Text style={styles.buttonText}>Try again</Text>
             </Pressable>
           </View>
+        ) : origin ? (
+          <WebView
+            key={pageKey}
+            ref={web}
+            style={styles.web}
+            source={{ uri: origin + APP_PAGE }}
+            injectedJavaScriptBeforeContentLoaded={BRIDGE_JS}
+            onMessage={onMessage}
+            javaScriptEnabled
+            domStorageEnabled
+            cacheEnabled
+            allowFileAccess={false}
+            setSupportMultipleWindows={false}
+            mediaPlaybackRequiresUserAction
+            overScrollMode="never"
+            bounces={false}
+            pullToRefreshEnabled={false}
+            textZoom={100}
+            // chrome://inspect works in development builds, and in a release
+            // built with EXPO_PUBLIC_WEBVIEW_DEBUG=1 for testing.
+            webviewDebuggingEnabled={__DEV__ || process.env.EXPO_PUBLIC_WEBVIEW_DEBUG === '1'}
+            // Every navigation is decided below, not by the library's list.
+            originWhitelist={['*']}
+            onShouldStartLoadWithRequest={req => {
+              // The app's own pages stay inside; anything else (the site,
+              // GitHub, the flasher page) opens in the browser.
+              if (sameOrigin(req.url, origin) || req.url.startsWith('about:') || req.url.startsWith('blob:')) return true;
+              Linking.openURL(req.url).catch(() => {});
+              return false;
+            }}
+            onNavigationStateChange={nav => { canGoBack.current = nav.canGoBack; }}
+            onLoadStart={dropLinks}
+            onLoadEnd={() => setLoading(false)}
+            // The server runs on this phone, so a page that does not load
+            // means it stopped; Try again starts it again.
+            onError={() => { setLoading(false); setServerError('The page did not load.'); }}
+            // Android ended the page's renderer (low memory, or a crash). That
+            // WebView cannot be used again, so a new one replaces it.
+            onRenderProcessGone={() => { setLoading(true); setPageKey(k => k + 1); }}
+          />
         ) : null}
-        <WebView
-          ref={web}
-          style={[styles.web, failed && styles.hidden]}
-          source={{ uri: APP_URL }}
-          injectedJavaScriptBeforeContentLoaded={BRIDGE_JS}
-          onMessage={onMessage}
-          javaScriptEnabled
-          domStorageEnabled
-          cacheEnabled
-          allowFileAccess={false}
-          setSupportMultipleWindows={false}
-          mediaPlaybackRequiresUserAction
-          overScrollMode="never"
-          bounces={false}
-          pullToRefreshEnabled={false}
-          textZoom={100}
-          originWhitelist={['https://*']}
-          onShouldStartLoadWithRequest={req => {
-            // GLYPH pages stay inside; anything else (GitHub, the privacy
-            // page's links) opens in the browser.
-            if (req.url.startsWith(APP_ORIGIN) || req.url.startsWith('about:') || req.url.startsWith('blob:')) return true;
-            Linking.openURL(req.url).catch(() => {});
-            return false;
-          }}
-          onLoadEnd={() => setLoading(false)}
-          onError={() => { setLoading(false); setFailed(true); }}
-          onHttpError={e => { if (e.nativeEvent.statusCode >= 500) setFailed(true); }}
-        />
-        {loading && !failed ? (
+        {loading && !serverError ? (
           <View style={styles.loading} pointerEvents="none">
             <ActivityIndicator color="#0A84FF" />
           </View>
@@ -389,11 +437,11 @@ export default function App() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   web: { flex: 1, backgroundColor: '#000' },
-  hidden: { height: 0, flex: 0 },
   loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   title: { color: '#fff', fontSize: 22, fontWeight: '700', textAlign: 'center', marginBottom: 10 },
-  body: { color: 'rgba(235,235,245,0.62)', fontSize: 16, textAlign: 'center', lineHeight: 22, marginBottom: 24 },
+  body: { color: 'rgba(235,235,245,0.62)', fontSize: 16, textAlign: 'center', lineHeight: 22, marginBottom: 12 },
+  detail: { color: 'rgba(235,235,245,0.38)', fontSize: 13, textAlign: 'center', marginBottom: 24 },
   button: { backgroundColor: '#0A84FF', borderRadius: 999, paddingHorizontal: 28, paddingVertical: 13 },
   buttonText: { color: '#fff', fontSize: 17, fontWeight: '600' },
   sheetBg: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
