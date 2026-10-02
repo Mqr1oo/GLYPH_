@@ -1081,6 +1081,17 @@ function updateDeviceMarker(lat, lng) {
     }).addTo(map);
 }
 
+// Sharp tiles. A phone shows 2-3 device pixels per CSS pixel, so a plain
+// 256 px tile was stretched and every label looked soft. With &scale=2 Google
+// draws the same tile at 512 px with labels twice as big; kept at Leaflet's
+// 256 px it lands at full density, labels at their usual size. A screen with
+// one pixel per pixel gets the plain tile, under half the data.
+const TILE_SCALE = (window.devicePixelRatio || 1) > 1.2 ? '&scale=2' : '';
+const TILE_URLS = {
+    street:    'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}' + TILE_SCALE,
+    satellite: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' + TILE_SCALE
+};
+
 function refreshOnlineNote() {
     document.getElementById('offline-note').classList.toggle('show', !navigator.onLine);
 }
@@ -1102,9 +1113,11 @@ function initMapIfNeeded() {
     // offline at its real size. Without it every tile was opaque, which the
     // browser counts as megabytes against the phone's storage, so very few
     // fitted in the offline map.
-    streetLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    // Zoom 20 is the last level Google draws for both: past it satellite
+    // turns into a "no imagery" square, so the map stops there.
+    streetLayer = L.tileLayer(TILE_URLS.street,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
-    satelliteLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+    satelliteLayer = L.tileLayer(TILE_URLS.satellite,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     applyMapStyle();
 
@@ -1370,35 +1383,85 @@ function sendPinOverLora(latlng) {
 }
 
 /* ---------- rutare automata (are nevoie de internet) ---------- */
-async function geocodeAddress(query) {
-    try {
-        const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&q='
-            + encodeURIComponent(query) + '&limit=1');
-        const d = await r.json();
-        if (d && d.length) return { lat: parseFloat(d[0].lat), lng: parseFloat(d[0].lon) };
-        return null;
-    } catch (e) { return null; }
+// Address search (Nominatim) and routing (OSRM) are online services. With no
+// signal they fail at once, with a bad one they can hang, so every request
+// has a time limit and the outcome stays written under the button: a toast
+// is gone before it is read.
+function setRouteNote(text, kind) {
+    const el = document.getElementById('route-note');
+    el.textContent = text || '';
+    el.className = 'sheet-note' + (kind ? ' ' + kind : '');
 }
 
+// Why an online service failed, said so that the next step is obvious.
+function serviceFailNote(what, err) {
+    if (!navigator.onLine || (err && err.name === 'TypeError')) {
+        return what + ' needs internet, and there is none right now. You can still draw '
+             + 'the route by tapping the map.';
+    }
+    if (err && err.name === 'AbortError') {
+        return what + ' did not answer in time. The connection may be too weak; try again, '
+             + 'or draw the route by tapping the map.';
+    }
+    return what + ' is not available right now (' + (err && err.message || 'no answer')
+         + '). Try again in a minute.';
+}
+
+async function geocodeAddress(query) {
+    const r = await fetchWithin('https://nominatim.openstreetmap.org/search?format=json&q='
+        + encodeURIComponent(query) + '&limit=1', {}, 12000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (d && d.length) return { lat: parseFloat(d[0].lat), lng: parseFloat(d[0].lon) };
+    return null;
+}
+
+let routing = false;
+
 async function calculateRoute() {
-    if (!navigator.onLine) { showToast('You are offline', 'error'); return; }
+    if (routing) return;
     const a = document.getElementById('start-location').value.trim();
     const b = document.getElementById('end-location').value.trim();
-    if (!a || !b) { showToast('Enter both places', 'warning'); return; }
+    if (!a || !b) { setRouteNote('Enter both places.', 'warn'); return; }
+    if (!navigator.onLine) { setRouteNote(serviceFailNote('Address search'), 'error'); return; }
 
-    showToast('Looking up places…');
-    const sc = await geocodeAddress(a);
-    const ec = await geocodeAddress(b);
-    if (!sc || !ec) { showToast('Could not find one of the places', 'error'); return; }
-
+    const btn = document.getElementById('btn-calc-route');
+    routing = true;
+    btn.disabled = true;
     try {
+        // One after the other: Nominatim asks for at most one request a second.
+        setRouteNote('Looking up places…');
+        let sc, ec;
+        try {
+            sc = await geocodeAddress(a);
+            ec = sc && await geocodeAddress(b);
+        } catch (e) {
+            setRouteNote(serviceFailNote('Address search', e), 'error');
+            return;
+        }
+        if (!sc || !ec) {
+            setRouteNote('Could not find "' + (sc ? b : a) + '". Try a town, a peak or a hut name.', 'error');
+            return;
+        }
+
+        setRouteNote('Finding the route…');
         const url = 'https://router.project-osrm.org/route/v1/driving/'
             + sc.lng + ',' + sc.lat + ';' + ec.lng + ',' + ec.lat
             + '?overview=full&geometries=geojson';
-        const data = await (await fetch(url)).json();
+        let data;
+        try {
+            const r = await fetchWithin(url, {}, 15000);
+            if (!r.ok && r.status !== 400) throw new Error('HTTP ' + r.status);
+            data = await r.json();
+        } catch (e) {
+            setRouteNote(serviceFailNote('The routing service', e), 'error');
+            return;
+        }
 
+        // When it cannot link the places OSRM answers 400 with a code
+        // (NoRoute, NoSegment) instead of routes.
         if (!data.routes || !data.routes.length) {
-            showToast('No route found', 'error');
+            setRouteNote('No route between those two places.', 'error');
             return;
         }
 
@@ -1414,9 +1477,11 @@ async function calculateRoute() {
         });
         updateMapVisuals();
         map.fitBounds(mainPolyline.getBounds(), { padding: [40, 40] });
+        setRouteNote('');
         showToast('Route ready', 'success');
-    } catch (e) {
-        showToast('Routing service unavailable', 'error');
+    } finally {
+        routing = false;
+        btn.disabled = false;
     }
 }
 

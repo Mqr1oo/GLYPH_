@@ -254,7 +254,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
         </svg>
-        <span>You are offline. The map shows the places you have already looked at; address search and auto routes need a connection. Drawing, KML files and the device all work.</span>
+        <span>You are offline. The map shows saved areas and places you have already looked at; address search and auto routes need a connection. Drawing, KML files and the device all work.</span>
       </div>
 
       <div class="seg">
@@ -269,12 +269,13 @@
         <div class="sheet-row" style="margin-bottom:9px">
           <input type="text" id="end-location" class="text-input" placeholder="Destination (e.g. Sinaia)">
         </div>
-        <button class="btn primary wide" onclick="calculateRoute()">
+        <button class="btn primary wide" id="btn-calc-route" onclick="calculateRoute()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h6a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h6"/>
           </svg>
           Calculate route
         </button>
+        <div class="sheet-note" id="route-note" role="status" aria-live="polite"></div>
       </div>
 
       <div class="sheet-row">
