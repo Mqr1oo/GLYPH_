@@ -26,6 +26,7 @@ enum SystemState {
     PAGE_MENU_TIME,
     PAGE_BOOK_LIST,
     PAGE_READER,
+    PAGE_MENU_PHONE,
     STANDBY_MODE
 };
 

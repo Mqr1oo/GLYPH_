@@ -1,4 +1,6 @@
 //file name:ble_phone.ino
+#include <host/ble_store.h>
+
 #define SERVICE_UUID           "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHARACTERISTIC_UUID_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
@@ -67,6 +69,153 @@ class MyServerCallbacks: public BLEServerCallbacks {
 #endif
 };
 
+// ---------------------------------------------------------------- pairing
+// With pairing on (the default), the link is encrypted: LE Secure
+// Connections with a 6-digit code GLYPH shows on its screen and the phone
+// asks for (GLYPH can display, not type: DisplayOnly), and the phone is
+// remembered (bonded) so the code is asked once. Only one phone stays
+// paired. Both characteristics need the encrypted, authenticated link, so a
+// phone that is not paired cannot read or write anything.
+//
+// The security callbacks run in the NimBLE host task: they only note what
+// happened, and checkBLEInput() acts on it in loop().
+bool blePairRequired = true;               // pref "pair"
+volatile bool bleLinkTrusted = false;      // this link is encrypted and authenticated
+volatile uint32_t blePasskey = 0;
+volatile bool blePasskeyShown = false;     // the code is on screen, waiting for the phone
+static volatile bool bleAuthEvent = false; // onAuthenticationComplete fired
+static volatile bool bleAuthOk = false;
+static volatile bool bleAuthBonded = false;
+static ble_addr_t bleAuthPeer;
+static unsigned long blePasskeyAt = 0;
+// A short notice after pairing: 1 paired, -1 failed, 0 none.
+int blePairNotice = 0;
+unsigned long blePairNoticeAt = 0;
+static bool bleRestartPending = false;
+static bool bleForgetPending = false;
+static unsigned long bleActionAt = 0;
+static const unsigned long PASSKEY_TIMEOUT_MS = 90000;
+static const unsigned long PAIR_NOTICE_MS = 2500;
+
+class GlyphSecurityCallbacks : public BLESecurityCallbacks {
+    uint32_t onPassKeyRequest() { return 0; }   // never asked: GLYPH has no keypad
+    void onPassKeyNotify(uint32_t passkey) {
+        blePasskey = passkey;
+        blePasskeyShown = true;
+    }
+    bool onSecurityRequest() { return true; }
+    bool onConfirmPIN(uint32_t pin) { return false; }   // no Yes/No buttons offered
+    bool onAuthorizationRequest(uint16_t, uint16_t, bool) { return true; }
+#if defined(CONFIG_NIMBLE_ENABLED)
+    // Fires on success AND on failure: the descriptor says which.
+    void onAuthenticationComplete(ble_gap_conn_desc *desc) {
+        if (desc->conn_handle != phoneConn) return;
+        bleAuthOk = desc->sec_state.encrypted && desc->sec_state.authenticated;
+        bleAuthBonded = desc->sec_state.bonded;
+        bleAuthPeer = desc->peer_id_addr;
+        bleAuthEvent = true;
+    }
+#endif
+};
+
+int bleBondCount() {
+    int n = 0;
+    if (ble_store_util_count(BLE_STORE_OBJ_TYPE_OUR_SEC, &n) != 0) return 0;
+    return n;
+}
+
+void sendPairState() {
+    char buf[40];
+    snprintf(buf, sizeof(buf), "SYS_PAIR:%d|%d|%d", blePairRequired ? 1 : 0,
+             bleLinkTrusted ? 1 : 0, bleBondCount());
+    notifyPhone(buf);
+}
+
+// Every phone but this one forgets: one paired phone at a time.
+static void keepOnlyBond(const ble_addr_t &peer) {
+    ble_addr_t peers[8];
+    int num = 0;
+    if (ble_store_util_bonded_peers(peers, &num, 8) != 0) return;
+    for (int i = 0; i < num; i++) {
+        if (ble_addr_cmp(&peers[i], &peer) != 0) ble_store_util_delete_peer(&peers[i]);
+    }
+}
+
+// What a phone sees before it connects (manufacturer data, Espressif's
+// company id E5 02, then "GL" and flags): bit 0 pairing is on, bit 1 a
+// phone is already paired. The app uses it to pair before the first write,
+// so Android asks for the code in a dialog instead of a notification.
+void updateAdvertising() {
+    BLEAdvertising *adv = BLEDevice::getAdvertising();
+    if (!adv) return;
+    uint8_t flags = (blePairRequired ? 1 : 0) | (bleBondCount() > 0 ? 2 : 0);
+    BLEAdvertisementData data;
+    data.setFlags(0x06);                     // LE general discoverable, no classic Bluetooth
+    data.setName("GLYPH");
+    char mfr[5] = { (char)0xE5, (char)0x02, 'G', 'L', (char)flags };
+    data.setManufacturerData(String(mfr, 5));
+    adv->setAdvertisementData(data);
+    BLEAdvertisementData scan;
+    scan.setCompleteServices(BLEUUID(SERVICE_UUID));
+    adv->setScanResponseData(scan);
+}
+
+// Security per the setting. BLEDevice::init() resets the stack's security
+// configuration, so this runs after every init.
+static void applyBleSecurity() {
+    static GlyphSecurityCallbacks securityCallbacks;
+    static BLESecurity *security = nullptr;
+    if (!security) security = new BLESecurity();   // its constructor sets defaults: once
+    BLEDevice::setSecurityCallbacks(&securityCallbacks);
+    BLESecurity::setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+    BLESecurity::setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+    if (blePairRequired) {
+        BLESecurity::setCapability(ESP_IO_CAP_OUT);              // display only
+        BLESecurity::setAuthenticationMode(true, true, true);    // bonding, MITM, Secure Connections
+        BLESecurity::setPassKey(false);                          // random, not 123456
+        BLESecurity::regenPassKeyOnConnect(true);                // a new code each pairing
+    } else {
+        BLESecurity::setCapability(ESP_IO_CAP_NONE);
+        BLESecurity::setAuthenticationMode(false, false, false);
+    }
+}
+
+// Pairing on/off and Forget, from the phone (CMD_PAIR, CMD_FORGET) or the
+// PHONE menu. Both end the link; the phone reconnects.
+void setPairRequired(bool on) {
+    blePairRequired = on;
+    prefs.putBool("pair", on);
+    bleRestartPending = true;          // characteristic permissions are fixed until a restart
+    bleActionAt = millis();
+}
+
+void forgetPhones() {
+    bleForgetPending = true;
+    bleActionAt = millis();
+}
+
+bool handlePairCommand(const String &cmd) {
+    if (cmd.startsWith("CMD_PAIR:")) {
+        String v = cmd.substring(9);
+        v.trim();
+        if (v != "ON" && v != "OFF") { notifyPhone("SYS_PAIR_ERR:BAD ARGS"); return true; }
+        bool on = (v == "ON");
+        if (on == blePairRequired) { sendPairState(); return true; }
+        blePairRequired = on;          // so the answer already says the new state
+        sendPairState();
+        setPairRequired(on);
+        return true;
+    }
+    if (cmd == "CMD_FORGET") {
+        char buf[40];
+        snprintf(buf, sizeof(buf), "SYS_PAIR:%d|0|0", blePairRequired ? 1 : 0);
+        notifyPhone(buf);
+        forgetPhones();
+        return true;
+    }
+    return false;
+}
+
 // Ends the link to the phone, if there is one (standby, a BLE restart).
 void dropPhoneLink() {
     uint16_t h = phoneConn;
@@ -106,7 +255,11 @@ void initBLE() {
     static MyCallbacks rxCallbacks;
 
     phoneConn = NO_CONN;
+    bleLinkTrusted = false;
+    blePasskeyShown = false;
+    blePairRequired = prefs.getBool("pair", true);
     BLEDevice::init("GLYPH");
+    applyBleSecurity();
     // Without this only 20 bytes per notification are usable and a 40 KB track
     // takes minutes to download. A phone that refuses negotiates down by itself.
     BLEDevice::setMTU(BLE_REQUESTED_MTU);
@@ -114,17 +267,25 @@ void initBLE() {
     if (!pServer) return;   // the stack did not come up: GLYPH runs without the phone
     pServer->setCallbacks(&serverCallbacks);
     BLEService *pService = pServer->createService(SERVICE_UUID);
-    // The client configuration descriptor is created by NimBLE itself.
+    // The client configuration descriptor is created by NimBLE itself. With
+    // pairing on, reading/subscribing and writing need the encrypted,
+    // authenticated link: the stack refuses anything else, and the refusal
+    // is what makes the phone pair.
+    uint32_t secureRead = blePairRequired
+        ? (BLECharacteristic::PROPERTY_READ_ENC | BLECharacteristic::PROPERTY_READ_AUTHEN) : 0;
+    uint32_t secureWrite = blePairRequired
+        ? (BLECharacteristic::PROPERTY_WRITE_ENC | BLECharacteristic::PROPERTY_WRITE_AUTHEN) : 0;
     pTxCharacteristic = pService->createCharacteristic(
                             CHARACTERISTIC_UUID_TX,
-                            BLECharacteristic::PROPERTY_NOTIFY
+                            BLECharacteristic::PROPERTY_NOTIFY | secureRead
                         );
     BLECharacteristic *pRxCharacteristic = pService->createCharacteristic(
                                                 CHARACTERISTIC_UUID_RX,
-                                                BLECharacteristic::PROPERTY_WRITE
+                                                BLECharacteristic::PROPERTY_WRITE | secureWrite
                                             );
     pRxCharacteristic->setCallbacks(&rxCallbacks);
     pService->start();
+    updateAdvertising();
     pServer->getAdvertising()->start();
 }
 
@@ -279,18 +440,102 @@ static void handleBleLine(char *localBuf) {
     }
 }
 
+// Restarts Bluetooth (a pairing setting changed): the link drops and the
+// phone reconnects with the new rules.
+static void restartBLE() {
+    dropPhoneLink();
+    BLEDevice::deinit(false);
+    deviceConnected = false;
+    oldDeviceConnected = false;
+    introMode = false;
+    promptNeedsResend = false;
+    pServer = NULL;
+    pTxCharacteristic = NULL;
+    initBLE();
+}
+
+// Security events from the host task, acted on here in loop().
+static void servicePairing() {
+    if (bleAuthEvent) {
+        bleAuthEvent = false;
+        bool wasShown = blePasskeyShown;
+        blePasskeyShown = false;
+        if (bleAuthOk) {
+            bleLinkTrusted = true;
+            if (bleAuthBonded) keepOnlyBond(bleAuthPeer);
+            if (wasShown) { blePairNotice = 1; blePairNoticeAt = millis(); }
+        } else if (blePairRequired) {
+            // A wrong code, a cancel on the phone, or a phone whose old
+            // pairing GLYPH no longer has.
+            blePairNotice = -1;
+            blePairNoticeAt = millis();
+        }
+        if (wasShown || !bleAuthOk) { requestUIUpdate = true; fullRefreshNeeded = false; }
+    }
+    if (blePasskeyShown) {
+        if (blePasskeyAt == 0) {
+            blePasskeyAt = millis();
+            requestUIUpdate = true;
+            fullRefreshNeeded = false;
+        }
+        pingActivity();                       // no standby while someone types the code
+        if (millis() - blePasskeyAt > PASSKEY_TIMEOUT_MS || !deviceConnected) {
+            blePasskeyShown = false;
+            requestUIUpdate = true;
+            fullRefreshNeeded = false;
+        }
+    } else {
+        blePasskeyAt = 0;
+    }
+    if (blePairNotice != 0 && millis() - blePairNoticeAt > PAIR_NOTICE_MS) {
+        blePairNotice = 0;
+        requestUIUpdate = true;
+        fullRefreshNeeded = false;
+    }
+    // Let the answer reach the phone before the link goes.
+    if ((bleRestartPending || bleForgetPending) && millis() - bleActionAt > 200) {
+        if (bleForgetPending) {
+            bleForgetPending = false;
+            dropPhoneLink();
+            ble_store_clear();
+            updateAdvertising();
+        }
+        if (bleRestartPending) {
+            bleRestartPending = false;
+            restartBLE();
+        }
+        if (currentState == PAGE_MENU_PHONE) { requestUIUpdate = true; fullRefreshNeeded = false; }
+    }
+}
+
 void checkBLEInput() {
-    if (deviceConnected && !oldDeviceConnected) {
+    servicePairing();
+    // The link counts as up once it can be used: with pairing on, after
+    // encryption. Lines sent before that are dropped by the stack.
+    bool linkReady = deviceConnected && (!blePairRequired || bleLinkTrusted);
+    if (!deviceConnected) bleLinkTrusted = false;
+
+    if (linkReady && !oldDeviceConnected) {
         oldDeviceConnected = true;
         phoneConnectedTime = millis();
         introMode = true;
         promptNeedsResend = true;
 
         notifyPhone(isRecording ? "SYS_REC:1" : "SYS_REC:0");
+        delay(BLE_NOTIFY_GAP_MS);
+        sendPairState();
+        if (currentState == PAGE_MENU_PHONE) { requestUIUpdate = true; fullRefreshNeeded = false; }
     }
     
-    if (!deviceConnected && oldDeviceConnected) {
+    // Any link that ends, even one that never got as far as encryption (a
+    // pairing that failed), stopped advertising: start it again.
+    static bool hadLink = false;
+    if (deviceConnected) hadLink = true;
+    if (!deviceConnected && hadLink) {
+        hadLink = false;
         delay(500);
+        // The "already paired" flag may have changed with this link.
+        updateAdvertising();
         if (pServer) pServer->startAdvertising();
         oldDeviceConnected = false;
         introMode = false;

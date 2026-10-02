@@ -32,6 +32,8 @@ bool processVirtualCommand(String cmd) {
         return true;
     }
 
+    if (handlePairCommand(cmd)) return true;
+
     if (cmd.startsWith("CMD_PWR:")) {
         int mode = cmd.substring(8).toInt();
         if (mode >= 0 && mode <= 2) {
@@ -778,7 +780,8 @@ void handleButtons() {
                 case MI_CLOCK: currentState = PAGE_CLOCK; break;
                 case MI_TEAM:  currentState = PAGE_MENU_TEAM; break;
                 case MI_POWER: currentState = PAGE_MENU_POWER; break;
-                case MI_LANG:  currentState = PAGE_MENU_LANG; break;
+                case MI_PHONE: currentState = PAGE_MENU_PHONE; phoneMenuRow = 0; phoneForgetArmed = false; break;
+                case MI_LANG:  currentState = PAGE_MENU_LANG; tempLangSelection = currentLang; break;
                 case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;
             }
             fullRefreshNeeded = false;
@@ -840,6 +843,28 @@ void handleButtons() {
             currentState = PAGE_MENU_MAIN; 
             fullRefreshNeeded = false; 
             requestUIUpdate = true; 
+        }
+    }
+    else if (currentState == PAGE_MENU_PHONE) {
+        if (pA) {
+            if (phoneMenuRow == 0) currentState = PAGE_MENU_MAIN;
+            else phoneMenuRow--;
+            phoneForgetArmed = false;
+            requestUIUpdate = true; fullRefreshNeeded = false;
+        } else if (pC) {
+            phoneMenuRow = (phoneMenuRow + 1) % 2;
+            phoneForgetArmed = false;
+            requestUIUpdate = true; fullRefreshNeeded = false;
+        } else if (pB) {
+            if (phoneMenuRow == 0) {
+                setPairRequired(!blePairRequired);
+            } else if (!phoneForgetArmed) {
+                phoneForgetArmed = true;              // a second B forgets
+            } else {
+                phoneForgetArmed = false;
+                forgetPhones();
+            }
+            requestUIUpdate = true; fullRefreshNeeded = false;
         }
     }
     else if (currentState == PAGE_MENU_LANG) {

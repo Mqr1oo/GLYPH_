@@ -694,8 +694,10 @@ void renderMenuMain() {
             case MI_CLOCK: titles[i] = tr_clock[currentLang]; break;
             case MI_TEAM:  titles[i] = teamLabel.c_str(); break;
             case MI_POWER: titles[i] = tr_power[currentLang]; break;
+            case MI_PHONE: titles[i] = tr_phone[currentLang]; break;
             case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
-            default:       titles[i] = tr_set_utc[currentLang]; break;
+            case MI_UTC:   titles[i] = tr_set_utc[currentLang]; break;
+            default:       titles[i] = ""; break;
         }
     }
     int totalItems = MAIN_MENU_COUNT;
@@ -759,6 +761,93 @@ void renderMenuPower() {
     drawSidebarBtn(cx, 40, "A", "UP");
     drawSidebarBtn(cx, 75, "C", "DWN");
     drawSidebarBtn(cx, 110, "B", "SEL");
+}
+
+// PHONE: the pairing code on/off, Forget phone, and who is paired.
+int phoneMenuRow = 0;
+bool phoneForgetArmed = false;
+
+void renderMenuPhone() {
+    drawHeader(tr_phone[currentLang], false);
+    int scrW = display.width(), scrH = display.height();
+    int rightPanelW = 30, contentW = scrW - rightPanelW, cx = contentW + rightPanelW / 2;
+    display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
+
+    const int itemH = 26, startY = 28, spacing = 30;
+    for (int i = 0; i < 2; i++) {
+        int cy = startY + i * spacing;
+        bool sel = (phoneMenuRow == i);
+        if (sel) {
+            display.fillRoundRect(4, cy, contentW - 8, itemH, 4, GxEPD_BLACK);
+            u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+            u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+        } else {
+            display.drawRoundRect(4, cy, contentW - 8, itemH, 4, GxEPD_BLACK);
+            u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+            u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+        }
+        u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+        u8g2Fonts.setCursor(10, cy + 18);
+        u8g2Fonts.print(i == 0 ? tr_pair_code[currentLang] : tr_forget_phone[currentLang]);
+        const char *val = (i == 0) ? (blePairRequired ? "ON" : "OFF")
+                        : (phoneForgetArmed ? tr_confirm_b[currentLang] : "");
+        u8g2Fonts.setFont(i == 0 ? u8g2_font_helvB10_tf : u8g2_font_5x7_tf);
+        int vw = u8g2Fonts.getUTF8Width(val);
+        u8g2Fonts.setCursor(contentW - 10 - vw, cy + (i == 0 ? 18 : 17));
+        u8g2Fonts.print(val);
+    }
+
+    // Who is paired, and whether this link is encrypted.
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_6x12_tf);
+    String status;
+    if (!blePairRequired) status = tr_open_link[currentLang];
+    else if (bleBondCount() == 0) status = tr_no_phone[currentLang];
+    else status = String(tr_paired[currentLang]) + (deviceConnected && bleLinkTrusted ? " - BLE OK" : "");
+    u8g2Fonts.setCursor(8, startY + 2 * spacing + 14);
+    u8g2Fonts.print(status);
+
+    drawSidebarBtn(cx, 40, "A", phoneMenuRow == 0 ? "BACK" : "UP");
+    drawSidebarBtn(cx, 75, "C", "DWN");
+    drawSidebarBtn(cx, 110, "B", "SEL");
+}
+
+// The code to type on the phone, over whatever page is showing. Drawn last
+// in updateUI(), so a redraw of the page below does not wipe it.
+void drawPairingOverlay() {
+    int w = display.width(), h = display.height();
+    if (blePasskeyShown) {
+        int bw = w - 24, bh = 86, bx = 12, by = (h - bh) / 2;
+        display.fillRoundRect(bx, by, bw, bh, 8, GxEPD_WHITE);
+        display.drawRoundRect(bx, by, bw, bh, 8, GxEPD_BLACK);
+        display.drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 7, GxEPD_BLACK);
+        u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+        u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+        u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+        const char *t = tr_pair_code[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, by + 16);
+        u8g2Fonts.print(t);
+        char code[8];
+        unsigned long k = blePasskey % 1000000UL;
+        snprintf(code, sizeof(code), "%03lu %03lu", k / 1000UL, k % 1000UL);
+        u8g2Fonts.setFont(u8g2_font_logisoso32_tn);
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(code)) / 2, by + 58);
+        u8g2Fonts.print(code);
+        u8g2Fonts.setFont(u8g2_font_5x7_tf);
+        t = tr_enter_code[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, by + 76);
+        u8g2Fonts.print(t);
+    } else if (blePairNotice != 0) {
+        const char *t = blePairNotice > 0 ? tr_paired[currentLang] : tr_pair_failed[currentLang];
+        u8g2Fonts.setFont(u8g2_font_helvB12_tf);
+        int bw = u8g2Fonts.getUTF8Width(t) + 32, bh = 34, bx = (w - bw) / 2, by = (h - bh) / 2;
+        display.fillRoundRect(bx, by, bw, bh, 8, GxEPD_BLACK);
+        u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+        u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+        u8g2Fonts.setCursor(bx + 16, by + 23);
+        u8g2Fonts.print(t);
+    }
 }
 
 void renderInitFreq() {
@@ -871,8 +960,10 @@ void updateUI() {
         case PAGE_MENU_TIME: renderMenuTime(false); break;
         case PAGE_BOOK_LIST: renderBookList(); break;
         case PAGE_READER: renderReader(); break;
-        default: break; 
+        case PAGE_MENU_PHONE: renderMenuPhone(); break;
+        default: break;
     }
+    drawPairingOverlay();
     
      if (fullRefreshNeeded || periodicRefresh) { 
         display.update(); 
