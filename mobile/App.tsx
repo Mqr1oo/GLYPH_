@@ -4,7 +4,9 @@
 // the parts a phone app needs done natively: Bluetooth (react-native-ble-plx,
 // handed to the page as navigator.bluetooth by src/bridge.ts), notifications
 // that arrive with the app in the background, saving files, keeping the
-// screen on while a route is followed. The web app itself ships inside the
+// screen on while a route is followed, and an ongoing notification with the
+// trip and the link while the app is away (modules/glyph-live). The web app
+// itself ships inside the
 // APK and is served from the phone (modules/glyph-web), so the app works
 // without internet from the first launch; only map tiles, address search,
 // routes and firmware downloads go online.
@@ -25,10 +27,16 @@ import { File, Paths } from 'expo-file-system';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { BRIDGE_JS } from './src/bridge';
 import * as GlyphWeb from './modules/glyph-web';
+import { GlyphLive } from './modules/glyph-live';
+import { Live } from './src/live';
 
 const APP_PAGE = '/dashboard/glyph.html?app=android';
 const SCAN_SECONDS = 20;
 const MTU = 247;   // the firmware sizes its upload chunks for one write at this MTU
+// GLYPH's serial-style service: the phone writes RX, the device notifies TX.
+const NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const NUS_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+const PAIR_WAIT_MS = 90_000;   // time to read the code off GLYPH and type it
 
 const ble = new BleManager();
 
@@ -55,6 +63,30 @@ function namedError(name: string, message: string) {
   const e = new Error(message);
   e.name = name;
   return e;
+}
+
+// A ble-plx error as the page expects a Web Bluetooth one: by name, with the
+// library's code alongside. ATT 5 / 15 (and Android's 137, GATT_AUTH_FAIL)
+// mean the link is not paired or the pairing is gone.
+function pageError(e: any): { name: string; message: string; code?: number } {
+  const message = e?.reason || e?.message || String(e);
+  if (typeof e?.errorCode !== 'number') return { name: e?.name || 'NetworkError', message };
+  const code: number = e.errorCode;
+  const att = e.attErrorCode, android = e.androidErrorCode;
+  const name = att === 5 || att === 15 || android === 5 || android === 15 || android === 137 ? 'SecurityError'
+    : code === 3 ? 'TimeoutError'
+    : 'NetworkError';
+  return { name, message, code };
+}
+
+// GLYPH's advertisement: Espressif's company id (E5 02), "GL", then flags:
+// bit 0 pairing required, bit 1 a phone is already paired. null if absent.
+function glyphFlags(b64: string | null | undefined): number | null {
+  if (!b64) return null;
+  let raw = '';
+  try { raw = atob(b64); } catch { return null; }
+  if (raw.length < 5 || raw.charCodeAt(0) !== 0xE5 || raw.charCodeAt(1) !== 0x02 || raw.slice(2, 4) !== 'GL') return null;
+  return raw.charCodeAt(4);
 }
 
 async function setUpChannels() {
@@ -98,6 +130,11 @@ export default function App() {
   const monitors = useRef(new Map<string, Subscription>());
   const disconnectSubs = useRef(new Map<string, Subscription>());
   const appState = useRef(AppState.currentState);
+  const live = useRef(new Live()).current;
+  const linked = useRef<string | null>(null);              // the GLYPH the page is connected to
+  const leaving = useRef(false);                           // a disconnect the user asked for
+  const seen = useRef(new Map<string, { name: string; flags: number | null }>());
+  const pendingTab = useRef<string | null>(null);          // from a notification tap before the page loaded
 
   // ---------------------------------------------------------------- local server
   // The page's saved data (localStorage, IndexedDB, saved map areas) belongs
@@ -169,15 +206,16 @@ export default function App() {
   const startScan = useCallback((prefixes: string[]) => {
     setFound([]);
     setScanning(true);
-    const seen = new Map<string, Found>();
+    const list = new Map<string, Found>();
     ble.startDeviceScan(null, { allowDuplicates: false }, (error, d) => {
       if (error) { setScanning(false); return; }
       if (!d) return;
       const name = d.name || d.localName || '';
       if (!name) return;
       if (prefixes.length && !prefixes.some(p => name.startsWith(p))) return;
-      seen.set(d.id, { id: d.id, name, rssi: d.rssi });
-      setFound(Array.from(seen.values()).sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999)));
+      list.set(d.id, { id: d.id, name, rssi: d.rssi });
+      seen.current.set(d.id, { name, flags: glyphFlags(d.manufacturerData) });
+      setFound(Array.from(list.values()).sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999)));
     });
     setTimeout(() => setScanning(s => { if (s) ble.stopDeviceScan().catch(() => {}); return false; }), SCAN_SECONDS * 1000);
   }, []);
@@ -198,9 +236,55 @@ export default function App() {
   // nothing of the links the previous one opened, and could not connect
   // again while they stay up, so they end with it.
   const dropLinks = useCallback(() => {
+    leaving.current = true;
     disconnectSubs.current.forEach((_, dev) => { ble.cancelDeviceConnection(dev).catch(() => {}); });
     deactivateKeepAwake('glyph').catch(() => {});
-  }, []);
+    linked.current = null;
+    live.off();
+  }, [live]);
+
+  // A command to GLYPH from here rather than the page (notification
+  // buttons, keeping the link): one line, as the page sends them.
+  const writeLine = useCallback((dev: string, text: string) =>
+    ble.writeCharacteristicWithResponseForDevice(dev, NUS, NUS_RX, btoa(text + '\n'))
+      .then(() => true, () => false), []);
+
+  // Pairing, when GLYPH asks for it and this phone is not paired yet.
+  // Started here with createBond(), Android asks for the code in a dialog
+  // over the app; left to the first write, it would only post a notification
+  // that is easy to miss. The page hears every step ('glyph-pairing').
+  const ensureBond = useCallback(async (dev: string) => {
+    const native = GlyphLive;
+    if (!native) return;
+    const flags = seen.current.get(dev)?.flags;
+    if (flags == null || !(flags & 1)) return;
+    if (native.bondState(dev) === 'bonded') return;
+    event({ type: 'pairing', detail: { state: 'start' } });
+    const result = await new Promise<'bonded' | 'failed' | 'timeout'>(resolve => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const sub = native.addListener('onBond', b => {
+        if (b.address.toLowerCase() !== dev.toLowerCase()) return;
+        if (b.state === 'bonded') done('bonded');
+        else if (b.state === 'none' && b.prev === 'bonding') done('failed');
+      });
+      function done(r: 'bonded' | 'failed' | 'timeout') {
+        if (timer) clearTimeout(timer);
+        sub.remove();
+        resolve(r);
+      }
+      timer = setTimeout(() => done('timeout'), PAIR_WAIT_MS);
+      if (!native.createBond(dev) && native.bondState(dev) !== 'bonding') {
+        // Android would not start it now; the first write will.
+        done(native.bondState(dev) === 'bonded' ? 'bonded' : 'failed');
+      }
+    });
+    event({ type: 'pairing', detail: { state: result } });
+    if (result !== 'bonded') {
+      throw namedError('SecurityError', result === 'timeout'
+        ? 'Pairing timed out. Type the 6-digit code GLYPH shows when Android asks for it.'
+        : 'Pairing did not finish. Check the code on the GLYPH screen and try again.');
+    }
+  }, [event]);
 
   // ---------------------------------------------------------------- Bluetooth calls
   const handleCall = useCallback(async (id: number, op: string, a: any) => {
@@ -230,14 +314,31 @@ export default function App() {
           disconnectSubs.current.get(a.dev)?.remove();
           disconnectSubs.current.set(a.dev, ble.onDeviceDisconnected(a.dev, () => {
             monitors.current.forEach((s, k) => { if (k.startsWith(a.dev + '|')) { s.remove(); monitors.current.delete(k); } });
+            if (linked.current === a.dev) {
+              linked.current = null;
+              if (leaving.current) live.off(); else live.lost();
+            }
             event({ type: 'disconnected', dev: a.dev });
           }));
+          try {
+            await ensureBond(a.dev);
+          } catch (e) {
+            await ble.cancelDeviceConnection(a.dev).catch(() => {});
+            throw e;
+          }
+          leaving.current = false;
+          linked.current = a.dev;
+          live.connected(dev.name || dev.localName || seen.current.get(a.dev)?.name || null);
           return reply(id, true);
         }
 
         case 'disconnect':
+          if (linked.current === a.dev) { leaving.current = true; live.off(); }
           await ble.cancelDeviceConnection(a.dev).catch(() => {});
           return reply(id, true);
+
+        case 'bondState':
+          return reply(id, true, linked.current && GlyphLive ? GlyphLive.bondState(linked.current) : 'unknown');
 
         case 'service': {
           const svcs = await ble.servicesForDevice(a.dev);
@@ -258,6 +359,14 @@ export default function App() {
             if (err || !c?.value) return;
             event({ type: 'value', key, b64: c.value });
             notifyFromLine(c.value);
+            let line = '';
+            try { line = atob(c.value).trim(); } catch { return; }
+            live.fromLine(line);
+            // The app wants its notifications in the background, so GLYPH
+            // stays awake while the phone is linked (a browser does not ask).
+            if (line.startsWith('SYS_CAPS:') && line.slice(9).split('|').includes('hold') && GlyphLive) {
+              writeLine(a.dev, 'CMD_HOLD:1');
+            }
           }));
           return reply(id, true);
         }
@@ -306,9 +415,9 @@ export default function App() {
           throw namedError('NotSupportedError', 'Unknown call ' + op);
       }
     } catch (e: any) {
-      reply(id, false, { name: e?.name || 'NetworkError', message: e?.message || String(e) });
+      reply(id, false, pageError(e));
     }
-  }, [reply, event, startScan, notifyFromLine]);
+  }, [reply, event, startScan, notifyFromLine, ensureBond, writeLine, live]);
 
   const onMessage = useCallback((e: WebViewMessageEvent) => {
     // Only the GLYPH page may drive Bluetooth.
@@ -321,7 +430,47 @@ export default function App() {
       if (msg.on) activateKeepAwakeAsync('glyph').catch(() => {});
       else deactivateKeepAwake('glyph').catch(() => {});
     }
-  }, [handleCall, notify, origin]);
+    else if (msg.kind === 'live') live.fromPage(msg.state);
+    else if (msg.kind === 'btSettings') GlyphLive?.openBluetoothSettings();
+  }, [handleCall, notify, origin, live]);
+
+  // ---------------------------------------------------------------- ongoing notification
+  // Its buttons. Stopping a recording or an SOS is done from here, since the
+  // page may be paused in the background; the page is told so it can catch up.
+  // Disconnect is the page's to do: it knows not to reconnect.
+  useEffect(() => {
+    if (!GlyphLive) return;
+    const sub = GlyphLive.addListener('onAction', async ({ action }) => {
+      const dev = linked.current;
+      if (action === 'stop-rec') {
+        if (dev && live.state.rec) await writeLine(dev, 'AB@');
+        event({ type: 'native-action', detail: { action, handled: true } });
+      } else if (action === 'stop-sos') {
+        if (dev) await writeLine(dev, 'CMD_SOS_STOP');
+        event({ type: 'native-action', detail: { action, handled: true } });
+      } else if (action === 'disconnect') {
+        live.off();
+        event({ type: 'native-action', detail: { action, handled: false } });
+      }
+    });
+    return () => sub.remove();
+  }, [event, live, writeLine]);
+
+  // A tap on it opens glyph://open?tab=... : the page goes to that tab.
+  useEffect(() => {
+    const tabOf = (url: string | null) => url?.match(/^glyph:\/\/open\?tab=([\w-]+)/)?.[1] ?? null;
+    // Opened by the tap: the page is still loading and takes it when ready.
+    Linking.getInitialURL().then(url => { pendingTab.current = tabOf(url); }).catch(() => {});
+    // Already open: straight to the page.
+    const sub = Linking.addEventListener('url', e => {
+      const tab = tabOf(e.url);
+      if (tab) event({ type: 'native-action', detail: { action: 'open', tab, handled: false } });
+    });
+    return () => sub.remove();
+  }, [event]);
+
+  // The app going away ends the notification with it.
+  useEffect(() => () => live.off(), [live]);
 
   // Back closes the device chooser, then a page opened from the app (the
   // privacy policy), then leaves the app.
@@ -382,7 +531,12 @@ export default function App() {
             }}
             onNavigationStateChange={nav => { canGoBack.current = nav.canGoBack; }}
             onLoadStart={dropLinks}
-            onLoadEnd={() => setLoading(false)}
+            onLoadEnd={() => {
+              setLoading(false);
+              const tab = pendingTab.current;
+              pendingTab.current = null;
+              if (tab) event({ type: 'native-action', detail: { action: 'open', tab, handled: false } });
+            }}
             // The server runs on this phone, so a page that does not load
             // means it stopped; Try again starts it again.
             onError={() => { setLoading(false); setServerError('The page did not load.'); }}

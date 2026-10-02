@@ -34,6 +34,7 @@ export const BRIDGE_JS = String.raw`
     else {
       var e = new Error((value && value.message) || String(value));
       e.name = (value && value.name) || 'NetworkError';
+      if (value && typeof value.code === 'number') e.code = value.code;
       p.reject(e);
     }
   };
@@ -145,6 +146,12 @@ export const BRIDGE_JS = String.raw`
       d.dispatchEvent(new Event('gattserverdisconnected'));
     } else if (ev.type === 'open-tab' && typeof window.switchTab === 'function') {
       window.switchTab(ev.tab);
+    } else if (ev.type === 'native-action') {
+      // A button on the ongoing notification, or a tap on it (detail.tab).
+      window.dispatchEvent(new CustomEvent('glyph-native-action', { detail: ev.detail }));
+    } else if (ev.type === 'pairing') {
+      // start | bonded | failed | timeout, while Android pairs with GLYPH.
+      window.dispatchEvent(new CustomEvent('glyph-pairing', { detail: ev.detail }));
     }
   };
 
@@ -158,7 +165,15 @@ export const BRIDGE_JS = String.raw`
     saveFile: function (name, text, mime) { return call('saveFile', { name: name, text: text, mime: mime }); },
     copy: function (text) { return call('copy', { text: text }); },
     keepAwake: function (on) { post({ kind: 'keepAwake', on: !!on }); },
-    linkState: function (on) { post({ kind: 'link', on: !!on }); }
+    linkState: function (on) { post({ kind: 'link', on: !!on }); },
+    // What this build can do; an older app has no 'features' at all.
+    features: { live: true, pair: true },
+    // The ongoing notification: the page's view of the trip, merged natively
+    // with what the device itself reports.
+    live: function (state) { post({ kind: 'live', state: state }); },
+    // 'none' | 'bonding' | 'bonded' | 'unknown' for the connected GLYPH.
+    bondState: function () { return call('bondState', {}); },
+    openBluetoothSettings: function () { post({ kind: 'btSettings' }); }
   };
 })();
 true;
