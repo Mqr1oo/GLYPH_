@@ -22,10 +22,7 @@ const ASSETS = [
   './logo.svg',      // logo-ul, scos din pagina intr-un fisier separat
   './icon-512.png',  // FIX: lipsea din lista, iconul mare nu era disponibil offline
   './glyph-books.js',
-  './books/index.json',
-  // The privacy page sits one level up, next to the dashboard folder, and the
-  // app shows it in place; kept here so it opens with no signal too.
-  '../privacy.html',
+  './books/index.json',   // the books it lists are added at install, see below
 
   // The map library and the fonts live next to the app now, not on a CDN, so
   // the first launch with no signal has everything. Map tiles are the only
@@ -44,13 +41,24 @@ const ASSETS = [
   './vendor/fonts/jetbrains-mono-latin-ext.woff2'
 ];
 
+// The library books are part of the app too: with no signal a book still has
+// to reach GLYPH. Their names come from books/index.json, the list the page
+// shows, so adding a book never needs a change here.
+function addLibraryBooks(cache) {
+  return cache.match('./books/index.json')
+    .then((r) => (r ? r.json() : null))
+    .then((lib) => Promise.all(((lib && lib.books) || []).map((b) =>
+      cache.add('./books/' + encodeURIComponent(b.file)).catch(() => null))))
+    .catch(() => null);
+}
+
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME)
       // addAll pica in intregime daca un singur fisier lipseste -> punem fiecare separat
       .then((cache) => Promise.all(
         ASSETS.map((url) => cache.add(url).catch(() => null))
-      ))
+      ).then(() => addLibraryBooks(cache)))
   );
 });
 
@@ -78,12 +86,15 @@ self.addEventListener('message', (e) => {
 // fara sa atinga aplicatia.
 // v2: tiles are fetched with CORS now. v1 held opaque copies, which a CORS
 // request cannot use, so it is dropped on activate.
+// The page uses both names too (glyph.js, OFFLINE MAPS): keep them in step.
 const TILE_CACHE = 'GLYPH-tiles-v2';
-const TILE_CACHE_MAX = 4000;   // ~80-120 MB of 2x street tiles, less in the hills
+// A sharp (2x) street tile is 1-60 KB, a satellite one 35-120 KB: 3000 tiles
+// is roughly 75 MB of streets, more where satellite was looked at.
+const TILE_CACHE_MAX = 3000;
 // Areas saved on purpose from the map ("Save this area for offline") live in
 // a cache of their own, filled by the page and never trimmed here: browsing
 // the map can push out tiles that were merely seen, never a saved area. The
-// page keeps it under its own limit and the Files tab clears it.
+// page limits the size of each area and the Files tab clears them.
 const SAVED_TILE_CACHE = 'GLYPH-tiles-saved-v1';
 
 function isTileRequest(url) {
@@ -115,11 +126,13 @@ function keepViewedTile(req, res) {
     .catch(() => {});
 }
 
-// A tile from either cache, the saved areas first.
+// A tile from either cache, the saved areas first. ignoreVary: the page saves
+// areas with a plain fetch while the map asks with an <img>, and the address
+// alone says which tile it is.
 async function cachedTile(url) {
   for (const name of [SAVED_TILE_CACHE, TILE_CACHE]) {
     const cache = await caches.open(name);
-    const hit = await cache.match(url);
+    const hit = await cache.match(url, { ignoreVary: true });
     if (hit) return hit;
   }
   return undefined;
