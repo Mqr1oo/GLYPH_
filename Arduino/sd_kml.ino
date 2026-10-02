@@ -305,9 +305,10 @@ void logGPS(double lat, double lon, float alt) {
         }
         
         if (isRecording) {
-            sessionTotalDistance += dKm; 
+            sessionTotalDistance += dKm;
         }
-        requestUIUpdate = true; 
+        // No redraw from here: every logged step redrew whatever page was
+        // up (a menu, a book). loop() redraws the pages that show position.
     }
     
     lastLoggedLat = lat; 

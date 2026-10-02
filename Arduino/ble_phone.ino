@@ -216,6 +216,34 @@ bool handlePairCommand(const String &cmd) {
     return false;
 }
 
+// Advertising: fast for the first 30 s (a phone that is looking finds GLYPH
+// at once), then every 0.5-1 s, about a milliamp less for as long as no
+// phone is linked. Units of 0.625 ms.
+static unsigned long bleAdvStartedAt = 0;
+static bool bleAdvSlow = false;
+
+static void startFastAdvertising() {
+    BLEAdvertising *adv = BLEDevice::getAdvertising();
+    if (!adv) return;
+    adv->setMinInterval(0x30);       // 30 ms
+    adv->setMaxInterval(0x60);       // 60 ms
+    adv->start();
+    bleAdvStartedAt = millis();
+    bleAdvSlow = false;
+}
+
+static void serviceAdvertising() {
+    if (deviceConnected || bleAdvSlow || !pServer) return;
+    if (millis() - bleAdvStartedAt < 30000UL) return;
+    BLEAdvertising *adv = BLEDevice::getAdvertising();
+    if (!adv) return;
+    adv->stop();
+    adv->setMinInterval(0x320);      // 500 ms
+    adv->setMaxInterval(0x640);      // 1 s
+    adv->start();
+    bleAdvSlow = true;
+}
+
 // Ends the link to the phone, if there is one (standby, a BLE restart).
 void dropPhoneLink() {
     uint16_t h = phoneConn;
@@ -286,7 +314,7 @@ void initBLE() {
     pRxCharacteristic->setCallbacks(&rxCallbacks);
     pService->start();
     updateAdvertising();
-    pServer->getAdvertising()->start();
+    startFastAdvertising();
 }
 
 // How many RAW bytes of a file the phone may pack into one CMD_PUTD line.
@@ -329,7 +357,7 @@ void sendTelemetryBLE() {
         // notifications were lost.
         // While charging this is the charge estimate, which starts at the last
         // resting reading and climbs; otherwise the real level.
-        snprintf(buf, sizeof(buf), "SYS_BATT:%d", batteryChargePercent());
+        snprintf(buf, sizeof(buf), "SYS_BATT:%d", batteryShownPercent());
         notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
 
         snprintf(buf, sizeof(buf), "SYS_CHG:%d", batteryCharging() ? 1 : 0);
@@ -550,6 +578,7 @@ static void servicePairing() {
 
 void checkBLEInput() {
     servicePairing();
+    serviceAdvertising();
     // The link counts as up once it can be used: with pairing on, after
     // encryption. Lines sent before that are dropped by the stack.
     bool linkReady = deviceConnected && (!blePairRequired || bleLinkTrusted);
@@ -576,7 +605,7 @@ void checkBLEInput() {
         delay(500);
         // The "already paired" flag may have changed with this link.
         updateAdvertising();
-        if (pServer) pServer->startAdvertising();
+        if (pServer) startFastAdvertising();
         oldDeviceConnected = false;
         introMode = false;
         promptNeedsResend = false;

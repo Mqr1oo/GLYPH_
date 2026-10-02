@@ -37,7 +37,7 @@ void drawHeader(String title, bool isMap = false) {
     // every screen change and was a steady source of heap allocations.
     char batBuf[8];
     snprintf(batBuf, sizeof(batBuf), "%s%d%%",
-             batteryCharging() ? "+" : (batteryLow() ? "!" : ""), batteryChargePercent());
+             batteryCharging() ? "+" : (batteryLow() ? "!" : ""), batteryShownPercent());
     String batStr = batBuf;
 
     String dirStr = getCardinalDirection(currentHeading, currentSpeed);
@@ -242,6 +242,10 @@ void renderMap() {
         }
 
         double cosLat = cos(centerLat * PI / 180.0);
+        mapDrawnLat = posLat;
+        mapDrawnLon = posLon;
+        mapDrawnScale = scale;
+        mapDrawnAt = millis();
 
         // Drawn from RAM: the route stays on the map even if the card comes out.
         if (hasRoute) {

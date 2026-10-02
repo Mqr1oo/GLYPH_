@@ -114,6 +114,10 @@ RTC_DATA_ATTR char currentRecordDate[32] = "";
 RTC_DATA_ATTR bool secureMode = true; 
 RTC_DATA_ATTR int currentScreenRotation = 3; 
 RTC_DATA_ATTR double sessionTotalDistance = 0.0;
+// Where and at what scale the map was last drawn (renderMap), so a new fix
+// redraws it only when the marker would move on the glass.
+double mapDrawnLat = 0, mapDrawnLon = 0, mapDrawnScale = 0;
+unsigned long mapDrawnAt = 0;
 unsigned long recStartedMs = 0;       // millis() when the recording started
 // The phone asked GLYPH to stay awake while it is linked (CMD_HOLD:1), to
 // keep its notifications coming. Cleared when the link ends.
@@ -445,7 +449,14 @@ void setup() {
             sht40.setHeater(SHT4X_NO_HEATER);
         }
         
-        imu_ok = imu.begin_I2C(); 
+        imu_ok = imu.begin_I2C();
+        if (imu_ok) {
+            // Only the accelerometer is used (motion and wake). The gyro
+            // is off and 26 Hz is plenty to see the device picked up:
+            // about half a milliamp less than the 104 Hz default.
+            imu.setGyroDataRate(LSM6DS_RATE_SHUTDOWN);
+            imu.setAccelDataRate(LSM6DS_RATE_26_HZ);
+        }
     } else {
         buttons_ok = false;
         sht_ok = false;
@@ -541,8 +552,8 @@ void setup() {
         savedVersion = OS_VERSION;
     } 
     
-    if(currentPowerMode != NORMAL_MODE) setCpuFrequencyMhz(CPU_MHZ_SAVING);
-    else setCpuFrequencyMhz(CPU_MHZ_NORMAL);
+    // Bluetooth runs in every mode and needs 80 MHz (see applyPowerMode).
+    setCpuFrequencyMhz(CPU_MHZ_NORMAL);
 
     int radioState = beginRadio(currentFreq);
     if (radioState != RADIOLIB_ERR_NONE) {
@@ -667,7 +678,7 @@ void loop() {
         lastSensorCheck = millis(); 
         
         static unsigned long lastSdCheck = 0;
-        if (millis() - lastSdCheck > SD_HOTPLUG_CHECK_MS) {
+        if (millis() - lastSdCheck > (sdDetected ? SD_HOTPLUG_CHECK_MS : SD_HOTPLUG_EMPTY_MS)) {
             lastSdCheck = millis(); 
             bool wasSdDetected = sdDetected; 
             checkSDHotplug(); 
@@ -690,10 +701,25 @@ void loop() {
             // the same before and after.
             if (fabs(gLat - lastRenderedLat) > UI_POSITION_REDRAW_DEG ||
                 fabs(gLon - lastRenderedLon) > UI_POSITION_REDRAW_DEG) {
-                lastRenderedLat = gLat;
-                lastRenderedLon = gLon;
-                if (currentState == PAGE_MAP || currentState == PAGE_CLOCK ||
-                    currentState == PAGE_MENU_TEAM) requestUIUpdate = true;
+                if (currentState == PAGE_MAP) {
+                    // The map only changes when the marker moves on the
+                    // glass: at a zoom of kilometres, 11 m is the same pixel
+                    // and redrawing it every few steps cost a refresh each.
+                    // A slow walk still gets a redraw every minute.
+                    double cosL = cos(gLat * PI / 180.0);
+                    double dy = (gLat - mapDrawnLat) * mapDrawnScale;
+                    double dx = (gLon - mapDrawnLon) * mapDrawnScale * cosL;
+                    if (mapDrawnScale <= 0 || dx * dx + dy * dy >= 9.0 ||
+                        millis() - mapDrawnAt > 60000UL) {
+                        lastRenderedLat = gLat;
+                        lastRenderedLon = gLon;
+                        requestUIUpdate = true;
+                    }
+                } else {
+                    lastRenderedLat = gLat;
+                    lastRenderedLon = gLon;
+                    if (currentState == PAGE_CLOCK || currentState == PAGE_MENU_TEAM) requestUIUpdate = true;
+                }
             }
         }
         
@@ -718,7 +744,7 @@ void loop() {
         static int  lastBattPct  = -1;
         const bool  nowLow  = batteryLow();
         const bool  nowChg  = batteryCharging();
-        const int   nowPct  = batteryChargePercent();
+        const int   nowPct  = batteryShownPercent();
         if (nowLow != lastBattLow || nowChg != lastCharging || nowPct != lastBattPct) {
             lastBattLow  = nowLow;
             lastCharging = nowChg;

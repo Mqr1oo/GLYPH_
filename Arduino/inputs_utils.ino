@@ -796,7 +796,7 @@ void handleButtons() {
                 case MI_BOOKS: openBookList(); break;
                 case MI_CLOCK: currentState = PAGE_CLOCK; break;
                 case MI_TEAM:  currentState = PAGE_MENU_TEAM; break;
-                case MI_POWER: currentState = PAGE_MENU_POWER; break;
+                case MI_POWER: currentState = PAGE_MENU_POWER; menuSelection = (int)currentPowerMode; break;
                 case MI_PHONE: currentState = PAGE_MENU_PHONE; phoneMenuRow = 0; phoneForgetArmed = false; break;
                 case MI_LANG:  currentState = PAGE_MENU_LANG; tempLangSelection = currentLang; break;
                 case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;

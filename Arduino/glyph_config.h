@@ -11,7 +11,9 @@ static const unsigned long STANDBY_WAKE_MOVEMENT_MS = 2000;
 
 static const uint32_t DEEP_SLEEP_INTERVAL_MS = 8UL * 60UL * 1000UL;
 
-static const unsigned long WAKE_CHECK_WINDOW_MS = 4000;
+// Long enough to catch a button held or the device picked up; every
+// millisecond of it repeats every 8 minutes of deep sleep.
+static const unsigned long WAKE_CHECK_WINDOW_MS = 2000;
 
 static const uint32_t CPU_MHZ_NORMAL  = 80;
 static const uint32_t CPU_MHZ_SAVING  = 40;
@@ -127,7 +129,11 @@ static const unsigned long FULL_REFRESH_INTERVAL_MS = 900000;   // 15 min
 
 static const unsigned long TELEMETRY_LOG_INTERVAL_MS = 60000;
 
-static const unsigned long SD_HOTPLUG_CHECK_MS = 5000;
+// A card that is in is checked rarely; an empty slot a little more often,
+// so a card pushed in shows up soon. Each check with no card is a slow
+// SD.begin() attempt on the shared SPI bus.
+static const unsigned long SD_HOTPLUG_CHECK_MS = 30000;
+static const unsigned long SD_HOTPLUG_EMPTY_MS = 10000;
 
 static const unsigned long BLE_TELEMETRY_INTERVAL_MS = 5000;
 
