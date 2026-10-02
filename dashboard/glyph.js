@@ -1243,6 +1243,206 @@ function toggleMapStyle() {
     showToast(MAP_STYLES[mapStyle]);
 }
 
+/* ---------- saved map areas ---------- */
+// "Save this area offline" keeps every tile of what the map shows now, from
+// the current zoom down to footpath level, in a cache the service worker
+// never trims (sw.js, SAVED_TILE_CACHE): browsing can push out tiles that
+// were merely seen, never a saved area. The addresses are the ones the map
+// asks for, so with no signal it finds them.
+const SAVED_TILE_CACHE = 'GLYPH-tiles-saved-v1';
+const VIEWED_TILE_CACHE = 'GLYPH-tiles-v2';   // sw.js, TILE_CACHE
+const AREAS_KEY = 'glyph_saved_areas';
+// About 60 MB of streets or 200 MB of satellite at 2x: a valley with its
+// trails, not a country. Wider views save fewer zoom levels.
+const AREA_MAX_TILES = 3000;
+const AREA_DEEPEST = 17;          // paths, huts and streams are all drawn by 17
+const AREA_KB = { street: 20, satellite: 70 };   // typical 2x tile sizes
+let areaJob = null;
+
+function loadAreas() {
+    try { return JSON.parse(localStorage.getItem(AREAS_KEY)) || []; } catch (e) { return []; }
+}
+function storeAreas(list) {
+    try { localStorage.setItem(AREAS_KEY, JSON.stringify(list)); } catch (e) {}
+    refreshAreasRow();
+}
+
+function refreshAreasRow() {
+    const row = document.getElementById('btn-clear-areas');
+    if (!row) return;
+    const list = loadAreas();
+    row.classList.toggle('hidden', !list.length);
+    const tiles = list.reduce((n, a) => n + (a.tiles || 0), 0);
+    document.getElementById('areas-sub').textContent =
+        list.length + (list.length === 1 ? ' area, ' : ' areas, ') + tiles.toLocaleString() + ' map tiles';
+}
+
+function setAreaNote(text, kind) {
+    const el = document.getElementById('area-note');
+    el.textContent = text || '';
+    el.className = 'sheet-note' + (kind ? ' ' + kind : '');
+}
+
+// Tile x/y of a point at zoom z (Web Mercator, the map's own grid).
+function tileXY(lat, lng, z) {
+    const n = 1 << z;
+    const la = Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180;
+    const x = Math.floor((lng + 180) / 360 * n);
+    const y = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n);
+    return { x: Math.max(0, Math.min(n - 1, x)), y: Math.max(0, Math.min(n - 1, y)) };
+}
+
+function areaRange(bounds, z) {
+    const nw = tileXY(bounds.getNorth(), Math.max(-180, bounds.getWest()), z);
+    const se = tileXY(bounds.getSouth(), Math.min(179.9999, bounds.getEast()), z);
+    return { z, x0: nw.x, x1: se.x, y0: nw.y, y1: se.y,
+             count: (se.x - nw.x + 1) * (se.y - nw.y + 1) };
+}
+
+// The zoom levels to save: the current one and as many deeper ones as fit.
+function planArea(bounds, fromZ) {
+    const levels = [];
+    let total = 0;
+    for (let z = fromZ; z <= Math.max(fromZ, AREA_DEEPEST); z++) {
+        const r = areaRange(bounds, z);
+        if (total + r.count > AREA_MAX_TILES) break;
+        levels.push(r);
+        total += r.count;
+    }
+    return { levels, total };
+}
+
+function saveMapArea() {
+    if (!map || areaJob) return;
+    if (!('caches' in window)) { setAreaNote('This phone cannot keep map areas.', 'error'); return; }
+    if (!navigator.onLine) {
+        setAreaNote('Saving an area downloads it, which needs internet. Areas you saved before still work.', 'warn');
+        return;
+    }
+    const layer = isSatellite ? 'satellite' : 'street';
+    const fromZ = Math.max(1, Math.round(map.getZoom()));
+    const plan = planArea(map.getBounds(), fromZ);
+    if (!plan.levels.length) {
+        setAreaNote('This view is too big to save. Zoom in on the area you need, then save it.', 'warn');
+        return;
+    }
+    const lastZ = plan.levels[plan.levels.length - 1].z;
+    const mb = Math.max(1, Math.round(plan.total * AREA_KB[layer] / 1024));
+    showConfirm('Save this area offline?',
+        'GLYPH downloads <b>' + plan.total.toLocaleString() + '</b> map tiles '
+      + '(about <b>' + mb + ' MB</b>), zoom ' + fromZ + ' to ' + lastZ + ', '
+      + (layer === 'satellite' ? 'satellite view' : 'street map') + '.'
+      + (lastZ < AREA_DEEPEST ? '<br><br>For the closest zoom too, zoom in on a smaller area first.' : '')
+      + (navigator.connection && navigator.connection.type === 'cellular'
+            ? '<br><br>You are on mobile data.' : ''),
+        () => runAreaJob(layer, plan));
+}
+
+async function runAreaJob(layer, plan) {
+    const job = { stop: false, done: 0, failed: 0, total: plan.total };
+    areaJob = job;
+    document.getElementById('btn-save-area').disabled = true;
+    setAreaNote('');
+    document.getElementById('area-name').textContent = 'Saving map area…';
+    document.getElementById('area-fill').style.width = '0%';
+    document.getElementById('area-bar').classList.remove('hidden');
+    // Ask the phone not to clear the saved maps when space runs low.
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+    const queue = [];
+    for (const r of plan.levels)
+        for (let x = r.x0; x <= r.x1; x++)
+            for (let y = r.y0; y <= r.y1; y++)
+                queue.push(TILE_URLS[layer].replace('{x}', x).replace('{y}', y).replace('{z}', r.z));
+
+    let saved, seen;
+    try {
+        saved = await caches.open(SAVED_TILE_CACHE);
+        seen = await caches.open(VIEWED_TILE_CACHE);
+    } catch (e) {
+        finishAreaJob(job, 'The phone did not let GLYPH keep map tiles.', 'error');
+        return;
+    }
+
+    const step = async (url) => {
+        if (await saved.match(url, { ignoreVary: true })) return;
+        // A tile already looked at moves over without downloading it again.
+        const old = await seen.match(url, { ignoreVary: true });
+        if (old) { await saved.put(url, old); return; }
+        // no-store: the service worker lets it through, so it is not also
+        // kept a second time among the viewed tiles.
+        const res = await fetchWithin(url, { mode: 'cors', cache: 'no-store' }, 20000);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        await saved.put(url, res);
+    };
+
+    let next = 0, lastPaint = 0;
+    const paint = () => {
+        document.getElementById('area-fill').style.width = (job.done * 100 / job.total).toFixed(1) + '%';
+        document.getElementById('area-name').textContent =
+            'Saving map area: ' + job.done.toLocaleString() + ' / ' + job.total.toLocaleString();
+    };
+    const worker = async () => {
+        while (!job.stop && next < queue.length) {
+            const url = queue[next++];
+            try { await step(url); }
+            catch (e) {
+                job.failed++;
+                // Gone offline, or the phone is out of space: no point going on.
+                if (e && e.name === 'QuotaExceededError') job.stop = 'full';
+                else if (!navigator.onLine) job.stop = 'offline';
+            }
+            job.done++;
+            const now = performance.now();
+            if (now - lastPaint > 150) { lastPaint = now; paint(); }
+        }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    paint();
+
+    // Deleted from Settings while it ran: nothing of it is left to list.
+    if (job.cleared) { finishAreaJob(job, '', ''); return; }
+    const kept = job.done - job.failed;
+    if (kept > 0) {
+        const b = map.getBounds();
+        const list = loadAreas();
+        list.push({ n: +b.getNorth().toFixed(5), s: +b.getSouth().toFixed(5),
+                    e: +b.getEast().toFixed(5), w: +b.getWest().toFixed(5),
+                    z0: plan.levels[0].z, z1: plan.levels[plan.levels.length - 1].z,
+                    layer, tiles: kept, at: Date.now() });
+        storeAreas(list);
+    }
+    const k = kept.toLocaleString();
+    if (job.stop === true) finishAreaJob(job, 'Stopped. The ' + k + ' tiles saved so far work offline.', 'warn');
+    else if (job.stop === 'full') finishAreaJob(job, 'The phone is out of space. ' + k + ' tiles were kept.', 'error');
+    else if (job.stop === 'offline') finishAreaJob(job, 'The connection dropped. ' + k + ' tiles were kept; save again to finish.', 'warn');
+    else if (job.failed) finishAreaJob(job, 'Saved, except ' + job.failed + ' tiles that did not download. Save again to fill them in.', 'warn');
+    else finishAreaJob(job, 'Saved. This area now opens with no signal.', 'ok');
+}
+
+function finishAreaJob(job, text, kind) {
+    if (areaJob === job) areaJob = null;
+    document.getElementById('area-bar').classList.add('hidden');
+    document.getElementById('btn-save-area').disabled = false;
+    setAreaNote(text, kind);
+}
+
+function cancelMapArea() { if (areaJob) areaJob.stop = true; }
+
+function clearMapAreas() {
+    showConfirm('Delete saved map areas?',
+        'The map keeps working, but those places will need internet again. '
+      + 'Places you have only looked at stay until newer ones push them out.',
+        async () => {
+            if (areaJob) { areaJob.stop = true; areaJob.cleared = true; }
+            try { await caches.delete(SAVED_TILE_CACHE); } catch (e) {}
+            storeAreas([]);
+            showToast('Saved map areas deleted', 'success');
+        });
+}
+
+refreshAreasRow();
+
 function undoLastPoint() {
     if (!routePoints.length) { showToast('Nothing to undo', 'warning'); return; }
     routePoints.pop();

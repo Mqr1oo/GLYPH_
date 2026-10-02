@@ -314,6 +314,22 @@
         </div>
         <div class="dl-track"><div class="dl-fill" id="up-fill"></div></div>
       </div>
+
+      <!-- Everything the map shows now, kept on the phone for no signal. -->
+      <button class="btn wide" id="btn-save-area" onclick="saveMapArea()" style="margin-top:9px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v6M12 15l3 3 3-3"/>
+        </svg>
+        Save this area offline
+      </button>
+      <div class="dl-bar hidden" id="area-bar">
+        <div class="dl-top">
+          <span id="area-name">map area</span>
+          <button class="link-btn danger" onclick="cancelMapArea()">Stop</button>
+        </div>
+        <div class="dl-track"><div class="dl-fill" id="area-fill"></div></div>
+      </div>
+      <div class="sheet-note" id="area-note" role="status" aria-live="polite"></div>
     </div>
   </div>
 
@@ -559,6 +575,15 @@
             </svg>
           </span>
           <span>Show me around again<span class="sub">walks through every part</span></span>
+        </button>
+        <!-- Shown only while saved map areas take up space on the phone. -->
+        <button class="action hidden" id="btn-clear-areas" onclick="clearMapAreas()">
+          <span class="ico sq red">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>
+            </svg>
+          </span>
+          <span>Delete saved map areas<span class="sub" id="areas-sub"></span></span>
         </button>
       </div>
       <div class="group-foot"><span id="offline-foot">Works offline once opened.</span> <a href="../privacy.html">Privacy</a></div>
