@@ -8,14 +8,55 @@
 // that never negotiates stays at the 23-byte default. 0 means "not told yet".
 static volatile uint16_t negotiatedMTU = 0;
 
+// The one phone GLYPH talks to. The core's BLE library runs on NimBLE here,
+// and its server keeps only the newest connection's handle, so ours is kept
+// apart: a second phone that connects is turned away, and its disconnect
+// must not look like ours.
+static const uint16_t NO_CONN = 0xFFFF;
+static volatile uint16_t phoneConn = NO_CONN;
+
 class MyServerCallbacks: public BLEServerCallbacks {
+#if defined(CONFIG_NIMBLE_ENABLED)
+    // The NimBLE forms, with the connection's descriptor. The plain
+    // onConnect(BLEServer*) and the Bluedroid ones the sketch used before are
+    // never called in this build, so the MTU and the link timing were never
+    // set, and SYS_BUF stayed at its fallback.
+    void onConnect(BLEServer* srv, ble_gap_conn_desc *desc) {
+        // getConnectedCount() does not include this one yet.
+        if (phoneConn != NO_CONN || srv->getConnectedCount() > 0) {
+            srv->disconnect(desc->conn_handle);
+            return;
+        }
+        phoneConn = desc->conn_handle;
+        negotiatedMTU = 0;
+        deviceConnected = true;
+        // THE SUPERVISION TIMEOUT IS THE REASON THE LINK KEPT DROPPING.
+        // Phones propose a short one, often around two seconds: a hand over
+        // the antenna or a body in between and the link is declared dead, in
+        // the middle of a firmware update too. Units: interval in 1.25 ms
+        // steps, timeout in 10 ms steps. 12-24 keeps packets 15-30 ms apart,
+        // enough to push 1.4 MB in a few minutes; 600 allows six seconds of
+        // silence before either side gives up.
+        srv->requestConnParams(desc->conn_handle, 12, 24, 0, 600);
+        // Advertising stays off while connected (NimBLE stops it); it starts
+        // again on disconnect, in checkBLEInput().
+    }
+
+    void onDisconnect(BLEServer* srv, ble_gap_conn_desc *desc) {
+        if (desc->conn_handle != phoneConn) return;   // the phone that was turned away
+        phoneConn = NO_CONN;
+        deviceConnected = false;
+        negotiatedMTU = 0;
+        bleDisconnects = bleDisconnects + 1;
+    }
+
+    void onMtuChanged(BLEServer* srv, ble_gap_conn_desc *desc, uint16_t mtu) {
+        if (desc->conn_handle == phoneConn) negotiatedMTU = mtu;
+    }
+#else
     void onConnect(BLEServer* srv) {
         deviceConnected = true;
         negotiatedMTU = 0;
-        // Advertising used to be restarted here, which left the device
-        // connectable while already connected: a second phone could attach and
-        // both would then fight over the same single receive buffer.
-        // Advertising is restarted on disconnect instead, in checkBLEInput().
     }
 
     void onDisconnect(BLEServer* srv) {
@@ -23,34 +64,17 @@ class MyServerCallbacks: public BLEServerCallbacks {
         negotiatedMTU = 0;
         bleDisconnects = bleDisconnects + 1;
     }
-
-#if defined(CONFIG_BLUEDROID_ENABLED)
-    void onMtuChanged(BLEServer* srv, esp_ble_gatts_cb_param_t* param) {
-        negotiatedMTU = param->mtu.mtu;
-    }
-#endif
-
-#if defined(CONFIG_BLUEDROID_ENABLED)
-    // The stack calls this in addition to the one above, and only this one
-    // carries the peer address, which updateConnParams needs. Guarded because
-    // the parameter type does not exist in a NimBLE build.
-    void onConnect(BLEServer* srv, esp_ble_gatts_cb_param_t *param) {
-        // THE SUPERVISION TIMEOUT IS THE REASON THE LINK KEPT DROPPING.
-        //
-        // The phone proposes the timing and the device just lives with it, and
-        // phones propose a short timeout - often around two seconds. Two
-        // seconds of a hand over the antenna, a body between phone and device,
-        // or a busy 2.4 GHz band is enough for the link to be declared dead.
-        // In the middle of a firmware update that means starting from zero.
-        //
-        // Units are the Bluetooth ones: interval in 1.25 ms steps, timeout in
-        // 10 ms steps. 12-24 keeps packets 15-30 ms apart, fast enough to push
-        // 1.4 MB through in a few minutes; 600 gives the link six seconds of
-        // silence before either side gives up.
-        srv->updateConnParams(param->connect.remote_bda, 12, 24, 0, 600);
-    }
 #endif
 };
+
+// Ends the link to the phone, if there is one (standby, a BLE restart).
+void dropPhoneLink() {
+    uint16_t h = phoneConn;
+    if (pServer && h != NO_CONN) {
+        pServer->disconnect(h);
+        delay(50);
+    }
+}
 
 class MyCallbacks: public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic *pCharacteristic) {
@@ -76,23 +100,30 @@ class MyCallbacks: public BLECharacteristicCallbacks {
 };
 
 void initBLE() {
+    // The library keeps a pointer to these, and never frees them: one of
+    // each for the life of the program, not a new pair per BLE restart.
+    static MyServerCallbacks serverCallbacks;
+    static MyCallbacks rxCallbacks;
+
+    phoneConn = NO_CONN;
     BLEDevice::init("GLYPH");
     // Without this only 20 bytes per notification are usable and a 40 KB track
     // takes minutes to download. A phone that refuses negotiates down by itself.
     BLEDevice::setMTU(BLE_REQUESTED_MTU);
     pServer = BLEDevice::createServer();
-    pServer->setCallbacks(new MyServerCallbacks());
+    if (!pServer) return;   // the stack did not come up: GLYPH runs without the phone
+    pServer->setCallbacks(&serverCallbacks);
     BLEService *pService = pServer->createService(SERVICE_UUID);
+    // The client configuration descriptor is created by NimBLE itself.
     pTxCharacteristic = pService->createCharacteristic(
                             CHARACTERISTIC_UUID_TX,
                             BLECharacteristic::PROPERTY_NOTIFY
                         );
-    pTxCharacteristic->addDescriptor(new BLE2902());
     BLECharacteristic *pRxCharacteristic = pService->createCharacteristic(
                                                 CHARACTERISTIC_UUID_RX,
                                                 BLECharacteristic::PROPERTY_WRITE
                                             );
-    pRxCharacteristic->setCallbacks(new MyCallbacks());
+    pRxCharacteristic->setCallbacks(&rxCallbacks);
     pService->start();
     pServer->getAdvertising()->start();
 }

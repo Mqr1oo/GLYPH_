@@ -162,14 +162,16 @@ void evaluateSleep() {
             }
         }
         
-        if (deviceConnected && pServer) {
-            pServer->disconnect(0);
-            delay(50);
-        }
-        BLEDevice::deinit(true); 
-        // The characteristic is gone with the stack: nothing may notify on it
-        // while in standby (the battery check below can send a notice).
+        dropPhoneLink();
+        // false: keep the controller's memory. deinit(true) released it for
+        // good, so initBLE() on wake failed, createServer() returned NULL and
+        // the first use of it rebooted GLYPH.
+        BLEDevice::deinit(false);
+        // The server and the characteristic are gone with the stack: nothing
+        // may notify on them while in standby (the battery check below can
+        // send a notice).
         deviceConnected = false;
+        pServer = NULL;
         pTxCharacteristic = NULL;
         radio.sleep(); 
         setCpuFrequencyMhz(CPU_MHZ_STANDBY);

@@ -394,7 +394,6 @@ void setup() {
 
     i2cMutex = xSemaphoreCreateMutex();
 
-    initBLE();
     meshBegin();
 
     pinMode(EDP_CS, OUTPUT); digitalWrite(EDP_CS, HIGH);
@@ -488,6 +487,9 @@ void setup() {
     }
     // Starting up for real from here on: the screen gets redrawn.
     battEmptyOnScreen = false;
+    // Bluetooth only now: a timer wake that finds nothing to do goes back to
+    // sleep within seconds, and used to start (and advertise) BLE every time.
+    initBLE();
     esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
     
     sampleBattery();

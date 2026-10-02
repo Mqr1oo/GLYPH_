@@ -42,12 +42,20 @@ void applyPowerMode(PowerMode mode) {
         setCpuFrequencyMhz(CPU_MHZ_SAVING);
     } else if (mode == STEALTH_MODE) {
         if (gps_ok) { myGNSS.powerSaveMode(true); myGNSS.setMeasurementRate(GPS_RATE_SAVING_MS); }
-        radio.standby();
-        loraListening = false;
         setCpuFrequencyMhz(CPU_MHZ_SAVING);
     }
 
     xSemaphoreGive(i2cMutex);
+
+    // The radio is on SPI, not I2C. Out of STEALTH it listens again: it used
+    // to stay deaf after boot and after STEALTH until something was sent.
+    if (mode == STEALTH_MODE) {
+        radio.standby();
+        loraListening = false;
+    } else if (health.radioOk && !loraListening) {
+        radio.startReceive();
+        loraListening = true;
+    }
 }
 
 void pushLoraHistory(String screenMsg) {
