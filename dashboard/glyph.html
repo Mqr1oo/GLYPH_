@@ -208,6 +208,11 @@
         <div class="k" id="distance-label">Drawn</div>
         <div class="v" id="distance-display">0.00 km</div>
       </div>
+      <!-- The route GLYPH is following, as it reports it (SYS_ROUTE). -->
+      <div class="map-stats route-left hidden" id="route-left">
+        <div class="k">Left</div>
+        <div class="v">--</div>
+      </div>
 
       <!-- Two grouped glass controls, the way a maps app stacks them. -->
       <div class="map-tools">
@@ -412,6 +417,66 @@
       <h1>Control</h1>
       <p>Team, power, alerts and updates</p>
     </div>
+
+    <!-- Shown once GLYPH reports its settings (firmware 03.10.26.3 and later). -->
+    <section class="group hidden" id="card-device">
+      <div class="group-head"><span>Device</span></div>
+      <div class="card action-list">
+        <button class="action hidden" id="btn-dev-setup" onclick="openSetup()">
+          <span class="ico sq blue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>
+          </span>
+          <span>Finish setting up GLYPH<span class="sub">name, language, radio band, time zone</span></span>
+        </button>
+        <button class="action" onclick="openSetup('name')">
+          <span class="ico sq indigo">
+            <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0z"/></svg>
+          </span>
+          <span>Name<span class="sub">signs your messages</span></span>
+          <span class="action-val" id="dev-name">--</span>
+        </button>
+        <button class="action" onclick="openSetup('lang')">
+          <span class="ico sq teal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          </span>
+          <span>Language</span>
+          <span class="action-val" id="dev-lang">--</span>
+        </button>
+        <button class="action" onclick="openSetup('freq')">
+          <span class="ico sq orange">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 12v9"/><circle cx="12" cy="10" r="2" fill="currentColor"/><path d="M7.8 5.8a6 6 0 0 0 0 8.4M16.2 5.8a6 6 0 0 1 0 8.4M5 3a10 10 0 0 0 0 14M19 3a10 10 0 0 1 0 14"/></svg>
+          </span>
+          <span>Radio band</span>
+          <span class="action-val" id="dev-freq">--</span>
+        </button>
+        <button class="action" onclick="openSetup('utc')">
+          <span class="ico sq gray">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </span>
+          <span>Time zone</span>
+          <span class="action-val" id="dev-utc">--</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="group needs-link">
+      <div class="card rows">
+        <label class="row switch-row hidden" id="row-pair">
+          <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5z"/></svg></i>
+            <span>Pairing code<span class="sub" id="dev-pair-sub"></span></span></span>
+          <span class="switch"><input type="checkbox" id="sw-pair" onchange="togglePairing(this)"><span></span></span>
+        </label>
+      </div>
+      <div class="card action-list" style="margin-top:10px">
+        <button class="action hidden" id="btn-dev-forget" onclick="forgetPhones()">
+          <span class="ico sq red">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M4 4l16 16"/></svg>
+          </span>
+          <span>Forget paired phones<span class="sub">GLYPH asks for a new code next time</span></span>
+        </button>
+      </div>
+      <div class="group-foot">With pairing on, the link is encrypted and only one phone can use GLYPH at a time.</div>
+    </section>
 
     <section class="group">
       <div class="group-head"><span>Team channel</span></div>
@@ -620,6 +685,90 @@
   <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
 </nav>
 
+<!-- First setup of a GLYPH, and later edits of one setting (glyph-device.js). -->
+<div class="setup" id="setup" aria-hidden="true" role="dialog" aria-label="Set up GLYPH">
+  <div class="setup-top">
+    <button class="setup-link" id="setup-back" type="button" onclick="setupBack()">Later</button>
+    <div class="setup-dots" id="setup-dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <span class="setup-link" aria-hidden="true"></span>
+  </div>
+
+  <div class="setup-body">
+    <section class="setup-step" data-step="welcome">
+      <img src="logo.svg" alt="" class="setup-logo">
+      <h2>Set up your GLYPH</h2>
+      <p>Give it a name, pick its language, the radio band of your country and your time zone. It takes a minute, and you can change any of it later.</p>
+    </section>
+
+    <section class="setup-step" data-step="name">
+      <h2>What’s your name?</h2>
+      <p>GLYPH signs every message with it, so your team knows who is talking.</p>
+      <input type="text" id="setup-name" class="setup-input" maxlength="16" autocomplete="off"
+             autocapitalize="words" spellcheck="false" placeholder="e.g. MARIO" oninput="onSetupName(this)"
+             onkeydown="if(event.key==='Enter')setupNext()">
+      <div class="setup-hint" id="setup-name-hint">Up to 16 letters, digits, spaces, . _ -</div>
+    </section>
+
+    <section class="setup-step" data-step="lang">
+      <h2>Language</h2>
+      <p>The language of the menus on GLYPH’s screen.</p>
+      <div class="setup-picks" id="setup-langs"></div>
+    </section>
+
+    <section class="setup-step" data-step="freq">
+      <h2>Radio band</h2>
+      <p>Use the band allowed where you are. Everyone on your team needs the same one.</p>
+      <div class="setup-bands" id="setup-freqs">
+        <button type="button" class="band" data-v="868" onclick="pickSetup('freq',868)">
+          <b>868 MHz</b><span>Europe, Africa, Middle East, India</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </button>
+        <button type="button" class="band" data-v="915" onclick="pickSetup('freq',915)">
+          <b>915 MHz</b><span>Americas, Australia, New Zealand</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="setup-step" data-step="utc">
+      <h2>Time zone</h2>
+      <p>GLYPH takes the time from GPS, which is in UTC; this is how far your clock is from it.</p>
+      <div class="setup-utc">
+        <button type="button" class="utc-step" onclick="stepUtc(-1)" aria-label="15 minutes earlier">−</button>
+        <div class="utc-val" id="setup-utc" aria-live="polite">UTC+0:00</div>
+        <button type="button" class="utc-step" onclick="stepUtc(1)" aria-label="15 minutes later">+</button>
+      </div>
+      <button type="button" class="setup-link center" id="setup-utc-phone" onclick="phoneUtcSetup()">Use this phone’s</button>
+    </section>
+
+    <section class="setup-step" data-step="review">
+      <h2>All set?</h2>
+      <p>GLYPH saves these and opens its main menu.</p>
+      <div class="card rows setup-review">
+        <div class="row"><span class="row-label">Name</span><span class="row-value" id="setup-r-name"></span></div>
+        <div class="row"><span class="row-label">Language</span><span class="row-value" id="setup-r-lang"></span></div>
+        <div class="row"><span class="row-label">Radio band</span><span class="row-value" id="setup-r-freq"></span></div>
+        <div class="row"><span class="row-label">Time zone</span><span class="row-value" id="setup-r-utc"></span></div>
+      </div>
+    </section>
+
+    <section class="setup-finish">
+      <div class="setup-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h2>Welcome, <span id="setup-done-name"></span></h2>
+      <p>GLYPH is ready.</p>
+    </section>
+  </div>
+
+  <div class="setup-foot">
+    <div class="setup-error hidden" id="setup-error" role="alert"></div>
+    <button type="button" class="btn primary wide setup-next" id="setup-next" onclick="setupNext()">Continue</button>
+  </div>
+</div>
+
+<!-- While Android pairs with GLYPH (the app starts it, glyph-device.js). -->
+<div class="pair-banner" id="pair-banner" role="status" aria-live="polite">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  <span><b>Pairing with GLYPH</b>Type the 6-digit code shown on its screen when Android asks.</span>
+</div>
+
 <div class="modal-bg" id="custom-modal">
   <div class="modal-box" role="alertdialog" aria-labelledby="modal-title">
     <div class="modal-title" id="modal-title">Info</div>
@@ -674,5 +823,6 @@
 <script src="vendor/leaflet/leaflet.js" defer></script>
 <script src="glyph.js"></script>
 <script src="glyph-books.js"></script>
+<script src="glyph-device.js"></script>
 </body>
 </html>

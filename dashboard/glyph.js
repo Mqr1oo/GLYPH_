@@ -158,6 +158,10 @@ document.getElementById('btn-connect').addEventListener('click', async () => {
     } catch (error) {
         if (error.name === 'NotAllowedError') {
             showAlert("Permission Denied", "Please allow 'Nearby Devices' permission in Chrome settings.");
+        } else if (error.name === 'SecurityError') {
+            // GLYPH wants an encrypted link and the pairing failed or is stale.
+            if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+            showPairHelp('stale');
         } else if (error.name !== 'NotFoundError') {
             showAlert("Connection Error", error.message);
         }
@@ -184,6 +188,7 @@ function onConnected() {
     // Firmware-ul nou raspunde la CMD_STATE cu SYS_VER. Daca nu vine,
     // aparatul e pe o compilare care nu stie comenzile noi.
     armLegacyProbe();
+    if (typeof deviceOnConnected === 'function') deviceOnConnected();
 }
 
 // =====================================================================
@@ -238,6 +243,15 @@ function scheduleReconnect() {
             // device's card did, so ask for its copy and close the hole.
             if (activeSession) setTimeout(requestGapFill, 1200);
         } catch (e) {
+            // A pairing GLYPH no longer accepts will not fix itself by retrying.
+            if (e && e.name === 'SecurityError') {
+                userDisconnected = true;
+                stopReconnect();
+                document.getElementById('link-text').innerText = 'Disconnected';
+                if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+                showPairHelp('stale');
+                return;
+            }
             scheduleReconnect();
         }
     }, delay);
@@ -301,6 +315,7 @@ function onDisconnected() {
     // Mesajele ramase in asteptare nu mai pot fi confirmate.
     for (const [id, rec] of pendingTx) { clearTimeout(rec.timer); setMsgStatus(id, 'unknown'); }
     pendingTx.clear();
+    if (typeof deviceOnDisconnected === 'function') deviceOnDisconnected();
 }
 
 // Comenzile catre aparat nu au sens fara legatura. Se sting vizibil, in loc
@@ -385,7 +400,13 @@ function handleIncomingData(event) {
 
     // Dovada ca aparatul vorbeste. Fara ea, tacerea unui aparat lent ar fi
     // confundata cu un firmware vechi.
-    if (val.startsWith("SYS_")) noteDeviceSpoke();
+    if (val.startsWith("SYS_")) {
+        noteDeviceSpoke();
+        // The ongoing notification of the Android app follows the device.
+        if (typeof scheduleLive === 'function') scheduleLive();
+        // Setup, settings, pairing and trip lines: glyph-device.js.
+        if (typeof deviceLine === 'function' && deviceLine(val)) return;
+    }
 
     if (val.startsWith("SYS_TIME:")) { document.getElementById('val-time').innerText = val.split("SYS_TIME:")[1]; return; }
     if (val.startsWith("SYS_BATT:")) {
