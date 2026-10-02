@@ -158,6 +158,10 @@ document.getElementById('btn-connect').addEventListener('click', async () => {
     } catch (error) {
         if (error.name === 'NotAllowedError') {
             showAlert("Permission Denied", "Please allow 'Nearby Devices' permission in Chrome settings.");
+        } else if (error.name === 'SecurityError') {
+            // GLYPH wants an encrypted link and the pairing failed or is stale.
+            if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+            showPairHelp('stale');
         } else if (error.name !== 'NotFoundError') {
             showAlert("Connection Error", error.message);
         }
@@ -184,6 +188,7 @@ function onConnected() {
     // Firmware-ul nou raspunde la CMD_STATE cu SYS_VER. Daca nu vine,
     // aparatul e pe o compilare care nu stie comenzile noi.
     armLegacyProbe();
+    if (typeof deviceOnConnected === 'function') deviceOnConnected();
 }
 
 // =====================================================================
@@ -238,6 +243,15 @@ function scheduleReconnect() {
             // device's card did, so ask for its copy and close the hole.
             if (activeSession) setTimeout(requestGapFill, 1200);
         } catch (e) {
+            // A pairing GLYPH no longer accepts will not fix itself by retrying.
+            if (e && e.name === 'SecurityError') {
+                userDisconnected = true;
+                stopReconnect();
+                document.getElementById('link-text').innerText = 'Disconnected';
+                if (bleDevice && bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+                showPairHelp('stale');
+                return;
+            }
             scheduleReconnect();
         }
     }, delay);
@@ -301,6 +315,7 @@ function onDisconnected() {
     // Mesajele ramase in asteptare nu mai pot fi confirmate.
     for (const [id, rec] of pendingTx) { clearTimeout(rec.timer); setMsgStatus(id, 'unknown'); }
     pendingTx.clear();
+    if (typeof deviceOnDisconnected === 'function') deviceOnDisconnected();
 }
 
 // Comenzile catre aparat nu au sens fara legatura. Se sting vizibil, in loc
@@ -385,7 +400,13 @@ function handleIncomingData(event) {
 
     // Dovada ca aparatul vorbeste. Fara ea, tacerea unui aparat lent ar fi
     // confundata cu un firmware vechi.
-    if (val.startsWith("SYS_")) noteDeviceSpoke();
+    if (val.startsWith("SYS_")) {
+        noteDeviceSpoke();
+        // The ongoing notification of the Android app follows the device.
+        if (typeof scheduleLive === 'function') scheduleLive();
+        // Setup, settings, pairing and trip lines: glyph-device.js.
+        if (typeof deviceLine === 'function' && deviceLine(val)) return;
+    }
 
     if (val.startsWith("SYS_TIME:")) { document.getElementById('val-time').innerText = val.split("SYS_TIME:")[1]; return; }
     if (val.startsWith("SYS_BATT:")) {
@@ -931,6 +952,27 @@ function confirmShutdown() {
     );
 }
 
+// Inside the Android app the page is served by the app itself from
+// 127.0.0.1, so it never needed saving for offline: it always was.
+const IN_APP = !!(window.GlyphNative && window.GlyphNative.isApp)
+            || new URLSearchParams(location.search).get('app') === 'android';
+if (IN_APP) document.getElementById('offline-foot').textContent = 'Works with no internet.';
+
+// A newer version of the app has taken over. A reload picks up its code, but
+// it also drops the Bluetooth link and whatever is under way, so it happens
+// only while nothing would be lost; otherwise the new code simply loads the
+// next time GLYPH is opened, or when the app goes to the background idle.
+let updateReady = false;
+function reloadIfIdle() {
+    if (!updateReady) return;
+    const busy = isConnected || reconnectTimer || up || dl || ota || activeSession
+              || routePoints.length;
+    if (!busy) location.reload();
+}
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') reloadIfIdle();
+});
+
 if ('serviceWorker' in navigator) {
     // No controller yet means this is the first visit: the worker is about to
     // save the app on the phone, and nothing needs reloading when it takes over.
@@ -951,15 +993,13 @@ if ('serviceWorker' in navigator) {
             });
         });
     }).catch(()=>{});
-    let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (!hadController) {
-            showToast('Saved on this phone: GLYPH now opens without internet', 'success');
+            if (!IN_APP) showToast('Saved on this phone: GLYPH now opens without internet', 'success');
             return;
         }
-        if (reloaded) return;
-        reloaded = true;
-        location.reload();
+        updateReady = true;
+        reloadIfIdle();
     });
 }
 
@@ -1062,6 +1102,17 @@ function updateDeviceMarker(lat, lng) {
     }).addTo(map);
 }
 
+// Sharp tiles. A phone shows 2-3 device pixels per CSS pixel, so a plain
+// 256 px tile was stretched and every label looked soft. With &scale=2 Google
+// draws the same tile at 512 px with labels twice as big; kept at Leaflet's
+// 256 px it lands at full density, labels at their usual size. A screen with
+// one pixel per pixel gets the plain tile, under half the data.
+const TILE_SCALE = (window.devicePixelRatio || 1) > 1.2 ? '&scale=2' : '';
+const TILE_URLS = {
+    street:    'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}' + TILE_SCALE,
+    satellite: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' + TILE_SCALE
+};
+
 function refreshOnlineNote() {
     document.getElementById('offline-note').classList.toggle('show', !navigator.onLine);
 }
@@ -1083,9 +1134,11 @@ function initMapIfNeeded() {
     // offline at its real size. Without it every tile was opaque, which the
     // browser counts as megabytes against the phone's storage, so very few
     // fitted in the offline map.
-    streetLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    // Zoom 20 is the last level Google draws for both: past it satellite
+    // turns into a "no imagery" square, so the map stops there.
+    streetLayer = L.tileLayer(TILE_URLS.street,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
-    satelliteLayer = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+    satelliteLayer = L.tileLayer(TILE_URLS.satellite,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     applyMapStyle();
 
@@ -1210,6 +1263,206 @@ function toggleMapStyle() {
     applyMapStyle();
     showToast(MAP_STYLES[mapStyle]);
 }
+
+/* ---------- saved map areas ---------- */
+// "Save this area offline" keeps every tile of what the map shows now, from
+// the current zoom down to footpath level, in a cache the service worker
+// never trims (sw.js, SAVED_TILE_CACHE): browsing can push out tiles that
+// were merely seen, never a saved area. The addresses are the ones the map
+// asks for, so with no signal it finds them.
+const SAVED_TILE_CACHE = 'GLYPH-tiles-saved-v1';
+const VIEWED_TILE_CACHE = 'GLYPH-tiles-v2';   // sw.js, TILE_CACHE
+const AREAS_KEY = 'glyph_saved_areas';
+// About 60 MB of streets or 200 MB of satellite at 2x: a valley with its
+// trails, not a country. Wider views save fewer zoom levels.
+const AREA_MAX_TILES = 3000;
+const AREA_DEEPEST = 17;          // paths, huts and streams are all drawn by 17
+const AREA_KB = { street: 20, satellite: 70 };   // typical 2x tile sizes
+let areaJob = null;
+
+function loadAreas() {
+    try { return JSON.parse(localStorage.getItem(AREAS_KEY)) || []; } catch (e) { return []; }
+}
+function storeAreas(list) {
+    try { localStorage.setItem(AREAS_KEY, JSON.stringify(list)); } catch (e) {}
+    refreshAreasRow();
+}
+
+function refreshAreasRow() {
+    const row = document.getElementById('btn-clear-areas');
+    if (!row) return;
+    const list = loadAreas();
+    row.classList.toggle('hidden', !list.length);
+    const tiles = list.reduce((n, a) => n + (a.tiles || 0), 0);
+    document.getElementById('areas-sub').textContent =
+        list.length + (list.length === 1 ? ' area, ' : ' areas, ') + tiles.toLocaleString() + ' map tiles';
+}
+
+function setAreaNote(text, kind) {
+    const el = document.getElementById('area-note');
+    el.textContent = text || '';
+    el.className = 'sheet-note' + (kind ? ' ' + kind : '');
+}
+
+// Tile x/y of a point at zoom z (Web Mercator, the map's own grid).
+function tileXY(lat, lng, z) {
+    const n = 1 << z;
+    const la = Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI / 180;
+    const x = Math.floor((lng + 180) / 360 * n);
+    const y = Math.floor((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n);
+    return { x: Math.max(0, Math.min(n - 1, x)), y: Math.max(0, Math.min(n - 1, y)) };
+}
+
+function areaRange(bounds, z) {
+    const nw = tileXY(bounds.getNorth(), Math.max(-180, bounds.getWest()), z);
+    const se = tileXY(bounds.getSouth(), Math.min(179.9999, bounds.getEast()), z);
+    return { z, x0: nw.x, x1: se.x, y0: nw.y, y1: se.y,
+             count: (se.x - nw.x + 1) * (se.y - nw.y + 1) };
+}
+
+// The zoom levels to save: the current one and as many deeper ones as fit.
+function planArea(bounds, fromZ) {
+    const levels = [];
+    let total = 0;
+    for (let z = fromZ; z <= Math.max(fromZ, AREA_DEEPEST); z++) {
+        const r = areaRange(bounds, z);
+        if (total + r.count > AREA_MAX_TILES) break;
+        levels.push(r);
+        total += r.count;
+    }
+    return { levels, total };
+}
+
+function saveMapArea() {
+    if (!map || areaJob) return;
+    if (!('caches' in window)) { setAreaNote('This phone cannot keep map areas.', 'error'); return; }
+    if (!navigator.onLine) {
+        setAreaNote('Saving an area downloads it, which needs internet. Areas you saved before still work.', 'warn');
+        return;
+    }
+    const layer = isSatellite ? 'satellite' : 'street';
+    const fromZ = Math.max(1, Math.round(map.getZoom()));
+    const plan = planArea(map.getBounds(), fromZ);
+    if (!plan.levels.length) {
+        setAreaNote('This view is too big to save. Zoom in on the area you need, then save it.', 'warn');
+        return;
+    }
+    const lastZ = plan.levels[plan.levels.length - 1].z;
+    const mb = Math.max(1, Math.round(plan.total * AREA_KB[layer] / 1024));
+    showConfirm('Save this area offline?',
+        'GLYPH downloads <b>' + plan.total.toLocaleString() + '</b> map tiles '
+      + '(about <b>' + mb + ' MB</b>), zoom ' + fromZ + ' to ' + lastZ + ', '
+      + (layer === 'satellite' ? 'satellite view' : 'street map') + '.'
+      + (lastZ < AREA_DEEPEST ? '<br><br>For the closest zoom too, zoom in on a smaller area first.' : '')
+      + (navigator.connection && navigator.connection.type === 'cellular'
+            ? '<br><br>You are on mobile data.' : ''),
+        () => runAreaJob(layer, plan));
+}
+
+async function runAreaJob(layer, plan) {
+    const job = { stop: false, done: 0, failed: 0, total: plan.total };
+    areaJob = job;
+    document.getElementById('btn-save-area').disabled = true;
+    setAreaNote('');
+    document.getElementById('area-name').textContent = 'Saving map area…';
+    document.getElementById('area-fill').style.width = '0%';
+    document.getElementById('area-bar').classList.remove('hidden');
+    // Ask the phone not to clear the saved maps when space runs low.
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+    const queue = [];
+    for (const r of plan.levels)
+        for (let x = r.x0; x <= r.x1; x++)
+            for (let y = r.y0; y <= r.y1; y++)
+                queue.push(TILE_URLS[layer].replace('{x}', x).replace('{y}', y).replace('{z}', r.z));
+
+    let saved, seen;
+    try {
+        saved = await caches.open(SAVED_TILE_CACHE);
+        seen = await caches.open(VIEWED_TILE_CACHE);
+    } catch (e) {
+        finishAreaJob(job, 'The phone did not let GLYPH keep map tiles.', 'error');
+        return;
+    }
+
+    const step = async (url) => {
+        if (await saved.match(url, { ignoreVary: true })) return;
+        // A tile already looked at moves over without downloading it again.
+        const old = await seen.match(url, { ignoreVary: true });
+        if (old) { await saved.put(url, old); return; }
+        // no-store: the service worker lets it through, so it is not also
+        // kept a second time among the viewed tiles.
+        const res = await fetchWithin(url, { mode: 'cors', cache: 'no-store' }, 20000);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        await saved.put(url, res);
+    };
+
+    let next = 0, lastPaint = 0;
+    const paint = () => {
+        document.getElementById('area-fill').style.width = (job.done * 100 / job.total).toFixed(1) + '%';
+        document.getElementById('area-name').textContent =
+            'Saving map area: ' + job.done.toLocaleString() + ' / ' + job.total.toLocaleString();
+    };
+    const worker = async () => {
+        while (!job.stop && next < queue.length) {
+            const url = queue[next++];
+            try { await step(url); }
+            catch (e) {
+                job.failed++;
+                // Gone offline, or the phone is out of space: no point going on.
+                if (e && e.name === 'QuotaExceededError') job.stop = 'full';
+                else if (!navigator.onLine) job.stop = 'offline';
+            }
+            job.done++;
+            const now = performance.now();
+            if (now - lastPaint > 150) { lastPaint = now; paint(); }
+        }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    paint();
+
+    // Deleted from Settings while it ran: nothing of it is left to list.
+    if (job.cleared) { finishAreaJob(job, '', ''); return; }
+    const kept = job.done - job.failed;
+    if (kept > 0) {
+        const b = map.getBounds();
+        const list = loadAreas();
+        list.push({ n: +b.getNorth().toFixed(5), s: +b.getSouth().toFixed(5),
+                    e: +b.getEast().toFixed(5), w: +b.getWest().toFixed(5),
+                    z0: plan.levels[0].z, z1: plan.levels[plan.levels.length - 1].z,
+                    layer, tiles: kept, at: Date.now() });
+        storeAreas(list);
+    }
+    const k = kept.toLocaleString();
+    if (job.stop === true) finishAreaJob(job, 'Stopped. The ' + k + ' tiles saved so far work offline.', 'warn');
+    else if (job.stop === 'full') finishAreaJob(job, 'The phone is out of space. ' + k + ' tiles were kept.', 'error');
+    else if (job.stop === 'offline') finishAreaJob(job, 'The connection dropped. ' + k + ' tiles were kept; save again to finish.', 'warn');
+    else if (job.failed) finishAreaJob(job, 'Saved, except ' + job.failed + ' tiles that did not download. Save again to fill them in.', 'warn');
+    else finishAreaJob(job, 'Saved. This area now opens with no signal.', 'ok');
+}
+
+function finishAreaJob(job, text, kind) {
+    if (areaJob === job) areaJob = null;
+    document.getElementById('area-bar').classList.add('hidden');
+    document.getElementById('btn-save-area').disabled = false;
+    setAreaNote(text, kind);
+}
+
+function cancelMapArea() { if (areaJob) areaJob.stop = true; }
+
+function clearMapAreas() {
+    showConfirm('Delete saved map areas?',
+        'The map keeps working, but those places will need internet again. '
+      + 'Places you have only looked at stay until newer ones push them out.',
+        async () => {
+            if (areaJob) { areaJob.stop = true; areaJob.cleared = true; }
+            try { await caches.delete(SAVED_TILE_CACHE); } catch (e) {}
+            storeAreas([]);
+            showToast('Saved map areas deleted', 'success');
+        });
+}
+
+refreshAreasRow();
 
 function undoLastPoint() {
     if (!routePoints.length) { showToast('Nothing to undo', 'warning'); return; }
@@ -1351,35 +1604,85 @@ function sendPinOverLora(latlng) {
 }
 
 /* ---------- rutare automata (are nevoie de internet) ---------- */
-async function geocodeAddress(query) {
-    try {
-        const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&q='
-            + encodeURIComponent(query) + '&limit=1');
-        const d = await r.json();
-        if (d && d.length) return { lat: parseFloat(d[0].lat), lng: parseFloat(d[0].lon) };
-        return null;
-    } catch (e) { return null; }
+// Address search (Nominatim) and routing (OSRM) are online services. With no
+// signal they fail at once, with a bad one they can hang, so every request
+// has a time limit and the outcome stays written under the button: a toast
+// is gone before it is read.
+function setRouteNote(text, kind) {
+    const el = document.getElementById('route-note');
+    el.textContent = text || '';
+    el.className = 'sheet-note' + (kind ? ' ' + kind : '');
 }
 
+// Why an online service failed, said so that the next step is obvious.
+function serviceFailNote(what, err) {
+    if (!navigator.onLine || (err && err.name === 'TypeError')) {
+        return what + ' needs internet, and there is none right now. You can still draw '
+             + 'the route by tapping the map.';
+    }
+    if (err && err.name === 'AbortError') {
+        return what + ' did not answer in time. The connection may be too weak; try again, '
+             + 'or draw the route by tapping the map.';
+    }
+    return what + ' is not available right now (' + (err && err.message || 'no answer')
+         + '). Try again in a minute.';
+}
+
+async function geocodeAddress(query) {
+    const r = await fetchWithin('https://nominatim.openstreetmap.org/search?format=json&q='
+        + encodeURIComponent(query) + '&limit=1', {}, 12000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (d && d.length) return { lat: parseFloat(d[0].lat), lng: parseFloat(d[0].lon) };
+    return null;
+}
+
+let routing = false;
+
 async function calculateRoute() {
-    if (!navigator.onLine) { showToast('You are offline', 'error'); return; }
+    if (routing) return;
     const a = document.getElementById('start-location').value.trim();
     const b = document.getElementById('end-location').value.trim();
-    if (!a || !b) { showToast('Enter both places', 'warning'); return; }
+    if (!a || !b) { setRouteNote('Enter both places.', 'warn'); return; }
+    if (!navigator.onLine) { setRouteNote(serviceFailNote('Address search'), 'error'); return; }
 
-    showToast('Looking up places…');
-    const sc = await geocodeAddress(a);
-    const ec = await geocodeAddress(b);
-    if (!sc || !ec) { showToast('Could not find one of the places', 'error'); return; }
-
+    const btn = document.getElementById('btn-calc-route');
+    routing = true;
+    btn.disabled = true;
     try {
+        // One after the other: Nominatim asks for at most one request a second.
+        setRouteNote('Looking up places…');
+        let sc, ec;
+        try {
+            sc = await geocodeAddress(a);
+            ec = sc && await geocodeAddress(b);
+        } catch (e) {
+            setRouteNote(serviceFailNote('Address search', e), 'error');
+            return;
+        }
+        if (!sc || !ec) {
+            setRouteNote('Could not find "' + (sc ? b : a) + '". Try a town, a peak or a hut name.', 'error');
+            return;
+        }
+
+        setRouteNote('Finding the route…');
         const url = 'https://router.project-osrm.org/route/v1/driving/'
             + sc.lng + ',' + sc.lat + ';' + ec.lng + ',' + ec.lat
             + '?overview=full&geometries=geojson';
-        const data = await (await fetch(url)).json();
+        let data;
+        try {
+            const r = await fetchWithin(url, {}, 15000);
+            if (!r.ok && r.status !== 400) throw new Error('HTTP ' + r.status);
+            data = await r.json();
+        } catch (e) {
+            setRouteNote(serviceFailNote('The routing service', e), 'error');
+            return;
+        }
 
+        // When it cannot link the places OSRM answers 400 with a code
+        // (NoRoute, NoSegment) instead of routes.
         if (!data.routes || !data.routes.length) {
-            showToast('No route found', 'error');
+            setRouteNote('No route between those two places.', 'error');
             return;
         }
 
@@ -1395,9 +1698,11 @@ async function calculateRoute() {
         });
         updateMapVisuals();
         map.fitBounds(mainPolyline.getBounds(), { padding: [40, 40] });
+        setRouteNote('');
         showToast('Route ready', 'success');
-    } catch (e) {
-        showToast('Routing service unavailable', 'error');
+    } finally {
+        routing = false;
+        btn.disabled = false;
     }
 }
 
@@ -2748,7 +3053,7 @@ function otaSlotBlocked() {
         showAlert('This GLYPH cannot update itself yet',
             'The firmware it runs (<b>' + escapeHtml(deviceVersion || '?') + '</b>) is '
           + 'older than updates over Wi-Fi, so it would not understand the request.'
-          + '<br><br><b>It needs a cable once.</b> Open the flasher page on a computer, '
+          + '<br><br><b>It needs a cable once.</b> On a computer open ' + FLASHER_LINK + ', '
           + 'connect GLYPH over USB and write the published build. From then on it '
           + 'updates itself.');
         return true;
@@ -2757,7 +3062,7 @@ function otaSlotBlocked() {
     showAlert('This device cannot update itself',
         'Its partition table has a single application slot, so there is '
       + 'nowhere to write an update except over the firmware that is running.'
-      + '<br><br>Flash it once over USB from the flasher page with the current '
+      + '<br><br>Flash it once over USB from ' + FLASHER_LINK + ' with the current '
       + 'build - it carries the two-slot table - and from then on GLYPH updates '
       + 'itself over Wi-Fi.');
     return true;
@@ -3014,11 +3319,42 @@ function noteUnknownCommand(name) {
 // e oricum partea inceata.
 // firmware.bin (~4 MB, contopit) e pentru cablu si il foloseste pagina de
 // flash, nu aplicatia. Aplicatia trimite aparatul dupa imaginea de aplicatie.
-const FW_APP_URL  = '../flasher/firmware.app.bin';   // Wi-Fi, ~1,4 MB
-const FW_META_URL = '../flasher/firmware.json';
+//
+// The page is not always on the site. The Android app serves its own copy
+// from 127.0.0.1, with no flasher folder next to it, and a developer may
+// serve it from localhost; neither is an address GLYPH can download from.
+// Off the site, firmware therefore comes from the site's full address.
+const SITE_ORIGIN = 'https://mqr1oo.github.io';
+const SITE_ROOT   = SITE_ORIGIN + '/GLYPH_/';
+function siteUrl(path) {
+    return location.origin === SITE_ORIGIN ? new URL('../' + path, location.href).href
+                                           : SITE_ROOT + path;
+}
+const FW_APP_URL  = siteUrl('flasher/firmware.app.bin');   // Wi-Fi, ~1,4 MB
+const FW_META_URL = siteUrl('flasher/firmware.json');
+const FLASHER_URL = siteUrl('flasher/');
+// The flasher needs a computer, so the hint shows an address worth typing.
+const FLASHER_LINK = '<a href="' + FLASHER_URL + '" target="_blank" rel="noopener">'
+                   + FLASHER_URL.replace(/^https:\/\//, '') + '</a>';
+
+// A request with no answer must not hang a button: with one bar of signal a
+// fetch can wait for minutes before it fails.
+async function fetchWithin(url, opts, ms) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+        return await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 let deviceVersion = null;    // ce ruleaza aparatul acum
 let siteFirmware  = null;    // ce e publicat pe site
+// Why siteFirmware is null: 'offline' (no answer at all) or 'missing' (the
+// site answered without a usable firmware.json).
+let siteFirmwareErr = null;
+let siteFirmwareLoading = null;
 
 // =====================================================================
 // FIRMWARE PREA VECHI PENTRU CE CERE APLICATIA
@@ -3078,7 +3414,7 @@ const LEGACY_HTML =
     'The GLYPH you are connected to is running a firmware build made before '
   + 'these features existed, so it does not understand the commands the app '
   + 'is sending. Nothing is broken — the device simply cannot do it yet.'
-  + '<br><br><b>It needs a cable once.</b> Open the flasher page on a computer, '
+  + '<br><br><b>It needs a cable once.</b> On a computer open ' + FLASHER_LINK + ', '
   + 'connect GLYPH over USB and write <code>firmware.bin</code>. From then on '
   + 'routes and updates work without it.';
 
@@ -3141,20 +3477,24 @@ function compareVersions(devVer, siteVer) {
     return a < b ? -1 : (a > b ? 1 : 0);
 }
 
-async function loadSiteFirmwareInfo() {
-    // Deschisa direct de pe disc (file://), pagina nu are un site de unde
-    // sa citeasca. Nu incercam: fetch ar arunca oricum, si ar lasa in
-    // consola o eroare care arata ca o defectiune, desi nu e.
-    if (location.protocol === 'file:') { siteFirmware = null; renderFirmwareState(); return; }
-    try {
-        const r = await fetch(FW_META_URL, { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        siteFirmware = await r.json();
-    } catch (e) {
-        siteFirmware = null;
-    }
+function loadSiteFirmwareInfo() {
+    if (siteFirmwareLoading) return siteFirmwareLoading;
+    siteFirmwareLoading = (async () => {
+        try {
+            const r = await fetchWithin(FW_META_URL, { cache: 'no-store' }, 8000);
+            if (!r.ok) { siteFirmware = null; siteFirmwareErr = 'missing'; return; }
+            siteFirmware = await r.json();
+            siteFirmwareErr = null;
+        } catch (e) {
+            siteFirmware = null;
+            siteFirmwareErr = e instanceof SyntaxError ? 'missing' : 'offline';
+        }
+    })().finally(() => { siteFirmwareLoading = null; renderFirmwareState(); });
     renderFirmwareState();
+    return siteFirmwareLoading;
 }
+// Opened with no signal, the check runs again once there is one.
+window.addEventListener('online', () => { if (!siteFirmware) loadSiteFirmwareInfo(); });
 
 function renderFirmwareState() {
     const box = document.getElementById('fw-state');
@@ -3174,9 +3514,15 @@ function renderFirmwareState() {
                 : otaSlotOk === false
                 ? 'This device has a single application partition and cannot update '
                   + 'itself. Flash once over USB with the two-slot table.'
+                : siteFirmwareLoading
+                ? 'Checking the version published on the site&hellip;'
+                : siteFirmwareErr === 'offline'
+                ? 'No internet, so the published version cannot be checked. Updates '
+                  + 'need a connection; everything else works without one.'
                 : 'Could not read the version published on the site, so there is '
                   + 'nothing to compare against.') + '</div>';
-        if (btn) btn.disabled = true;
+        // With no signal the button stays usable: tapping it asks again.
+        if (btn) btn.disabled = !isConnected || !!siteFirmwareLoading || siteFirmwareErr !== 'offline';
         return;
     }
 
@@ -3229,20 +3575,14 @@ function renderFirmwareState() {
 // aparat care intra in retea, sterge partitia si abia apoi descopera un 404
 // costa un minut si o repornire degeaba.
 async function checkPublishedImage() {
-    const url = new URL(FW_APP_URL, location.href).href;
-    if (!/^https?:/.test(url)) {
-        return { ok: false, why: 'This page is open from a file, so there is no address '
-               + 'GLYPH could download from. Open the app from the site instead.' };
-    }
-    if (/^https?:\/\/(localhost|127\.|\[::1\])/.test(url)) {
-        return { ok: false, why: 'The app is open from <code>localhost</code>, which GLYPH '
-               + 'cannot reach. Open it from the published site.' };
-    }
+    const url = FW_APP_URL;
     let r;
     try {
-        r = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+        r = await fetchWithin(url, { method: 'HEAD', cache: 'no-store' }, 10000);
     } catch (e) {
-        return { ok: false, why: 'Could not reach ' + escapeHtml(url) };
+        return { ok: false, why: 'The phone could not reach ' + escapeHtml(url.replace(/^https:\/\//, ''))
+               + '. Checking the published build needs internet on the phone, and '
+               + 'GLYPH needs a Wi-Fi network with internet to download it.' };
     }
     if (r.status === 404) {
         return { ok: false, why: 'The site has no <code>firmware.app.bin</code>. Run '
@@ -3253,7 +3593,10 @@ async function checkPublishedImage() {
     // GitHub Pages gzips the file for a browser, and Content-Length is then
     // the COMPRESSED size (1.6 MB arrives as ~1 MB). The device asks for the
     // file uncompressed, so only an uncompressed length can be compared.
-    const enc = (r.headers.get('content-encoding') || 'identity').toLowerCase();
+    // Asked from another origin (the Android app), the site does not let the
+    // page read Content-Encoding at all: the length is then unknown.
+    const sameOrigin = new URL(url).origin === location.origin;
+    const enc = (r.headers.get('content-encoding') || (sameOrigin ? 'identity' : '')).toLowerCase();
     const len = enc === 'identity'
               ? (parseInt(r.headers.get('content-length') || '', 10) || 0) : 0;
     const want = siteFirmware.app_size || 0;
@@ -3278,7 +3621,13 @@ async function updateFromSite() {
     }
     if (otaSlotBlocked()) return;
     if (ota) { showToast('An update is already running', 'warning'); return; }
-    if (!siteFirmware) { showToast('No firmware published on the site', 'error'); return; }
+    // Opened with no signal: maybe there is one now.
+    if (!siteFirmware) await loadSiteFirmwareInfo();
+    if (!siteFirmware) {
+        showToast(siteFirmwareErr === 'offline' ? 'No internet: cannot reach the update site'
+                                                : 'No firmware published on the site', 'error');
+        return;
+    }
 
     showToast('Checking the published build…');
     const chk = await checkPublishedImage();
