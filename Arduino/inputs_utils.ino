@@ -21,8 +21,7 @@ bool processVirtualCommand(String cmd) {
         myName = "username";
         prefs.putString("name", myName);
 
-        timeOffset = 2; 
-        prefs.putInt("gmt", timeOffset);
+        setUtcMinutes(120);
 
         currentState = PAGE_MENU_MAIN;
         fullRefreshNeeded = false;
@@ -33,6 +32,7 @@ bool processVirtualCommand(String cmd) {
     }
 
     if (handlePairCommand(cmd)) return true;
+    if (handleSetupCommand(cmd)) return true;
 
     if (cmd.startsWith("CMD_PWR:")) {
         int mode = cmd.substring(8).toInt();
@@ -117,7 +117,9 @@ bool processVirtualCommand(String cmd) {
         notifyPhone("SYS_BUF:" + String(bleUploadChunkBytes())); delay(BLE_NOTIFY_GAP_MS);
         // What this build can do beyond the basics, so the app shows only
         // what will work: books in /books, deleting files, route fit view.
-        notifyPhone("SYS_CAPS:books|rm|routefit"); delay(BLE_NOTIFY_GAP_MS);
+        // setup/cfg: CMD_SETUP and the settings commands (glyph_setup.ino);
+        // clock: CMD_TIME; pair: CMD_PAIR, CMD_FORGET (ble_phone.ino).
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -127,6 +129,13 @@ bool processVirtualCommand(String cmd) {
         } else {
             notifyPhone("SYS_RECFILE:");
         }
+        delay(BLE_NOTIFY_GAP_MS);
+        // The wizard page, the settings and pairing; then the end marker, so
+        // the app knows the whole answer arrived.
+        sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
+        sendCfg();             delay(BLE_NOTIFY_GAP_MS);
+        sendPairState();       delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_STATE_END");
         return true;
     }
 
@@ -221,9 +230,8 @@ void processInitInput(String inputStr) {
     }
     else if (currentState == PAGE_INIT_TIME) {
     int offset = inputStr.toInt();
-    if (offset >= -12 && offset <= 14) { 
-        timeOffset = offset; 
-        prefs.putInt("gmt", timeOffset); 
+    if (offset >= -12 && offset <= 14) {
+        setUtcMinutes(offset * 60);
         currentState = PAGE_MENU_MAIN;
         fullRefreshNeeded = true;
         requestUIUpdate = true; 
@@ -341,8 +349,8 @@ void handleUtcOffsetButtons(bool pA, bool pB, bool pC) {
         if (tempTimeSelection < 14) tempTimeSelection++;
         requestUIUpdate = true; fullRefreshNeeded = false;
     } else if (pB) {
-        timeOffset = tempTimeSelection;
-        prefs.putInt("gmt", timeOffset);
+        // Whole hours from the buttons; the app can set minutes too.
+        setUtcMinutes(tempTimeSelection * 60);
         currentState = PAGE_MENU_MAIN;
         fullRefreshNeeded = false;
         requestUIUpdate = true;

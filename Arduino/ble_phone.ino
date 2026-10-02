@@ -546,6 +546,8 @@ void checkBLEInput() {
         introMode = false;
     }
 
+    serviceSetup(oldDeviceConnected && deviceConnected);
+
     // Drain everything that arrived since the last pass, oldest first.
     for (int k = 0; k < BLE_RX_SLOTS; k++) {
         char localBuf[BLE_RX_BUF_SIZE];

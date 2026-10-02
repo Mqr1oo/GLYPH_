@@ -838,8 +838,10 @@ void drawPairingOverlay() {
         t = tr_enter_code[currentLang];
         u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, by + 76);
         u8g2Fonts.print(t);
-    } else if (blePairNotice != 0) {
-        const char *t = blePairNotice > 0 ? tr_paired[currentLang] : tr_pair_failed[currentLang];
+    } else if (blePairNotice != 0 || uiNoticeUntil != 0) {
+        String note = blePairNotice > 0 ? String(tr_paired[currentLang])
+                    : blePairNotice < 0 ? String(tr_pair_failed[currentLang]) : uiNoticeText;
+        const char *t = note.c_str();
         u8g2Fonts.setFont(u8g2_font_helvB12_tf);
         int bw = u8g2Fonts.getUTF8Width(t) + 32, bh = 34, bx = (w - bw) / 2, by = (h - bh) / 2;
         display.fillRoundRect(bx, by, bw, bh, 8, GxEPD_BLACK);

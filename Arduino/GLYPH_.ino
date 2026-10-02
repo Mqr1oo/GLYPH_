@@ -156,7 +156,13 @@ volatile unsigned long lastPhysicalMovement = 0;
 Preferences prefs;
 RTC_DATA_ATTR int currentLang = 1; 
 RTC_DATA_ATTR float currentFreq = 868.0; 
-RTC_DATA_ATTR int timeOffset = 2; 
+RTC_DATA_ATTR int timeOffset = 2;
+// The minutes of a half- or quarter-hour zone (+5:30 is 5 and 30, -3:30 is
+// -3 and -30): both parts carry the sign.
+RTC_DATA_ATTR int timeOffsetMin = 0;
+// A short message over the current page (glyph_setup.ino, showNotice).
+String uiNoticeText = "";
+unsigned long uiNoticeUntil = 0;
 RTC_DATA_ATTR bool useAmPmFormat = false; 
 String myName = ""; 
 String myTeam = "ALPHA"; 
@@ -507,7 +513,14 @@ void setup() {
     String savedVersion = prefs.getString("version", "");
     currentLang = prefs.getInt("lang", 1); 
     currentFreq = prefs.getFloat("freq", 868.0); 
-    timeOffset = prefs.getInt("gmt", 2); 
+    timeOffset = prefs.getInt("gmt", 2);
+    // Minutes east of UTC, saved by firmware 03.10.26.3 and later; whole
+    // hours ("gmt") before that.
+    {
+        int m = prefs.getInt("utcm", timeOffset * 60);
+        timeOffset = m / 60;
+        timeOffsetMin = m % 60;
+    }
     useAmPmFormat = prefs.getBool("ampm", false); 
     tempTimeSelection = timeOffset;
     myName = prefs.getString("name", "");

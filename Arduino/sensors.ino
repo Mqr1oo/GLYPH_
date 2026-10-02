@@ -66,6 +66,7 @@ void sensorTask(void * pvParameters) {
 
         if (millis() - lastSlowSensorTick > 1000) {
             lastSlowSensorTick = millis();
+            bool gpsGaveTime = false;
 
             if (gps_ok && currentPowerMode != STEALTH_MODE) {
                 if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(30)) == pdTRUE) {
@@ -77,6 +78,7 @@ void sensorTask(void * pvParameters) {
                         gpsTimeValid = myGNSS.getTimeValid();
 
                         if (gpsTimeValid) {
+                            gpsGaveTime = true;
                             gpsYear   = myGNSS.getYear();
                             gpsMonth  = myGNSS.getMonth();
                             gpsDay    = myGNSS.getDay();
@@ -104,6 +106,10 @@ void sensorTask(void * pvParameters) {
                     xSemaphoreGive(i2cMutex);
                 }
             }
+
+            // GPS time sets the system clock; without it the system clock
+            // (kept through deep sleep, set by the phone) stands in.
+            serviceClock(gpsGaveTime);
 
             if (sht_ok) {
                 if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(30)) == pdTRUE) {

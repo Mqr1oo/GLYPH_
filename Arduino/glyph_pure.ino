@@ -43,8 +43,12 @@ void getLocalDateTime(int &year, int &month, int &day,
     month  = gpsMonth;
     day    = gpsDay;
     hour   = gpsHour + timeOffset;
-    minute = gpsMinute % 60;
+    minute = gpsMinute % 60 + timeOffsetMin;
     second = gpsSecond % 60;
+
+    // A zone with minutes (+5:30, -3:30) can move the hour too.
+    while (minute < 0)  { minute += 60; hour--; }
+    while (minute > 59) { minute -= 60; hour++; }
 
     if (month < 1 || month > 12) month = 1;
     if (day < 1) day = 1;
@@ -67,6 +71,19 @@ void getLocalDateTime(int &year, int &month, int &day,
             if (month > 12) { month = 1; year++; }
         }
     }
+}
+
+// Seconds since 1970-01-01 UTC for a UTC date and time (proleptic
+// Gregorian; Howard Hinnant's days_from_civil). Sets the system clock from
+// GPS without depending on mktime() and the TZ environment.
+long long epochFromUtc(int y, int m, int d, int hh, int mm, int ss) {
+    y -= m <= 2;
+    const long long era = (y >= 0 ? y : y - 399) / 400;
+    const long long yoe = y - era * 400;
+    const long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const long long days = era * 146097 + doe - 719468;
+    return days * 86400LL + hh * 3600LL + mm * 60LL + ss;
 }
 
 String formatLocalTime() {
