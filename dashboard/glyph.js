@@ -931,6 +931,27 @@ function confirmShutdown() {
     );
 }
 
+// Inside the Android app the page is served by the app itself from
+// 127.0.0.1, so it never needed saving for offline: it always was.
+const IN_APP = !!(window.GlyphNative && window.GlyphNative.isApp)
+            || new URLSearchParams(location.search).get('app') === 'android';
+if (IN_APP) document.getElementById('offline-foot').textContent = 'Works with no internet.';
+
+// A newer version of the app has taken over. A reload picks up its code, but
+// it also drops the Bluetooth link and whatever is under way, so it happens
+// only while nothing would be lost; otherwise the new code simply loads the
+// next time GLYPH is opened, or when the app goes to the background idle.
+let updateReady = false;
+function reloadIfIdle() {
+    if (!updateReady) return;
+    const busy = isConnected || reconnectTimer || up || dl || ota || activeSession
+              || routePoints.length;
+    if (!busy) location.reload();
+}
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') reloadIfIdle();
+});
+
 if ('serviceWorker' in navigator) {
     // No controller yet means this is the first visit: the worker is about to
     // save the app on the phone, and nothing needs reloading when it takes over.
@@ -951,15 +972,13 @@ if ('serviceWorker' in navigator) {
             });
         });
     }).catch(()=>{});
-    let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (!hadController) {
-            showToast('Saved on this phone: GLYPH now opens without internet', 'success');
+            if (!IN_APP) showToast('Saved on this phone: GLYPH now opens without internet', 'success');
             return;
         }
-        if (reloaded) return;
-        reloaded = true;
-        location.reload();
+        updateReady = true;
+        reloadIfIdle();
     });
 }
 
@@ -2748,7 +2767,7 @@ function otaSlotBlocked() {
         showAlert('This GLYPH cannot update itself yet',
             'The firmware it runs (<b>' + escapeHtml(deviceVersion || '?') + '</b>) is '
           + 'older than updates over Wi-Fi, so it would not understand the request.'
-          + '<br><br><b>It needs a cable once.</b> Open the flasher page on a computer, '
+          + '<br><br><b>It needs a cable once.</b> On a computer open ' + FLASHER_LINK + ', '
           + 'connect GLYPH over USB and write the published build. From then on it '
           + 'updates itself.');
         return true;
@@ -2757,7 +2776,7 @@ function otaSlotBlocked() {
     showAlert('This device cannot update itself',
         'Its partition table has a single application slot, so there is '
       + 'nowhere to write an update except over the firmware that is running.'
-      + '<br><br>Flash it once over USB from the flasher page with the current '
+      + '<br><br>Flash it once over USB from ' + FLASHER_LINK + ' with the current '
       + 'build - it carries the two-slot table - and from then on GLYPH updates '
       + 'itself over Wi-Fi.');
     return true;
@@ -3014,11 +3033,42 @@ function noteUnknownCommand(name) {
 // e oricum partea inceata.
 // firmware.bin (~4 MB, contopit) e pentru cablu si il foloseste pagina de
 // flash, nu aplicatia. Aplicatia trimite aparatul dupa imaginea de aplicatie.
-const FW_APP_URL  = '../flasher/firmware.app.bin';   // Wi-Fi, ~1,4 MB
-const FW_META_URL = '../flasher/firmware.json';
+//
+// The page is not always on the site. The Android app serves its own copy
+// from 127.0.0.1, with no flasher folder next to it, and a developer may
+// serve it from localhost; neither is an address GLYPH can download from.
+// Off the site, firmware therefore comes from the site's full address.
+const SITE_ORIGIN = 'https://mqr1oo.github.io';
+const SITE_ROOT   = SITE_ORIGIN + '/GLYPH_/';
+function siteUrl(path) {
+    return location.origin === SITE_ORIGIN ? new URL('../' + path, location.href).href
+                                           : SITE_ROOT + path;
+}
+const FW_APP_URL  = siteUrl('flasher/firmware.app.bin');   // Wi-Fi, ~1,4 MB
+const FW_META_URL = siteUrl('flasher/firmware.json');
+const FLASHER_URL = siteUrl('flasher/');
+// The flasher needs a computer, so the hint shows an address worth typing.
+const FLASHER_LINK = '<a href="' + FLASHER_URL + '" target="_blank" rel="noopener">'
+                   + FLASHER_URL.replace(/^https:\/\//, '') + '</a>';
+
+// A request with no answer must not hang a button: with one bar of signal a
+// fetch can wait for minutes before it fails.
+async function fetchWithin(url, opts, ms) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+    try {
+        return await fetch(url, Object.assign({}, opts, { signal: ctl.signal }));
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 let deviceVersion = null;    // ce ruleaza aparatul acum
 let siteFirmware  = null;    // ce e publicat pe site
+// Why siteFirmware is null: 'offline' (no answer at all) or 'missing' (the
+// site answered without a usable firmware.json).
+let siteFirmwareErr = null;
+let siteFirmwareLoading = null;
 
 // =====================================================================
 // FIRMWARE PREA VECHI PENTRU CE CERE APLICATIA
@@ -3078,7 +3128,7 @@ const LEGACY_HTML =
     'The GLYPH you are connected to is running a firmware build made before '
   + 'these features existed, so it does not understand the commands the app '
   + 'is sending. Nothing is broken — the device simply cannot do it yet.'
-  + '<br><br><b>It needs a cable once.</b> Open the flasher page on a computer, '
+  + '<br><br><b>It needs a cable once.</b> On a computer open ' + FLASHER_LINK + ', '
   + 'connect GLYPH over USB and write <code>firmware.bin</code>. From then on '
   + 'routes and updates work without it.';
 
@@ -3141,20 +3191,24 @@ function compareVersions(devVer, siteVer) {
     return a < b ? -1 : (a > b ? 1 : 0);
 }
 
-async function loadSiteFirmwareInfo() {
-    // Deschisa direct de pe disc (file://), pagina nu are un site de unde
-    // sa citeasca. Nu incercam: fetch ar arunca oricum, si ar lasa in
-    // consola o eroare care arata ca o defectiune, desi nu e.
-    if (location.protocol === 'file:') { siteFirmware = null; renderFirmwareState(); return; }
-    try {
-        const r = await fetch(FW_META_URL, { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        siteFirmware = await r.json();
-    } catch (e) {
-        siteFirmware = null;
-    }
+function loadSiteFirmwareInfo() {
+    if (siteFirmwareLoading) return siteFirmwareLoading;
+    siteFirmwareLoading = (async () => {
+        try {
+            const r = await fetchWithin(FW_META_URL, { cache: 'no-store' }, 8000);
+            if (!r.ok) { siteFirmware = null; siteFirmwareErr = 'missing'; return; }
+            siteFirmware = await r.json();
+            siteFirmwareErr = null;
+        } catch (e) {
+            siteFirmware = null;
+            siteFirmwareErr = e instanceof SyntaxError ? 'missing' : 'offline';
+        }
+    })().finally(() => { siteFirmwareLoading = null; renderFirmwareState(); });
     renderFirmwareState();
+    return siteFirmwareLoading;
 }
+// Opened with no signal, the check runs again once there is one.
+window.addEventListener('online', () => { if (!siteFirmware) loadSiteFirmwareInfo(); });
 
 function renderFirmwareState() {
     const box = document.getElementById('fw-state');
@@ -3174,9 +3228,15 @@ function renderFirmwareState() {
                 : otaSlotOk === false
                 ? 'This device has a single application partition and cannot update '
                   + 'itself. Flash once over USB with the two-slot table.'
+                : siteFirmwareLoading
+                ? 'Checking the version published on the site&hellip;'
+                : siteFirmwareErr === 'offline'
+                ? 'No internet, so the published version cannot be checked. Updates '
+                  + 'need a connection; everything else works without one.'
                 : 'Could not read the version published on the site, so there is '
                   + 'nothing to compare against.') + '</div>';
-        if (btn) btn.disabled = true;
+        // With no signal the button stays usable: tapping it asks again.
+        if (btn) btn.disabled = !isConnected || !!siteFirmwareLoading || siteFirmwareErr !== 'offline';
         return;
     }
 
@@ -3229,20 +3289,14 @@ function renderFirmwareState() {
 // aparat care intra in retea, sterge partitia si abia apoi descopera un 404
 // costa un minut si o repornire degeaba.
 async function checkPublishedImage() {
-    const url = new URL(FW_APP_URL, location.href).href;
-    if (!/^https?:/.test(url)) {
-        return { ok: false, why: 'This page is open from a file, so there is no address '
-               + 'GLYPH could download from. Open the app from the site instead.' };
-    }
-    if (/^https?:\/\/(localhost|127\.|\[::1\])/.test(url)) {
-        return { ok: false, why: 'The app is open from <code>localhost</code>, which GLYPH '
-               + 'cannot reach. Open it from the published site.' };
-    }
+    const url = FW_APP_URL;
     let r;
     try {
-        r = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+        r = await fetchWithin(url, { method: 'HEAD', cache: 'no-store' }, 10000);
     } catch (e) {
-        return { ok: false, why: 'Could not reach ' + escapeHtml(url) };
+        return { ok: false, why: 'The phone could not reach ' + escapeHtml(url.replace(/^https:\/\//, ''))
+               + '. Checking the published build needs internet on the phone, and '
+               + 'GLYPH needs a Wi-Fi network with internet to download it.' };
     }
     if (r.status === 404) {
         return { ok: false, why: 'The site has no <code>firmware.app.bin</code>. Run '
@@ -3253,7 +3307,10 @@ async function checkPublishedImage() {
     // GitHub Pages gzips the file for a browser, and Content-Length is then
     // the COMPRESSED size (1.6 MB arrives as ~1 MB). The device asks for the
     // file uncompressed, so only an uncompressed length can be compared.
-    const enc = (r.headers.get('content-encoding') || 'identity').toLowerCase();
+    // Asked from another origin (the Android app), the site does not let the
+    // page read Content-Encoding at all: the length is then unknown.
+    const sameOrigin = new URL(url).origin === location.origin;
+    const enc = (r.headers.get('content-encoding') || (sameOrigin ? 'identity' : '')).toLowerCase();
     const len = enc === 'identity'
               ? (parseInt(r.headers.get('content-length') || '', 10) || 0) : 0;
     const want = siteFirmware.app_size || 0;
@@ -3278,7 +3335,13 @@ async function updateFromSite() {
     }
     if (otaSlotBlocked()) return;
     if (ota) { showToast('An update is already running', 'warning'); return; }
-    if (!siteFirmware) { showToast('No firmware published on the site', 'error'); return; }
+    // Opened with no signal: maybe there is one now.
+    if (!siteFirmware) await loadSiteFirmwareInfo();
+    if (!siteFirmware) {
+        showToast(siteFirmwareErr === 'offline' ? 'No internet: cannot reach the update site'
+                                                : 'No firmware published on the site', 'error');
+        return;
+    }
 
     showToast('Checking the published build…');
     const chk = await checkPublishedImage();
