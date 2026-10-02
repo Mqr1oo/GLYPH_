@@ -522,24 +522,8 @@ void handleButtons() {
             bcTriggered = true;
             virt_comboBC = false;
             
-            notifyPhone("[SYS] SOS BROADCASTING!");
-
-            display.setRotation(currentScreenRotation);
-            display.fillScreen(GxEPD_WHITE);
-            display.fillRect(0, 0, display.width(), 20, GxEPD_BLACK);
-            u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-            u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-            u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-            u8g2Fonts.setCursor((display.width() - u8g2Fonts.getUTF8Width("BROADCASTING SOS"))/2, 50);
-            u8g2Fonts.print("BROADCASTING SOS");
-            u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-            u8g2Fonts.setCursor((display.width() - u8g2Fonts.getUTF8Width("FOR 10 SECONDS..."))/2, 80);
-            u8g2Fonts.print("FOR 10 SECONDS...");
-            display.updateWindow(0, 0, display.width(), display.height(), true);
-
             startSosBroadcast();
-
-            requestUIUpdate = true; fullRefreshNeeded = false; pingActivity();
+            pingActivity();
         }
         return; 
     } else { comboBCStart = 0; bcTriggered = false; }
@@ -922,6 +906,12 @@ static int           sosTotalRounds = 0;
 bool sosActive()  { return sosRunning; }
 bool sosArmed()   { return sosRunning || sosStandby; }
 int  sosRounds()  { return sosTotalRounds; }
+// Seconds until the next round while waiting between rounds; 0 otherwise.
+long sosSecondsToNext() {
+    if (!sosStandby) return 0;
+    long ms = (long)(sosNextRepeat - millis());
+    return ms > 0 ? (ms + 999) / 1000 : 0;
+}
 
 void startSosBroadcast() {
     if (currentPowerMode == STEALTH_MODE) {
@@ -956,6 +946,10 @@ void startSosBroadcast() {
 
     notifyPhone("SYS_SOS:1|1");
     notifyPhone("[SYS] SOS BROADCASTING!");
+    // The SOS screen stays up until SOS is stopped (renderSosScreen).
+    requestUIUpdate = true;
+    fullRefreshNeeded = true;
+    pingActivity();
 }
 
 // A repeat carries the position as of now. An hour-old position sends people
@@ -975,6 +969,8 @@ static void restartSosRound() {
     sosPacketCount = 0;
     sosTotalRounds++;
     notifyPhone("SYS_SOS:1|" + String(sosTotalRounds));
+    requestUIUpdate = true;
+    fullRefreshNeeded = false;
 }
 
 void stopSosCompletely() {
@@ -982,6 +978,8 @@ void stopSosCompletely() {
     cancelSosBroadcast(true);
     sosStandby = false;
     sosRepeatIndex = 0;
+    requestUIUpdate = true;
+    fullRefreshNeeded = true;          // off the black SOS screen, cleanly
     notifyPhone("SYS_SOS:0|" + String(sosTotalRounds));
     notifyPhone("[SYS] SOS stopped after " + String(sosTotalRounds) + " rounds");
 }

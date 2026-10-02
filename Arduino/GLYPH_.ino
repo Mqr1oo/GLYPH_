@@ -202,6 +202,14 @@ const char* tr_enter_code[11] = { "SCRIE CODUL PE TELEFON", "TYPE THIS ON THE PH
 const char* tr_confirm_b[11] = { "B: CONFIRMA", "B: CONFIRM", "B: CONFIRMAR", "B: CONFIRMER", "B: BESTAETIGEN", "B: CONFERMA", "B: CONFIRMAR", "B: POTWIERDZ", "B: BEVESTIG", "B: ONAYLA", "B: QUE REN" };
 const char* tr_no_phone[11] = { "NICIUN TELEFON ASOCIAT", "NO PHONE PAIRED", "SIN TELEFONO", "AUCUN TELEPHONE", "KEIN HANDY GEKOPPELT", "NESSUN TELEFONO", "NENHUM TELEFONE", "BRAK TELEFONU", "GEEN TELEFOON", "TELEFON YOK", "WEI PEI DUI" };
 const char* tr_open_link[11] = { "FARA COD: ORICE TELEFON", "NO CODE: ANY PHONE", "SIN CODIGO: CUALQUIERA", "SANS CODE: TOUT TEL.", "OHNE CODE: JEDES HANDY", "SENZA CODICE: TUTTI", "SEM CODIGO: QUALQUER", "BEZ KODU: KAZDY", "ZONDER CODE: ELKE", "KODSUZ: HER TELEFON", "WU MA: REN HE SHOU JI" };
+const char* tr_sos_sending[11] = { "TRANSMITE", "BROADCASTING", "TRANSMITIENDO", "EMISSION", "SENDET", "IN TRASMISSIONE", "TRANSMITINDO", "NADAWANIE", "UITZENDEN", "YAYINLANIYOR", "FA SONG ZHONG" };
+const char* tr_sos_round[11] = { "RUNDA", "ROUND", "RONDA", "TOUR", "RUNDE", "GIRO", "RONDA", "RUNDA", "RONDE", "TUR", "LUN" };
+const char* tr_sos_next[11] = { "URMATORUL APEL IN", "NEXT CALL IN", "PROXIMA LLAMADA EN", "PROCHAIN APPEL DANS", "NAECHSTER RUF IN", "PROSSIMA CHIAMATA TRA", "PROXIMA CHAMADA EM", "NASTEPNE WEZWANIE ZA", "VOLGENDE OPROEP OVER", "SONRAKI CAGRI", "XIA CI HU JIAO" };
+const char* tr_sos_stop[11] = { "ORICE BUTON: OPRESTE", "ANY BUTTON: STOP", "CUALQUIER BOTON: PARAR", "TOUT BOUTON: ARRET", "BELIEBIGE TASTE: STOPP", "QUALSIASI TASTO: STOP", "QUALQUER BOTAO: PARAR", "DOWOLNY PRZYCISK: STOP", "ELKE KNOP: STOP", "HERHANGI TUS: DUR", "REN YI JIAN: TING ZHI" };
+const char* tr_no_fix[11] = { "FARA POZITIE GPS", "NO GPS POSITION", "SIN POSICION GPS", "PAS DE POSITION GPS", "KEINE GPS-POSITION", "NESSUNA POSIZIONE GPS", "SEM POSICAO GPS", "BRAK POZYCJI GPS", "GEEN GPS-POSITIE", "GPS KONUMU YOK", "WU GPS WEI ZHI" };
+const char* tr_sleeping[11] = { "IN REPAUS", "SLEEPING", "EN REPOSO", "EN VEILLE", "SCHLAEFT", "IN RIPOSO", "EM REPOUSO", "USPIONY", "SLAAPT", "UYKUDA", "XIU MIAN" };
+const char* tr_wake_boot[11] = { "APASA BOOT CA SA-L PORNESTI", "PRESS BOOT TO WAKE IT", "PULSA BOOT PARA DESPERTAR", "APPUYEZ BOOT POUR REVEILLER", "BOOT DRUECKEN ZUM WECKEN", "PREMI BOOT PER SVEGLIARE", "PRIMA BOOT PARA ACORDAR", "WCISNIJ BOOT, ABY WYBUDZIC", "DRUK BOOT OM TE WEKKEN", "UYANDIRMAK ICIN BOOT", "AN BOOT HUAN XING" };
+const char* tr_wake_move[11] = { "sau tine un buton / misca-l: max 8 min", "or hold a button / move it: up to 8 min", "o manten un boton / muevelo: hasta 8 min", "ou maintenez un bouton / bougez: 8 min max", "oder Taste halten / bewegen: bis 8 Min", "o tieni un tasto / muovilo: fino a 8 min", "ou segure um botao / mova: ate 8 min", "lub przytrzymaj przycisk / rusz: do 8 min", "of houd een knop / beweeg: tot 8 min", "veya tusu tut / hareket et: 8 dk'ya kadar", "huo an zhu an jian / yi dong: 8 fen zhong" };
 const char* tr_lang[11] = {"LIMBA", "LANGUAGE", "IDIOMA", "LANGUE", "SPRACHE", "LINGUA", "IDIOMA", "JEZYK", "TAAL", "DIL", "YU YAN" };
 const char* tr_gps[11] = { "LIPSA SEMNAL GPS", "NO GPS SIGNAL", "SIN SENAL GPS", "PAS DE SIGNAL GPS", "KEIN GPS-SIGNAL", "NESSUN SEGNALE GPS", "SEM SINAL GPS", "BRAK SYGNALU GPS", "GEEN GPS-SIGNAAL", "GPS SINYALI YOK", "WU GPS XIN HAO" };
 const char* tr_sel_region[11] = { "SELECTEAZA REGIUNEA:", "SELECT REGION:", "SELECCIONE REGION:", "CHOISIR REGION:", "REGION WAEHLEN:", "SELEZIONA REGIONE:", "SELECIONAR REGIAO:", "WYBIERZ REGION:", "KIES REGIO:", "BOLGE SECIN:", "XUAN ZE QU YU:" };
@@ -734,6 +742,13 @@ void loop() {
         }
         sampleBattery();
         checkBatteryCutoff();
+
+        static unsigned long lastSosDraw = 0;
+        if (sosArmed() && !sosActive() && millis() - lastSosDraw > 15000UL) {
+            lastSosDraw = millis();
+            requestUIUpdate = true;
+            fullRefreshNeeded = false;
+        }
 
         // The e-paper only redraws when asked. Without this, a warning drawn
         // once stays on the glass after the condition clears: the low-battery

@@ -15,6 +15,11 @@ static const uint32_t DEEP_SLEEP_INTERVAL_MS = 8UL * 60UL * 1000UL;
 // millisecond of it repeats every 8 minutes of deep sleep.
 static const unsigned long WAKE_CHECK_WINDOW_MS = 2000;
 
+// The e-paper buffer is 128 rows (in the rotation used), but the glass shows
+// 122 of them. Everything is laid out in these 122: the scale bar, the REC
+// pill and the last line of a book page sat in the hidden rows before.
+static const int GLASS_H = 122;
+
 static const uint32_t CPU_MHZ_NORMAL  = 80;
 static const uint32_t CPU_MHZ_SAVING  = 40;
 static const uint32_t CPU_MHZ_STANDBY = 20;

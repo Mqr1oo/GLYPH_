@@ -7,7 +7,7 @@ void showShutdownNotice(const char* line) {
     u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
     u8g2Fonts.setFont(u8g2_font_helvB12_tf);
     int w = u8g2Fonts.getUTF8Width(line);
-    u8g2Fonts.setCursor((display.width() - w) / 2, display.height() / 2);
+    u8g2Fonts.setCursor((display.width() - w) / 2, GLASS_H / 2);
     u8g2Fonts.print(line);
     display.update();
 }
@@ -42,14 +42,36 @@ void stopRecordingSafely() {
 void enterDeepSleep8Min(bool showUI) {
     if (showUI) {
     
-        display.setRotation(currentScreenRotation); 
+        // E-paper keeps this with no power: it is what GLYPH shows while it
+        // sleeps, so it says whose it is and how to wake it.
+        const int w = display.width();
+        display.setRotation(currentScreenRotation);
         display.fillScreen(GxEPD_WHITE);
-        u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
-        u8g2Fonts.setBackgroundColor(GxEPD_WHITE); 
+        display.fillRect(0, 0, w, 44, GxEPD_BLACK);
+        u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+        u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+        u8g2Fonts.setFont(u8g2_font_helvB18_tf);
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width("GLYPH")) / 2, 28);
+        u8g2Fonts.print("GLYPH");
+        if (myName.length()) {
+            u8g2Fonts.setFont(u8g2_font_6x12_tf);
+            u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(myName.c_str())) / 2, 40);
+            u8g2Fonts.print(myName);
+        }
+        u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+        u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
         u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-        int sw = u8g2Fonts.getUTF8Width("SHUTDOWN / SLEEP"); 
-        u8g2Fonts.setCursor((display.width() - sw)/2, display.height()/2); 
-        u8g2Fonts.print("SHUTDOWN / SLEEP");
+        const char *t = tr_sleeping[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, 70);
+        u8g2Fonts.print(t);
+        u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+        t = tr_wake_boot[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, 92);
+        u8g2Fonts.print(t);
+        u8g2Fonts.setFont(u8g2_font_5x7_tf);
+        t = tr_wake_move[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, 108);
+        u8g2Fonts.print(t);
         display.update(); 
     }
 
@@ -146,13 +168,13 @@ void evaluateSleep() {
 
             int rectW = 160; 
             int rectH = 50; 
-            display.fillRoundRect((display.width() - rectW)/2, (display.height() - rectH)/2, rectW, rectH, 8, GxEPD_BLACK);
+            display.fillRoundRect((display.width() - rectW)/2, (GLASS_H - rectH)/2, rectW, rectH, 8, GxEPD_BLACK);
             u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
             u8g2Fonts.setBackgroundColor(GxEPD_BLACK); 
             u8g2Fonts.setFont(u8g2_font_helvB12_tf);
 
             int sw = u8g2Fonts.getUTF8Width(tr_standby[currentLang]); 
-            u8g2Fonts.setCursor((display.width() - sw)/2, (display.height() - rectH)/2 + 30); 
+            u8g2Fonts.setCursor((display.width() - sw)/2, (GLASS_H - rectH)/2 + 30); 
             u8g2Fonts.print(tr_standby[currentLang]);
 
             display.update();
