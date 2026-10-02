@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v10';
+const CACHE_VERSION = 'v11';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -23,6 +23,9 @@ const ASSETS = [
   './icon-512.png',  // FIX: lipsea din lista, iconul mare nu era disponibil offline
   './glyph-books.js',
   './books/index.json',
+  // The privacy page sits one level up, next to the dashboard folder, and the
+  // app shows it in place; kept here so it opens with no signal too.
+  '../privacy.html',
 
   // The map library and the fonts live next to the app now, not on a CDN, so
   // the first launch with no signal has everything. Map tiles are the only
@@ -57,7 +60,8 @@ self.addEventListener('activate', (e) => {
       .then((keys) => Promise.all(
         // TILE_CACHE are versiunea lui si supravietuieste actualizarilor
         // aplicatiei: altfel fiecare update ar arunca harta descarcata.
-        keys.filter((k) => k !== CACHE_NAME && k !== TILE_CACHE).map((k) => caches.delete(k))
+        keys.filter((k) => k !== CACHE_NAME && k !== TILE_CACHE && k !== SAVED_TILE_CACHE)
+          .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
@@ -75,19 +79,72 @@ self.addEventListener('message', (e) => {
 // v2: tiles are fetched with CORS now. v1 held opaque copies, which a CORS
 // request cannot use, so it is dropped on activate.
 const TILE_CACHE = 'GLYPH-tiles-v2';
-const TILE_CACHE_MAX = 3000;   // ~60-90 MB: a few hiking areas at trail zoom
+const TILE_CACHE_MAX = 4000;   // ~80-120 MB of 2x street tiles, less in the hills
+// Areas saved on purpose from the map ("Save this area for offline") live in
+// a cache of their own, filled by the page and never trimmed here: browsing
+// the map can push out tiles that were merely seen, never a saved area. The
+// page keeps it under its own limit and the Files tab clears it.
+const SAVED_TILE_CACHE = 'GLYPH-tiles-saved-v1';
 
 function isTileRequest(url) {
   return /(^|\.)(mt\d\.google\.com|tile\.openstreetmap\.org)$/.test(url.hostname);
 }
 
-// Taierea se face rar si la coada: primele intrate, primele iesite.
+// Taierea se face rar si la coada: primele intrate, primele iesite. Listing
+// thousands of keys after every tile made panning stutter, so it runs once
+// every TRIM_EVERY new tiles.
+const TRIM_EVERY = 50;
+let tilesSinceTrim = 0;
+
 async function trimTileCache() {
   const cache = await caches.open(TILE_CACHE);
   const keys = await cache.keys();
   if (keys.length <= TILE_CACHE_MAX) return;
   const excess = keys.length - TILE_CACHE_MAX;
   for (let i = 0; i < excess; i++) await cache.delete(keys[i]);
+}
+
+function keepViewedTile(req, res) {
+  return caches.open(TILE_CACHE)
+    .then((cache) => cache.put(req, res))
+    .then(() => {
+      if (++tilesSinceTrim < TRIM_EVERY) return;
+      tilesSinceTrim = 0;
+      return trimTileCache();
+    })
+    .catch(() => {});
+}
+
+// A tile from either cache, the saved areas first.
+async function cachedTile(url) {
+  for (const name of [SAVED_TILE_CACHE, TILE_CACHE]) {
+    const cache = await caches.open(name);
+    const hit = await cache.match(url);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+async function tileResponse(req) {
+  const hit = await cachedTile(req);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req);
+    // Only real tiles are kept: an error page saved here would stand in for
+    // the tile for good. An opaque reply (a request made without CORS)
+    // cannot be checked, so it is kept as before.
+    if (res.ok || res.type === 'opaque') keepViewedTile(req, res.clone());
+    return res;
+  } catch (err) {
+    // No signal. Tiles seen before the map switched to high-density ones
+    // were stored without "&scale=2"; a softer tile beats a grey square.
+    const plain = req.url.replace(/&scale=2(?=&|$)/, '');
+    if (plain !== req.url) {
+      const old = await cachedTile(plain);
+      if (old) return old;
+    }
+    return Response.error();
+  }
 }
 
 // Network first, but never wait long for it. With no signal at all fetch
@@ -135,22 +192,7 @@ self.addEventListener('fetch', (e) => {
   try { reqUrl = new URL(req.url); } catch (err) { reqUrl = null; }
 
   if (reqUrl && isTileRequest(reqUrl)) {
-    e.respondWith(
-      caches.open(TILE_CACHE).then((cache) =>
-        cache.match(req).then((hit) => {
-          if (hit) return hit;
-          return fetch(req).then((res) => {
-            // Only real tiles are kept: an error page saved here would stand
-            // in for the tile for good. An opaque reply (a request made
-            // without CORS) cannot be checked, so it is kept as before.
-            if (res.ok || res.type === 'opaque') {
-              cache.put(req, res.clone()).then(trimTileCache).catch(() => {});
-            }
-            return res;
-          }).catch(() => Response.error());
-        })
-      )
-    );
+    e.respondWith(tileResponse(req));
     return;
   }
 
