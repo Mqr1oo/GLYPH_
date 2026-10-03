@@ -1131,15 +1131,50 @@ let vectorBuild = 0;
 
 function mapStyleFlavor() { return mapStyle === 'light' ? 'light' : 'dark'; }
 
+// GLYPH's dark map. Protomaps' own dark style draws roads in #333 on #1f1f1f
+// and names in #525252: elegant on a monitor, unreadable on a phone in the
+// sun. Same layout, brighter: light roads, main roads in amber, paths and
+// tracks in a warm tan that stands out in green forest, white names.
+const GLYPH_DARK = {
+    background: '#0f1824', earth: '#16181b', water: '#1d3a57',
+    park_a: '#142a1c', park_b: '#173021', wood_a: '#13281b', wood_b: '#152c1e',
+    scrub_a: '#1a271d', scrub_b: '#1c2a1f', glacier: '#2b323b', sand: '#2b2a23', beach: '#2f2d26',
+    hospital: '#2b2226', industrial: '#202125', school: '#272328', zoo: '#1a281c', military: '#2b2424',
+    pedestrian: '#2a2c31', aerodrome: '#1e2024', runway: '#3b3e45', pier: '#3b3e45', buildings: '#272a2f',
+    tunnel_other_casing: '#0d0e10', tunnel_minor_casing: '#0d0e10', tunnel_link_casing: '#0d0e10',
+    tunnel_major_casing: '#0d0e10', tunnel_highway_casing: '#0d0e10',
+    tunnel_other: '#4a4335', tunnel_minor: '#3a3d44', tunnel_link: '#454952', tunnel_major: '#545964', tunnel_highway: '#6b5a33',
+    minor_service_casing: '#0d0e10', minor_casing: '#0d0e10', link_casing: '#0d0e10',
+    major_casing_late: '#0d0e10', highway_casing_late: '#0d0e10', major_casing_early: '#0d0e10', highway_casing_early: '#0d0e10',
+    other: '#b39463', minor_service: '#4b4f58', minor_a: '#6a6f7a', minor_b: '#5a5f69', link: '#7d838f',
+    major: '#9aa0ad', highway: '#d2a64a', railway: '#80858f', boundaries: '#8592ad',
+    bridges_other_casing: '#0d0e10', bridges_minor_casing: '#0d0e10', bridges_link_casing: '#0d0e10',
+    bridges_major_casing: '#0d0e10', bridges_highway_casing: '#0d0e10',
+    bridges_other: '#b39463', bridges_minor: '#6a6f7a', bridges_link: '#7d838f', bridges_major: '#9aa0ad', bridges_highway: '#d2a64a',
+    roads_label_minor: '#a3a9b3', roads_label_minor_halo: '#101114',
+    roads_label_major: '#c8cdd6', roads_label_major_halo: '#101114',
+    ocean_label: '#86a9cc', subplace_label: '#b2b7bf', subplace_label_halo: '#101114',
+    city_label: '#eef0f3', city_label_halo: '#0b0c0e', state_label: '#8d939e', state_label_halo: '#101114',
+    country_label: '#c2c7cf', address_label: '#9aa0a8', address_label_halo: '#101114',
+    pois: { blue: '#4FA8CC', green: '#3BD27F', lapis: '#5B83F0', pink: '#F06CC2', red: '#F46A88',
+            slategray: '#A9A9B5', tangerine: '#F5A87E', turquoise: '#21CFDD' },
+    landcover: { grassland: 'rgba(30, 44, 31, 1)', barren: 'rgba(40, 40, 37, 1)', urban_area: 'rgba(32, 33, 36, 1)',
+                 farmland: 'rgba(29, 36, 29, 1)', glacier: 'rgba(48, 52, 58, 1)', scrub: 'rgba(31, 38, 29, 1)',
+                 forest: 'rgba(19, 40, 28, 1)' }
+};
+
 async function vectorLayer(id, flavor) {
     const src = new protomapsL.PmtilesSource('/map/' + encodeURIComponent(id) + '.pmtiles', true);
     const h = await src.p.getHeader();
     const world = id === 'world';
-    const layer = protomapsL.leafletLayer({
-        url: src.p, flavor, lang: MAP_LANG,
-        maxDataZoom: h.maxZoom, maxZoom: 20,
+    const style = flavor === 'dark'
+        ? { paintRules: protomapsL.paintRules(GLYPH_DARK), labelRules: protomapsL.labelRules(GLYPH_DARK, MAP_LANG),
+            backgroundColor: GLYPH_DARK.background }
+        : { flavor, lang: MAP_LANG };
+    const layer = protomapsL.leafletLayer(Object.assign(style, {
+        url: src.p, maxDataZoom: h.maxZoom, maxZoom: 20,
         bounds: world ? undefined : L.latLngBounds([h.minLat, h.minLon], [h.maxLat, h.maxLon])
-    });
+    }));
     // A country paints no background of its own: around it the world shows.
     if (!world) layer.backgroundColor = null;
     return layer;
@@ -2079,36 +2114,53 @@ function placeMatches(p, quals) {
     return true;
 }
 
-// The best match: the most populous place of exactly that name, else (when
-// prefix is true) the most populous one whose name starts that way.
-function searchPlaces(query, limit, prefix) {
+// Places matching the query, best first. A place of exactly that name beats
+// one whose name only starts that way (when prefix is true), and a place's
+// own name beats another name of it (Praha for "pra"). Among those, a big
+// place and a near one both rank high, the way a maps app does: "Paris"
+// is the French one seen from Europe, "Sina..." is Sinaia seen from
+// Romania. Near what: [near], else the middle of the map.
+const PLACE_POOL = 400;   // matches weighed, in population order
+
+function searchPlaces(query, limit, prefix, near) {
     const parts = String(query).split(',').map(s => foldText(s.trim()));
     const name = parts[0];
     const quals = parts.slice(1);
     if (!name) return [];
-    const found = [];
     const keys = placesData.keys;
     const exact = '|' + name + '|';
-    for (let i = 0; i < keys.length && found.length < limit; i++) {
-        if (keys[i].includes(exact)) {
-            const p = placeAt(i);
-            if (placeMatches(p, quals)) found.push(p);
-        }
+    const start = '|' + name;
+    const pool = [];
+    // How well a place matches, as a penalty: its own name typed whole,
+    // its own name begun, another of its names typed whole, another begun.
+    const OWN = -1, OWN_START = 0, OTHER = 2, OTHER_START = 6;
+    for (let i = 0; i < keys.length && pool.length < PLACE_POOL; i++) {
+        const k = keys[i];
+        const own = k.slice(0, k.indexOf('|', 1) + 1);   // "|paris|"
+        let kind;
+        if (own === exact) kind = OWN;
+        else if (prefix && own.startsWith(start)) kind = OWN_START;
+        else if (k.includes(exact)) kind = OTHER;
+        else if (prefix && k.includes(start)) kind = OTHER_START;
+        else continue;
+        const p = placeAt(i);
+        if (placeMatches(p, quals)) pool.push({ p, kind, rank: i });
     }
-    if (prefix && found.length < limit) {
-        const start = '|' + name;
-        // Places whose own name starts that way first, then the ones that
-        // only match by another name (Praha for "pra").
-        for (const own of [true, false]) {
-            for (let i = 0; i < keys.length && found.length < limit; i++) {
-                const k = keys[i];
-                if (k.includes(exact) || (own ? !k.startsWith(start) : (k.startsWith(start) || !k.includes(start)))) continue;
-                const p = placeAt(i);
-                if (placeMatches(p, quals)) found.push(p);
-            }
-        }
-    }
-    return found;
+    const here = near || (typeof map !== 'undefined' && map ? map.getCenter() : null);
+    // Distance counts in proportion near by and hardly at all far away: a
+    // village 20 km off beats a town 200 km off, but Paris still beats a
+    // hamlet in Burgundy.
+    const score = c => c.kind
+        + c.rank / 5000                                  // smaller place
+        + (here ? 4 * Math.log1p(distanceKm(here, c.p) / 50) : 0);
+    return pool.sort((a, b) => score(a) - score(b)).slice(0, limit).map(c => c.p);
+}
+
+function distanceKm(a, b) {
+    const toRad = d => d * Math.PI / 180;
+    const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 function placeLabel(p) {
@@ -2138,15 +2190,16 @@ async function geocodeOnline(query) {
     return null;
 }
 
-// A town by its name from the offline list; anything else online. Throws
-// only when it had to go online and could not.
-async function findPlace(query) {
+// A town by its name from the offline list; anything else online. Among
+// namesakes, the one near [near] (the route's start) or the map's middle.
+// Throws only when it had to go online and could not.
+async function findPlace(query, near) {
     let local = [];
-    try { await loadPlaces(); local = searchPlaces(query, 1, false); } catch (e) {}
+    try { await loadPlaces(); local = searchPlaces(query, 1, false, near); } catch (e) {}
     if (local.length) return local[0];
     if (navigator.onLine) return geocodeOnline(query);
     // No signal: a town whose name starts that way is the best guess left.
-    try { local = searchPlaces(query, 1, true); } catch (e) {}
+    try { local = searchPlaces(query, 1, true, near); } catch (e) {}
     return local[0] || null;
 }
 
@@ -2212,7 +2265,7 @@ async function calculateRoute() {
         let sc, ec;
         try {
             sc = await findPlace(a);
-            ec = sc && await findPlace(b);
+            ec = sc && await findPlace(b, sc);   // the destination near the start
         } catch (e) {
             setRouteNote(serviceFailNote('Looking up that place', e), 'error');
             return;

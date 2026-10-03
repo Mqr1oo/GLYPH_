@@ -27,6 +27,7 @@ OUT = os.path.join(ROOT, 'dashboard', 'places', 'places.txt')
 DUMP = 'https://download.geonames.org/export/dump/'
 ALT_MIN_POP = 100000
 MAX_ALTS = 80
+SKIP_CODES = {'PPLX', 'PPLH', 'PPLQ', 'PPLW', 'PPLCH'}
 
 
 def fetch(name):
@@ -63,6 +64,10 @@ def main():
     places = []
     for line in rows:
         f = line.split('\t')
+        # Left out: parts of a city (Paris 15, London boroughs), and places
+        # that are historical, abandoned or destroyed.
+        if f[7] in SKIP_CODES:
+            continue
         name, ascii_name, alts = f[1], f[2], f[3]
         lat, lon, cc, admin1, pop = float(f[4]), float(f[5]), f[8], f[10], int(f[14] or 0)
         if not name.strip():
@@ -82,6 +87,27 @@ def main():
         elif fold(ascii_name) != fold(name):
             keep.append(ascii_name)
         places.append([name, keep, lat, lon, cc, admin1, pop])
+
+    # Districts that GeoNames lists as places of their own ("Paris 15
+    # Vaugirard", "Lyon 3e Arrondissement"): a numbered name whose city is
+    # right there in the same country.
+    import math
+    import re
+    numbered = re.compile(r'^(.*\S)\s+\d{1,2}(e|er|eme|ème)?(\s|$)')
+    where = {}
+    for p in places:
+        where.setdefault((fold(p[0]), p[4]), []).append((p[2], p[3]))
+
+    def near(a, b):
+        dy = (a[0] - b[0]) * 111
+        dx = (a[1] - b[1]) * 111 * math.cos(math.radians(a[0]))
+        return dx * dx + dy * dy < 25 * 25
+
+    def district(p):
+        m = numbered.match(p[0])
+        return bool(m) and any(near((p[2], p[3]), c) for c in where.get((fold(m.group(1)), p[4]), []))
+
+    places = [p for p in places if not district(p)]
 
     # A region only where the name alone is ambiguous inside the country.
     count = {}
