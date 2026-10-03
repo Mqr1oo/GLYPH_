@@ -1,0 +1,29 @@
+# Every change to the web app on main (the same change the site gets)
+# goes to the phones too, as an over-the-air update on both channels.
+name: Web app update
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - dashboard/**
+      - privacy.html
+
+jobs:
+  publish_production:
+    name: Publish to production
+    type: update
+    environment: production
+    params:
+      channel: production
+      platform: android
+      message: ${{ github.event.head_commit.message || 'Web app update' }}
+  publish_preview:
+    name: Publish to preview
+    type: update
+    environment: preview
+    params:
+      channel: preview
+      platform: android
+      message: ${{ github.event.head_commit.message || 'Web app update' }}

@@ -173,7 +173,9 @@ export const BRIDGE_JS = String.raw`
     live: function (state) { post({ kind: 'live', state: state }); },
     // 'none' | 'bonding' | 'bonded' | 'unknown' for the connected GLYPH.
     bondState: function () { return call('bondState', {}); },
-    openBluetoothSettings: function () { post({ kind: 'btSettings' }); }
+    openBluetoothSettings: function () { post({ kind: 'btSettings' }); },
+    // The Expo push token, or null when push is not set up in this build.
+    pushToken: function () { return call('pushToken', {}); }
   };
 })();
 true;

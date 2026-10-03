@@ -7,9 +7,11 @@
 // screen on while a route is followed, and an ongoing notification with the
 // trip and the link while the app is away (modules/glyph-live). The web app
 // itself ships inside the
-// APK and is served from the phone (modules/glyph-web), so the app works
-// without internet from the first launch; only map tiles, address search,
-// routes and firmware downloads go online.
+// app as two asset packs (scripts/pack-web.js) and is served from the phone
+// (modules/glyph-web), so the app works without internet from the first
+// launch; only map tiles, address search, routes and firmware downloads go
+// online. EAS Update replaces the packs like any other asset, so a change to
+// the web app reaches phones over the air (expo-updates, checked at launch).
 
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,11 +28,25 @@ import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { BRIDGE_JS } from './src/bridge';
+import { Asset } from 'expo-asset';
+import Constants from 'expo-constants';
 import * as GlyphWeb from './modules/glyph-web';
 import { GlyphLive } from './modules/glyph-live';
 import { Live } from './src/live';
 
 const APP_PAGE = '/dashboard/glyph.html?app=android';
+// The web app: the app itself, and the library books (large, rarely changed,
+// so an update that does not touch them does not download them again).
+const WEB_PACKS = [require('./web/app.glyphpack'), require('./web/books.glyphpack')];
+
+// Local file:// URIs of the packs: from the APK, or from the last update.
+async function webPacks(): Promise<string[]> {
+  const assets = await Asset.loadAsync(WEB_PACKS);
+  return assets.map(a => {
+    if (!a.localUri) throw new Error('The web app pack ' + a.name + ' is missing.');
+    return a.localUri;
+  });
+}
 const SCAN_SECONDS = 20;
 const MTU = 247;   // the firmware sizes its upload chunks for one write at this MTU
 // GLYPH's serial-style service: the phone writes RX, the device notifies TX.
@@ -102,6 +118,26 @@ async function setUpChannels() {
   await Notifications.setNotificationChannelAsync('transfers', {
     name: 'Transfers', importance: Notifications.AndroidImportance.DEFAULT,
   });
+  // Announcements sent to every phone (Firebase console campaigns, Expo
+  // push): new firmware, news. The default channel for pushed messages.
+  await Notifications.setNotificationChannelAsync('news', {
+    name: 'GLYPH news', importance: Notifications.AndroidImportance.DEFAULT,
+  });
+}
+
+// This phone's Expo push token, for messages sent from a server or from
+// expo.dev's push tool. Null when the build has no Firebase file (see
+// app.config.js) or notifications are off.
+async function pushToken(): Promise<string | null> {
+  try {
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+    if (!projectId) return null;
+    const perm = await Notifications.getPermissionsAsync();
+    if (!perm.granted) return null;
+    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  } catch {
+    return null;
+  }
 }
 
 async function bluetoothPermissions(): Promise<boolean> {
@@ -142,7 +178,10 @@ export default function App() {
   const startServer = useCallback(() => {
     setServerError(null);
     setLoading(true);
-    GlyphWeb.start()
+    // A pack that will not load falls back to the copy inside the APK.
+    webPacks()
+      .catch(() => [] as string[])
+      .then(packs => GlyphWeb.start(packs).catch(() => GlyphWeb.start([])))
       .then(s => { setOrigin(s.url); setPageKey(k => k + 1); })
       .catch(e => { setLoading(false); setServerError(e?.message || String(e)); });
   }, []);
@@ -410,6 +449,9 @@ export default function App() {
         case 'copy':
           await Clipboard.setStringAsync(String(a.text ?? ''));
           return reply(id, true);
+
+        case 'pushToken':
+          return reply(id, true, await pushToken());
 
         default:
           throw namedError('NotSupportedError', 'Unknown call ' + op);

@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Web app packs, made by scripts/pack-web.js on npm install
+/web/
+
+# Firebase config: an EAS file variable (GOOGLE_SERVICES_JSON) in the cloud
+google-services.json

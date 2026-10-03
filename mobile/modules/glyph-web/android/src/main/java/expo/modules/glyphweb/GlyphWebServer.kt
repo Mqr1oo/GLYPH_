@@ -22,8 +22,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.concurrent.thread
 
-// The GLYPH web app (dashboard/ and privacy.html, which plugins/withGlyphWeb.js
-// copies into the APK under assets/www), served to the app's own WebView.
+// The GLYPH web app (dashboard/ and privacy.html), served to the app's own
+// WebView. The files come from the packs App.tsx hands over (made by
+// scripts/pack-web.js, shipped as assets, so EAS Update can replace them);
+// without packs, from the copy plugins/withGlyphWeb.js puts in the APK
+// under assets/www.
 //
 // It has to be http, not file:// or a custom scheme: the service worker,
 // fetch() of the page's own files and the secure-context APIs need a real
@@ -45,6 +48,41 @@ internal object GlyphWebServer {
 
   private var server: ServerSocket? = null
   private var workers: ExecutorService? = null
+
+  // One file inside a pack.
+  private class Entry(val pack: ByteArray, val offset: Int, val length: Int)
+
+  // Path -> file, from the packs; null serves the APK copy. Swapped whole,
+  // so a request sees either the old packs or the new ones.
+  @Volatile private var packed: Map<String, Entry>? = null
+
+  /**
+   * Serves from these packs from now on (empty: the APK copy). A pack that
+   * cannot be read is reported and the previous source stays.
+   */
+  @Synchronized
+  fun usePacks(paths: List<String>) {
+    if (paths.isEmpty()) { packed = null; return }
+    val map = HashMap<String, Entry>(64)
+    for (path in paths) {
+      val bytes = java.io.File(path).readBytes()
+      if (bytes.size < 12 || String(bytes, 0, 8, Charsets.US_ASCII) != "GLYPHPK1") {
+        throw IOException("$path is not a GLYPH web pack")
+      }
+      val indexLen = ByteBuffer.wrap(bytes, 8, 4).int
+      val dataStart = 12 + indexLen
+      if (indexLen <= 0 || dataStart > bytes.size) throw IOException("$path is cut short")
+      val files = org.json.JSONObject(String(bytes, 12, indexLen, Charsets.UTF_8)).getJSONObject("files")
+      for (name in files.keys()) {
+        val at = files.getJSONArray(name)
+        val off = dataStart + at.getInt(0)
+        val len = at.getInt(1)
+        if (off < dataStart || len < 0 || off + len > bytes.size) throw IOException("$path: $name is outside the pack")
+        map[name] = Entry(bytes, off, len)
+      }
+    }
+    packed = map
+  }
 
   /** Starts the server once and returns its port; later calls return the same port. */
   @Synchronized
@@ -190,6 +228,10 @@ internal object GlyphWebServer {
   // length has to be known before the first byte goes out.
   private fun read(assets: AssetManager, path: String): ByteArray? {
     if (path.isEmpty() || path.endsWith("/")) return null
+    packed?.let { files ->
+      val e = files[path] ?: return null
+      return e.pack.copyOfRange(e.offset, e.offset + e.length)
+    }
     return try {
       assets.open("$ROOT/$path", AssetManager.ACCESS_STREAMING).use { it.readBytes() }
     } catch (e: FileNotFoundException) {
