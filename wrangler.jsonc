@@ -1,0 +1,15 @@
+// The GLYPH website on Cloudflare: static files only, no server code.
+// `npx wrangler deploy` (and Cloudflare's build on every push to main) runs
+// tools/build-site.js first, which collects the public pages into _site/.
+{
+  "name": "glyph",
+  "compatibility_date": "2026-10-01",
+  "build": {
+    "command": "node tools/build-site.js"
+  },
+  "assets": {
+    "directory": "./_site",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}

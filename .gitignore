@@ -2,3 +2,5 @@ test/glyph_tests
 *.o
 *.elf
 *.bin.tmp
+_site/
+.wrangler/
