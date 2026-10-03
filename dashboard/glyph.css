@@ -626,6 +626,38 @@ body.is-recording #link-text{display:none}
 .m-btn.cancel{font-weight:400}
 .m-btn:active{background:rgba(255,255,255,.08)}
 
+/* ---------- offline maps (a sheet from the bottom) ---------- */
+.maps-bg{
+  position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:880;
+  display:flex;align-items:flex-end;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .2s;
+}
+.maps-bg.show{opacity:1;pointer-events:auto}
+.maps-box{
+  width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;gap:10px;
+  background:var(--bg);border-radius:var(--r-lg) var(--r-lg) 0 0;
+  padding:16px 16px calc(16px + env(safe-area-inset-bottom));
+  transform:translateY(24px);transition:transform .22s cubic-bezier(.3,.7,.3,1);
+}
+.maps-bg.show .maps-box{transform:none}
+.maps-head{display:flex;align-items:center;gap:10px}
+.maps-title{flex:1;font-size:20px;font-weight:700}
+.maps-intro{margin:0;font-size:13.5px;line-height:1.4;color:var(--ink-2)}
+.maps-box .sheet-note{margin-top:0}
+.maps-list{overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1 1 auto;min-height:60px}
+.map-row{display:flex;align-items:center;gap:12px;padding:11px 16px;position:relative}
+.map-row + .map-row::before{content:'';position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--line)}
+.map-row-main{flex:1;min-width:0}
+.map-row-main b{display:block;font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.map-row-main .sub{font-size:13px;color:var(--ink-2);margin-top:1px}
+.map-row-main .sub .error{color:var(--danger)}
+.map-row-main .sub.have{color:var(--ok)}
+.map-row .dl-track{margin-top:7px}
+.maps-empty{padding:18px 16px;font-size:14px;color:var(--ink-2);text-align:center}
+.maps-foot{font-size:13px;color:var(--ink-2);text-align:center}
+.maps-foot:empty{display:none}
+.maps-credit{font-size:11.5px;color:var(--ink-3);text-align:center;line-height:1.35}
+
 /* ---------- misc ---------- */
 .rec-dot{
   width:10px;height:10px;border-radius:50%;background:var(--danger);flex:none;

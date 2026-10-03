@@ -1113,8 +1113,72 @@ const TILE_URLS = {
     satellite: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' + TILE_SCALE
 };
 
+/* ---------- offline maps (in the Android app) ---------- */
+// The app carries the whole world to zoom 6 and serves it at
+// /map/world.pmtiles; a country downloaded from the catalog sits next to it
+// at /map/<id>.pmtiles (mobile/modules/glyph-web). protomaps-leaflet draws
+// them as vector tiles, sharp at any zoom and with no internet at all. Where
+// there is a country it lies on top of the world, in full detail. In a plain
+// browser the map stays on the online tiles.
+const NATIVE_MAPS = !!(window.GlyphNative && GlyphNative.features && GlyphNative.features.maps && GlyphNative.maps);
+const MAP_LANG = String(navigator.language || 'en').slice(0, 2).toLowerCase();
+const MAPS_META_KEY = 'glyph_maps';              // id -> {name, bytes, bbox} of downloaded maps
+const MAPS_CATALOG_KEY = 'glyph_maps_catalog';   // the last catalog seen, for use offline
+let vectorMaps = NATIVE_MAPS ? null : false;     // null: not known yet; true: offline maps; false: online tiles
+let vectorGroup = null;                          // the world and the downloaded countries
+let vectorFlavor = null;
+let vectorBuild = 0;
+
+function mapStyleFlavor() { return mapStyle === 'light' ? 'light' : 'dark'; }
+
+async function vectorLayer(id, flavor) {
+    const src = new protomapsL.PmtilesSource('/map/' + encodeURIComponent(id) + '.pmtiles', true);
+    const h = await src.p.getHeader();
+    const world = id === 'world';
+    const layer = protomapsL.leafletLayer({
+        url: src.p, flavor, lang: MAP_LANG,
+        maxDataZoom: h.maxZoom, maxZoom: 20,
+        bounds: world ? undefined : L.latLngBounds([h.minLat, h.minLon], [h.maxLat, h.maxLon])
+    });
+    // A country paints no background of its own: around it the world shows.
+    if (!world) layer.backgroundColor = null;
+    return layer;
+}
+
+// Builds the offline map for the current style and the maps on the phone,
+// and puts it in place of the old one. False when this build has no world
+// map, so the map stays on online tiles.
+async function buildVectorMaps() {
+    if (!NATIVE_MAPS || typeof protomapsL === 'undefined' || typeof L === 'undefined') return false;
+    const build = ++vectorBuild;
+    const flavor = mapStyleFlavor();
+    let ids = [];
+    try { ids = (await GlyphNative.maps.list()).filter(m => !m.partial).map(m => m.id); } catch (e) {}
+    const layers = [];
+    try { layers.push(await vectorLayer('world', flavor)); }
+    catch (e) { return false; }
+    for (const id of ids) {
+        try { layers.push(await vectorLayer(id, flavor)); } catch (e) { /* unreadable: left out */ }
+    }
+    if (build !== vectorBuild) return true;   // a newer build took over
+    const old = vectorGroup;
+    vectorGroup = L.layerGroup(layers);
+    vectorFlavor = flavor;
+    if (map && vectorMaps && !isSatellite) {
+        vectorGroup.addTo(map);
+        if (old) map.removeLayer(old);
+    }
+    return true;
+}
+
 function refreshOnlineNote() {
     document.getElementById('offline-note').classList.toggle('show', !navigator.onLine);
+    const text = document.getElementById('offline-note-text');
+    if (text && vectorMaps) {
+        text.textContent = 'You are offline. The map still works: the whole world, and in detail the '
+            + 'countries you downloaded. Towns are still found, and an auto route becomes a '
+            + 'straight line until there is a connection. Drawing, KML files and the device all work.';
+    }
 }
 window.addEventListener('online', refreshOnlineNote);
 window.addEventListener('offline', refreshOnlineNote);
@@ -1141,6 +1205,12 @@ function initMapIfNeeded() {
     satelliteLayer = L.tileLayer(TILE_URLS.satellite,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     applyMapStyle();
+    // In the app: switch to the offline maps once they answer.
+    if (vectorMaps === null) {
+        buildVectorMaps()
+            .catch(() => false)
+            .then(ok => { vectorMaps = ok; applyMapStyle(); refreshOnlineNote(); });
+    }
 
     mainPolyline = L.polyline([], {
         color: '#0A84FF', weight: 5, opacity: .9, lineJoin: 'round'
@@ -1237,6 +1307,8 @@ function setMode(newMode) {
     document.getElementById('route-section').classList.toggle('hidden', draw);
     if (map) map.getContainer().style.cursor = draw ? 'crosshair' : 'grab';
     showToast(draw ? 'Tap the map to add points' : 'Enter two places, then calculate');
+    // The list of places takes a moment to read: start while the user types.
+    if (!draw) loadPlaces().catch(() => {});
 }
 
 // Three looks: dark streets (the default, easy on the eyes at night and in
@@ -1249,9 +1321,20 @@ try { const s = localStorage.getItem(MAP_STYLE_KEY); if (MAP_STYLES[s]) mapStyle
 function applyMapStyle() {
     if (!map) return;
     isSatellite = (mapStyle === 'satellite');
-    if (isSatellite) { if (map.hasLayer(streetLayer)) map.removeLayer(streetLayer); if (!map.hasLayer(satelliteLayer)) satelliteLayer.addTo(map); }
-    else { if (map.hasLayer(satelliteLayer)) map.removeLayer(satelliteLayer); if (!map.hasLayer(streetLayer)) streetLayer.addTo(map); }
-    document.querySelector('.map-wrap').classList.toggle('map-dark', mapStyle === 'dark');
+    // The streets: the offline maps in the app, online tiles elsewhere; none
+    // yet while the app is still opening its maps.
+    const streets = vectorMaps ? vectorGroup : (vectorMaps === false ? streetLayer : null);
+    const want = isSatellite ? satelliteLayer : streets;
+    for (const l of [streetLayer, satelliteLayer, vectorGroup]) {
+        if (l && l !== want && map.hasLayer(l)) map.removeLayer(l);
+    }
+    if (want && !map.hasLayer(want)) want.addTo(map);
+    // The offline map has a dark and a light style of its own.
+    if (vectorMaps && !isSatellite && vectorFlavor !== mapStyleFlavor()) buildVectorMaps();
+    // The dark look inverts the online street tiles.
+    document.querySelector('.map-wrap').classList.toggle('map-dark', mapStyle === 'dark' && !vectorMaps);
+    const label = document.getElementById('save-area-label');
+    if (label) label.textContent = vectorMaps && !isSatellite ? 'Offline maps' : 'Save this area offline';
     const b = document.getElementById('btn-style');
     if (b) b.setAttribute('aria-label', 'Map style: ' + MAP_STYLES[mapStyle]);
 }
@@ -1335,6 +1418,8 @@ function planArea(bounds, fromZ) {
 
 function saveMapArea() {
     if (!map || areaJob) return;
+    // The offline street map is a country download, not tiles saved one by one.
+    if (vectorMaps && !isSatellite) { openMapsPanel(); return; }
     if (!('caches' in window)) { setAreaNote('This phone cannot keep map areas.', 'error'); return; }
     if (!navigator.onLine) {
         setAreaNote('Saving an area downloads it, which needs internet. Areas you saved before still work.', 'warn');
@@ -1463,6 +1548,312 @@ function clearMapAreas() {
 }
 
 refreshAreasRow();
+
+/* ---------- offline maps: the countries ---------- */
+// The catalog (tools/make-maps.py writes it, the site publishes it) lists
+// what can be downloaded: {maps: [{id, name, bytes, sha256, bbox,
+// parts: [{url, bytes}]}]}. The last copy is kept, so with no signal the
+// list still shows what is on the phone. The download itself runs in the
+// app (GlyphNative.maps), not in the page, and survives the page reloading.
+let mapsCatalog = null;
+let mapFiles = [];        // on the phone: {id, bytes, partial, running}
+const mapJobs = {};       // id -> {received, total} while downloading
+const mapErrors = {};     // id -> why its last download stopped
+
+function storedCatalog() {
+    try { return JSON.parse(localStorage.getItem(MAPS_CATALOG_KEY)); } catch (e) { return null; }
+}
+function catalogUrl() {
+    // A test catalog can stand in for the published one.
+    try { const u = localStorage.getItem('glyph_maps_catalog_url'); if (u) return u; } catch (e) {}
+    return SITE_ROOT + 'maps/index.json';
+}
+function mapMeta() {
+    try { return JSON.parse(localStorage.getItem(MAPS_META_KEY)) || {}; } catch (e) { return {}; }
+}
+function storeMapMeta(m) {
+    try { localStorage.setItem(MAPS_META_KEY, JSON.stringify(m)); } catch (e) {}
+}
+function mapName(id) {
+    const c = mapsCatalog && mapsCatalog.maps.find(m => m.id === id);
+    return (c && c.name) || (mapMeta()[id] || {}).name || id;
+}
+function sizeText(bytes) {
+    return bytes >= 1073741824 ? (bytes / 1073741824).toFixed(1) + ' GB'
+                               : Math.max(1, Math.round(bytes / 1048576)) + ' MB';
+}
+// "Romania" for "romania", "Țara" for "tara": search ignores case and accents.
+function foldText(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+async function loadCatalog() {
+    try {
+        const r = await fetchWithin(catalogUrl(), { cache: 'no-store' }, 12000);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const c = await r.json();
+        if (!c || !Array.isArray(c.maps)) throw new Error('not a map catalog');
+        mapsCatalog = c;
+        try { localStorage.setItem(MAPS_CATALOG_KEY, JSON.stringify(c)); } catch (e) {}
+        return true;
+    } catch (e) {
+        mapsCatalog = mapsCatalog || storedCatalog();
+        return false;
+    }
+}
+
+async function refreshMapFiles() {
+    if (!NATIVE_MAPS) return;
+    try { mapFiles = await GlyphNative.maps.list(); } catch (e) { mapFiles = []; }
+    // A download that was running before the page reloaded.
+    for (const f of mapFiles) {
+        if (f.partial && f.running && !mapJobs[f.id]) mapJobs[f.id] = { received: f.bytes, total: 0 };
+    }
+    refreshMapsRow();
+}
+
+function refreshMapsRow() {
+    const row = document.getElementById('btn-offline-maps');
+    if (!row) return;
+    row.classList.toggle('hidden', !NATIVE_MAPS);
+    const have = mapFiles.filter(m => !m.partial).length;
+    document.getElementById('maps-sub').textContent = have
+        ? 'World built in, ' + have + (have === 1 ? ' country' : ' countries') + ' in detail'
+        : 'World built in; download countries in detail';
+}
+
+function setMapsNote(text, kind) {
+    const el = document.getElementById('maps-note');
+    el.textContent = text || '';
+    el.className = 'sheet-note' + (kind ? ' ' + kind : '');
+}
+
+async function openMapsPanel() {
+    if (!NATIVE_MAPS) return;
+    document.getElementById('maps-search').value = '';
+    document.getElementById('maps-panel').classList.add('show');
+    mapsCatalog = mapsCatalog || storedCatalog();
+    await refreshMapFiles();
+    renderMapsPanel();
+    if (!mapsCatalog) setMapsNote('Getting the list of countries…');
+    const fresh = await loadCatalog();
+    if (fresh) setMapsNote('');
+    else if (mapsCatalog) setMapsNote('No internet: this is the list from last time. Downloading needs a connection.', 'warn');
+    else setMapsNote('The list of countries needs internet once. The world map already works without it.', 'warn');
+    renderMapsPanel();
+}
+
+function closeMapsPanel() { document.getElementById('maps-panel').classList.remove('show'); }
+
+function renderMapsPanel() {
+    const panel = document.getElementById('maps-panel');
+    if (!panel || !panel.classList.contains('show')) return;
+    const q = foldText(document.getElementById('maps-search').value.trim());
+    const meta = mapMeta();
+    const files = {};
+    mapFiles.forEach(f => { files[f.id] = f; });
+    const rows = new Map();
+    ((mapsCatalog && mapsCatalog.maps) || []).forEach(m => rows.set(m.id, m));
+    // Maps on the phone that the catalog no longer lists still show, to be deleted.
+    Object.keys(files).forEach(id => {
+        if (!rows.has(id)) rows.set(id, Object.assign({ id, name: id }, meta[id] || {}));
+    });
+    const has = id => files[id] && !files[id].partial ? 1 : 0;
+    const items = [...rows.values()]
+        .filter(m => !q || foldText(m.name).includes(q) || m.id === q)
+        .sort((a, b) => has(b.id) - has(a.id) || String(a.name).localeCompare(String(b.name)));
+    const list = document.getElementById('maps-list');
+    list.innerHTML = items.length
+        ? items.map(m => mapRowHtml(m, files[m.id])).join('')
+        : '<div class="maps-empty">' + (q ? 'No country by that name.' : 'No countries to show yet.') + '</div>';
+    const used = mapFiles.reduce((n, f) => n + (f.bytes || 0), 0);
+    document.getElementById('maps-foot').textContent = used ? 'Countries on this phone: ' + sizeText(used) : '';
+}
+
+function mapRowHtml(m, file) {
+    const id = escapeHtml(m.id);
+    const job = mapJobs[m.id];
+    let sub, action = '';
+    if (job) {
+        const total = job.total || m.bytes || 0;
+        const pct = total ? Math.min(100, job.received * 100 / total) : 0;
+        sub = '<div class="sub">Downloading ' + sizeText(job.received) + (total ? ' of ' + sizeText(total) : '') + '</div>'
+            + '<div class="dl-track"><div class="dl-fill" style="width:' + pct.toFixed(1) + '%"></div></div>';
+        action = '<button class="link-btn danger" onclick="cancelMapDownload(\'' + id + '\')">Stop</button>';
+    } else if (file && !file.partial) {
+        sub = '<div class="sub have">On this phone, ' + sizeText(file.bytes) + '</div>';
+        action = '<button class="link-btn danger" onclick="deleteOfflineMap(\'' + id + '\')">Delete</button>';
+    } else {
+        const err = mapErrors[m.id];
+        sub = '<div class="sub">' + (err ? '<span class="error">' + escapeHtml(err) + '</span>'
+            : file ? sizeText(file.bytes) + ' of ' + sizeText(m.bytes || 0) + ' downloaded'
+            : sizeText(m.bytes || 0)) + '</div>';
+        if (m.parts) {
+            action = '<button class="link-btn" onclick="downloadOfflineMap(\'' + id + '\')">'
+                   + (file ? 'Resume' : 'Download') + '</button>';
+        }
+    }
+    return '<div class="map-row"><div class="map-row-main"><b>' + escapeHtml(m.name || m.id) + '</b>'
+         + sub + '</div>' + action + '</div>';
+}
+
+function downloadOfflineMap(id) {
+    const m = mapsCatalog && mapsCatalog.maps.find(x => x.id === id);
+    if (!m || !m.parts || mapJobs[id]) return;
+    if (!navigator.onLine) { setMapsNote('Downloading a map needs internet.', 'warn'); return; }
+    const start = () => {
+        delete mapErrors[id];
+        const part = mapFiles.find(f => f.id === id && f.partial);
+        mapJobs[id] = { received: part ? part.bytes : 0, total: m.bytes || 0 };
+        const meta = mapMeta();
+        meta[id] = { name: m.name, bytes: m.bytes, bbox: m.bbox };
+        storeMapMeta(meta);
+        GlyphNative.maps.download(id, m.parts, m.sha256 || null).catch(e => {
+            delete mapJobs[id];
+            mapErrors[id] = (e && e.message) || 'The download did not start';
+            renderMapsPanel();
+        });
+        renderMapsPanel();
+    };
+    const cellular = navigator.connection && navigator.connection.type === 'cellular';
+    showConfirm('Download ' + m.name + '?',
+        'The map takes <b>' + sizeText(m.bytes || 0) + '</b> on this phone: streets, trails, '
+      + 'rivers and place names, all usable with no internet.'
+      + (cellular ? '<br><br>You are on mobile data; for this size Wi-Fi is better.' : '')
+      + '<br><br>If it stops, it carries on from where it was.',
+        start);
+}
+
+function cancelMapDownload(id) {
+    if (NATIVE_MAPS) GlyphNative.maps.cancel(id).catch(() => {});
+}
+
+function deleteOfflineMap(id) {
+    showConfirm('Delete ' + mapName(id) + '?',
+        'Its detailed map leaves this phone. The world map stays, and you can download the country again.',
+        async () => {
+            try { await GlyphNative.maps.remove(id); } catch (e) {}
+            const meta = mapMeta();
+            delete meta[id];
+            storeMapMeta(meta);
+            await refreshMapFiles();
+            renderMapsPanel();
+            if (vectorMaps) buildVectorMaps();
+            showToast('Map deleted', 'success');
+        });
+}
+
+window.addEventListener('glyph-map', e => {
+    const d = e.detail || {};
+    if (!d.id) return;
+    if (d.state === 'progress') {
+        mapJobs[d.id] = { received: d.received, total: d.total };
+        renderMapsPanel();
+        return;
+    }
+    delete mapJobs[d.id];
+    if (d.state === 'done') {
+        showToast(mapName(d.id) + ' is ready offline', 'success');
+        if (vectorMaps) buildVectorMaps();
+    } else if (d.state === 'error') {
+        mapErrors[d.id] = d.message || 'The download stopped';
+    }
+    refreshMapFiles().then(renderMapsPanel);
+});
+
+refreshMapFiles();
+
+/* ---------- firmware over a USB-C cable (in the Android app) ---------- */
+// The app carries the published firmware (flasher/ in its web packs) and
+// writes it over the phone's USB-C port, the way the computer flasher does:
+// no computer, no internet, and a blank device works too. The writing runs
+// natively (GlyphNative.usb); progress comes as 'glyph-flash' events.
+const NATIVE_USB = !!(window.GlyphNative && GlyphNative.features && GlyphNative.features.usb && GlyphNative.usb);
+let usbFlashing = false;
+let appFirmware = null;     // firmware.json of the copy inside the app
+
+async function loadAppFirmware() {
+    try {
+        const r = await fetch('../flasher/firmware.json', { cache: 'no-store' });
+        if (r.ok) appFirmware = await r.json();
+    } catch (e) {}
+    const sub = document.getElementById('usb-sub');
+    if (sub && appFirmware) sub.textContent = 'Installs ' + appFirmware.version + ', the build inside this app';
+}
+
+if (NATIVE_USB) {
+    document.getElementById('card-usb').classList.remove('hidden');
+    loadAppFirmware();
+}
+
+function setUsbNote(text, kind) {
+    const el = document.getElementById('usb-note');
+    el.textContent = text;
+    el.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok)' : '';
+}
+
+async function startUsbFlash() {
+    if (!NATIVE_USB || usbFlashing) return;
+    let found = [];
+    try { found = await GlyphNative.usb.devices(); } catch (e) {}
+    if (!found.length) {
+        showAlert('Connect GLYPH',
+            'Plug GLYPH into this phone with a USB-C cable that carries data (some only charge), '
+          + 'then tap Install again.<br><br>If Android asks which app to open, choose GLYPH.');
+        return;
+    }
+    const ver = appFirmware ? '<b>' + escapeHtml(appFirmware.version) + '</b>' : 'the firmware inside the app';
+    showConfirm('Install firmware?',
+        'GLYPH gets ' + ver + ' over the cable. It takes about a minute; keep it plugged in until it restarts.'
+      + '<br><br>Settings, names and Bluetooth pairing are kept.'
+      + '<label style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px">'
+      + '<input type="checkbox" id="usb-factory"> Erase everything (factory reset)</label>',
+        () => runUsbFlash(!!(document.getElementById('usb-factory') || {}).checked));
+}
+
+const USB_STAGES = {
+    permission: 'Waiting for Android to allow USB…',
+    connect: 'Starting GLYPH’s bootloader…',
+    write: 'Writing',
+    verify: 'Checking what was written…',
+    restart: 'Restarting GLYPH…'
+};
+
+async function runUsbFlash(factoryReset) {
+    usbFlashing = true;
+    document.getElementById('btn-usb-flash').disabled = true;
+    document.getElementById('usb-bar').classList.remove('hidden');
+    document.getElementById('usb-fill').style.width = '0%';
+    document.getElementById('usb-name').textContent = USB_STAGES.permission;
+    setUsbNote('Keep GLYPH plugged in.');
+    try {
+        await GlyphNative.usb.flash({ factoryReset });
+        setUsbNote('Installed. GLYPH restarted with the new firmware.', 'ok');
+        showToast('Firmware installed', 'success');
+    } catch (e) {
+        setUsbNote((e && e.message) || 'The install stopped.', 'error');
+    } finally {
+        usbFlashing = false;
+        document.getElementById('btn-usb-flash').disabled = false;
+        document.getElementById('usb-bar').classList.add('hidden');
+    }
+}
+
+function cancelUsbFlash() {
+    if (NATIVE_USB) GlyphNative.usb.cancel().catch(() => {});
+}
+
+window.addEventListener('glyph-flash', e => {
+    const d = e.detail || {};
+    const name = document.getElementById('usb-name');
+    if (d.stage === 'write' && d.total) {
+        const pct = d.written * 100 / d.total;
+        document.getElementById('usb-fill').style.width = pct.toFixed(1) + '%';
+        name.textContent = 'Writing ' + Math.round(pct) + '%';
+    } else if (USB_STAGES[d.stage]) {
+        name.textContent = USB_STAGES[d.stage];
+    }
+});
 
 function undoLastPoint() {
     if (!routePoints.length) { showToast('Nothing to undo', 'warning'); return; }
@@ -1603,11 +1994,18 @@ function sendPinOverLora(latlng) {
         });
 }
 
-/* ---------- rutare automata (are nevoie de internet) ---------- */
-// Address search (Nominatim) and routing (OSRM) are online services. With no
-// signal they fail at once, with a bad one they can hang, so every request
-// has a time limit and the outcome stays written under the button: a toast
-// is gone before it is read.
+/* ---------- auto routes: places anywhere, routes online ---------- */
+// A place is looked up first in the list that ships with the app
+// (dashboard/places, tools/make-places.py): every town and village in the
+// world with 500 people or more, so towns are found with no signal and with
+// no wait. Anything else (a street, a peak, a hut) goes to Nominatim, which
+// needs internet. The route itself comes from OSRM servers (FOSSGIS for on
+// foot and by bike); with no signal the two places are joined by a straight
+// line, which still gives the distance and the heading to walk.
+//
+// The online services can hang on a weak signal, so every request has a
+// time limit and the outcome stays written under the button: a toast is gone
+// before it is read.
 function setRouteNote(text, kind) {
     const el = document.getElementById('route-note');
     el.textContent = text || '';
@@ -1628,13 +2026,173 @@ function serviceFailNote(what, err) {
          + '). Try again in a minute.';
 }
 
-async function geocodeAddress(query) {
+// --- the offline list of places ---
+// Parallel arrays, not 236 000 objects: keys[i] holds the place's folded
+// names as "|bucharest|bucuresti|bukarest|", rows[i] its line in the file.
+let placesData = null;
+let placesLoading = null;
+
+function loadPlaces() {
+    if (placesData) return Promise.resolve(placesData);
+    if (!placesLoading) {
+        placesLoading = fetch('places/places.txt')
+            .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+            .then(text => {
+                const rows = text.split('\n');
+                if (rows[rows.length - 1] === '') rows.pop();
+                const keys = new Array(rows.length);
+                for (let i = 0; i < rows.length; i++) {
+                    const f = rows[i].split('\t', 2);
+                    keys[i] = '|' + foldText(f[0]) + (f[1] ? '|' + foldText(f[1]).split(';').join('|') : '') + '|';
+                }
+                placesData = { rows, keys };
+                return placesData;
+            })
+            .catch(e => { placesLoading = null; throw e; });
+    }
+    return placesLoading;
+}
+
+function placeAt(i) {
+    const f = placesData.rows[i].split('\t');
+    return { name: f[0], lat: parseFloat(f[2]), lng: parseFloat(f[3]), cc: f[4], region: f[5] || '' };
+}
+
+let regionNames = null;
+function countryName(cc) {
+    try {
+        regionNames = regionNames || new Intl.DisplayNames([navigator.language || 'en', 'en'], { type: 'region' });
+        return regionNames.of(cc) || cc;
+    } catch (e) { return cc; }
+}
+
+// "Sinaia", "Vienna, AT", "Springfield, Illinois" or "Springfield, Illinois,
+// United States": the words after a comma must match the country (code or
+// name) or the region.
+function placeMatches(p, quals) {
+    for (const q of quals) {
+        if (!q) continue;
+        const ok = foldText(p.cc) === q || foldText(countryName(p.cc)) === q
+                || foldText(p.region) === q || foldText(p.region).startsWith(q);
+        if (!ok) return false;
+    }
+    return true;
+}
+
+// The best match: the most populous place of exactly that name, else (when
+// prefix is true) the most populous one whose name starts that way.
+function searchPlaces(query, limit, prefix) {
+    const parts = String(query).split(',').map(s => foldText(s.trim()));
+    const name = parts[0];
+    const quals = parts.slice(1);
+    if (!name) return [];
+    const found = [];
+    const keys = placesData.keys;
+    const exact = '|' + name + '|';
+    for (let i = 0; i < keys.length && found.length < limit; i++) {
+        if (keys[i].includes(exact)) {
+            const p = placeAt(i);
+            if (placeMatches(p, quals)) found.push(p);
+        }
+    }
+    if (prefix && found.length < limit) {
+        const start = '|' + name;
+        // Places whose own name starts that way first, then the ones that
+        // only match by another name (Praha for "pra").
+        for (const own of [true, false]) {
+            for (let i = 0; i < keys.length && found.length < limit; i++) {
+                const k = keys[i];
+                if (k.includes(exact) || (own ? !k.startsWith(start) : (k.startsWith(start) || !k.includes(start)))) continue;
+                const p = placeAt(i);
+                if (placeMatches(p, quals)) found.push(p);
+            }
+        }
+    }
+    return found;
+}
+
+function placeLabel(p) {
+    return p.name + (p.region ? ', ' + p.region : '') + ', ' + countryName(p.cc);
+}
+
+// Suggestions under the field while typing, from the offline list.
+let suggestTimer = null;
+function suggestPlaces(input) {
+    clearTimeout(suggestTimer);
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    suggestTimer = setTimeout(async () => {
+        try { await loadPlaces(); } catch (e) { return; }
+        const list = document.getElementById('place-suggest');
+        list.innerHTML = searchPlaces(q, 8, true)
+            .map(p => '<option value="' + escapeHtml(placeLabel(p)) + '"></option>').join('');
+    }, 150);
+}
+
+async function geocodeOnline(query) {
     const r = await fetchWithin('https://nominatim.openstreetmap.org/search?format=json&q='
         + encodeURIComponent(query) + '&limit=1', {}, 12000);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    if (d && d.length) return { lat: parseFloat(d[0].lat), lng: parseFloat(d[0].lon) };
+    if (d && d.length) return { lat: parseFloat(d[0].lat), lng: parseFloat(d[0].lon), name: d[0].display_name };
     return null;
+}
+
+// A town by its name from the offline list; anything else online. Throws
+// only when it had to go online and could not.
+async function findPlace(query) {
+    let local = [];
+    try { await loadPlaces(); local = searchPlaces(query, 1, false); } catch (e) {}
+    if (local.length) return local[0];
+    if (navigator.onLine) return geocodeOnline(query);
+    // No signal: a town whose name starts that way is the best guess left.
+    try { local = searchPlaces(query, 1, true); } catch (e) {}
+    return local[0] || null;
+}
+
+// --- the route ---
+const ROUTE_PROFILE_KEY = 'glyph_route_profile';
+const ROUTERS = {
+    foot: 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/',
+    bike: 'https://routing.openstreetmap.de/routed-bike/route/v1/bike/',
+    car:  'https://router.project-osrm.org/route/v1/driving/'
+};
+let routeProfile = 'foot';
+try { const p = localStorage.getItem(ROUTE_PROFILE_KEY); if (ROUTERS[p]) routeProfile = p; } catch (e) {}
+
+function setRouteProfile(p) {
+    if (!ROUTERS[p]) return;
+    routeProfile = p;
+    try { localStorage.setItem(ROUTE_PROFILE_KEY, p); } catch (e) {}
+    for (const k of Object.keys(ROUTERS)) {
+        const b = document.getElementById('btn-route-' + k);
+        if (b) b.classList.toggle('active', k === p);
+    }
+}
+setRouteProfile(routeProfile);
+
+function bearingText(a, b) {
+    const toRad = d => d * Math.PI / 180;
+    const y = Math.sin(toRad(b.lng - a.lng)) * Math.cos(toRad(b.lat));
+    const x = Math.cos(toRad(a.lat)) * Math.sin(toRad(b.lat))
+            - Math.sin(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.cos(toRad(b.lng - a.lng));
+    const deg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    return Math.round(deg) + '° ' + dirs[Math.round(deg / 45) % 8];
+}
+
+function showRoute(path) {
+    clearMap();
+    path.forEach((latlng, i) => {
+        routePoints.push(latlng);
+        // Only the ends get a marker: a route of thousands of points with a
+        // marker on each makes the map unusable on a phone.
+        if (i === 0 || i === path.length - 1) {
+            markers.push(L.marker(latlng, { icon: dotIcon, interactive: false }).addTo(map));
+        }
+    });
+    updateMapVisuals();
+    map.fitBounds(mainPolyline.getBounds(), { padding: [40, 40] });
 }
 
 let routing = false;
@@ -1644,7 +2202,6 @@ async function calculateRoute() {
     const a = document.getElementById('start-location').value.trim();
     const b = document.getElementById('end-location').value.trim();
     if (!a || !b) { setRouteNote('Enter both places.', 'warn'); return; }
-    if (!navigator.onLine) { setRouteNote(serviceFailNote('Address search'), 'error'); return; }
 
     const btn = document.getElementById('btn-calc-route');
     routing = true;
@@ -1654,20 +2211,28 @@ async function calculateRoute() {
         setRouteNote('Looking up places…');
         let sc, ec;
         try {
-            sc = await geocodeAddress(a);
-            ec = sc && await geocodeAddress(b);
+            sc = await findPlace(a);
+            ec = sc && await findPlace(b);
         } catch (e) {
-            setRouteNote(serviceFailNote('Address search', e), 'error');
+            setRouteNote(serviceFailNote('Looking up that place', e), 'error');
             return;
         }
         if (!sc || !ec) {
-            setRouteNote('Could not find "' + (sc ? b : a) + '". Try a town, a peak or a hut name.', 'error');
+            setRouteNote('Could not find "' + (sc ? b : a) + '". Try a town, a peak or a hut name, '
+                + 'or add the country after a comma (e.g. "Vienna, Austria").', 'error');
             return;
         }
+        const from = L.latLng(sc.lat, sc.lng), to = L.latLng(ec.lat, ec.lng);
+        const straight = why => {
+            showRoute([from, to]);
+            setRouteNote(why + ' This is the straight line: ' + (from.distanceTo(to) / 1000).toFixed(1)
+                + ' km, heading ' + bearingText(from, to) + '. Tap the map to draw the way, '
+                + 'or calculate again with a connection.', 'warn');
+        };
+        if (!navigator.onLine) { straight('No internet for directions.'); return; }
 
         setRouteNote('Finding the route…');
-        const url = 'https://router.project-osrm.org/route/v1/driving/'
-            + sc.lng + ',' + sc.lat + ';' + ec.lng + ',' + ec.lat
+        const url = ROUTERS[routeProfile] + sc.lng + ',' + sc.lat + ';' + ec.lng + ',' + ec.lat
             + '?overview=full&geometries=geojson';
         let data;
         try {
@@ -1675,30 +2240,22 @@ async function calculateRoute() {
             if (!r.ok && r.status !== 400) throw new Error('HTTP ' + r.status);
             data = await r.json();
         } catch (e) {
-            setRouteNote(serviceFailNote('The routing service', e), 'error');
+            straight(serviceFailNote('The routing service', e).split('. ')[0] + '.');
             return;
         }
-
         // When it cannot link the places OSRM answers 400 with a code
-        // (NoRoute, NoSegment) instead of routes.
-        if (!data.routes || !data.routes.length) {
-            setRouteNote('No route between those two places.', 'error');
+        // (NoRoute, NoSegment) instead of routes. Across a sea it may instead
+        // move an end to the nearest place it can reach (New York ended up in
+        // Portugal): an end moved by kilometres means there is no route.
+        const moved = (data.waypoints || []).some(w => w.distance > 5000);
+        if (!data.routes || !data.routes.length || moved) {
+            straight('No ' + (routeProfile === 'car' ? 'road' : 'path') + ' links those two places.');
             return;
         }
-
-        clearMap();
-        const path = data.routes[0].geometry.coordinates.map(c => L.latLng(c[1], c[0]));
-        path.forEach((latlng, i) => {
-            routePoints.push(latlng);
-            // Marcam doar capetele: un traseu de mii de puncte cu marker pe
-            // fiecare face harta imposibil de folosit pe telefon.
-            if (i === 0 || i === path.length - 1) {
-                markers.push(L.marker(latlng, { icon: dotIcon, interactive: false }).addTo(map));
-            }
-        });
-        updateMapVisuals();
-        map.fitBounds(mainPolyline.getBounds(), { padding: [40, 40] });
-        setRouteNote('');
+        showRoute(data.routes[0].geometry.coordinates.map(c => L.latLng(c[1], c[0])));
+        const km = (data.routes[0].distance / 1000).toFixed(1);
+        setRouteNote(km + ' km. Directions: ' + (routeProfile === 'car' ? 'OSRM' : 'FOSSGIS')
+            + ', map data © OpenStreetMap contributors.', 'ok');
         showToast('Route ready', 'success');
     } finally {
         routing = false;

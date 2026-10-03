@@ -210,6 +210,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  // The app's offline maps (/map/<id>.pmtiles): already on the phone, read
+  // in byte ranges, which a cache cannot hold. Straight through.
+  if (reqUrl && reqUrl.origin === self.location.origin && /^\/map\/[^/]+\.pmtiles$/.test(reqUrl.pathname)) return;
+
   const isDocument =
     req.mode === 'navigate' ||
     (req.headers.get('accept') || '').includes('text/html');

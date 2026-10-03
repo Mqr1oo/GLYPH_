@@ -35,6 +35,8 @@ import kotlin.concurrent.thread
 // tiles all belong to it, so the port is fixed and only moves on when another
 // app already holds it. Bound to the loopback address, no other device can
 // reach it.
+//
+// /map/<id>.pmtiles are the offline maps (GlyphMaps), read in ranges.
 internal object GlyphWebServer {
   const val FIRST_PORT = 47631
   private const val PORT_TRIES = 16
@@ -178,8 +180,83 @@ internal object GlyphWebServer {
       return fail(out, 405, "Method Not Allowed", true, "Allow: GET, HEAD\r\n")
     }
     val path = assetPath(target) ?: return fail(out, 400, "Bad Request", withBody)
+    if (path.startsWith("map/")) return serveMap(path.removePrefix("map/"), head, assets, out, withBody)
     val body = read(assets, path) ?: return fail(out, 404, "Not Found", withBody)
     send(out, 200, "OK", contentType(path), body, withBody)
+  }
+
+  // A map archive, whole or the one byte range asked for. PMTiles readers
+  // only ever ask for ranges; the archive is never read into memory.
+  private fun serveMap(name: String, head: String, assets: AssetManager, out: OutputStream, withBody: Boolean) {
+    if (!name.endsWith(".pmtiles")) return fail(out, 404, "Not Found", withBody)
+    val archive = GlyphMaps.open(assets, name.removeSuffix(".pmtiles")) ?: return fail(out, 404, "Not Found", withBody)
+    archive.use { a ->
+      var from = 0L
+      var to = a.length - 1
+      val range = header(head, "range")
+      if (range != null) {
+        val r = byteRange(range, a.length)
+          ?: return fail(out, 416, "Range Not Satisfiable", withBody, "Content-Range: bytes */${a.length}\r\n")
+        from = r.first
+        to = r.last
+      }
+      val len = to - from + 1
+      val status = if (range != null) "206 Partial Content" else "200 OK"
+      val text = "HTTP/1.1 $status\r\n" +
+        "Content-Type: application/octet-stream\r\n" +
+        "Content-Length: $len\r\n" +
+        "Accept-Ranges: bytes\r\n" +
+        (if (range != null) "Content-Range: bytes $from-$to/${a.length}\r\n" else "") +
+        "Cache-Control: no-cache\r\n" +
+        "X-Content-Type-Options: nosniff\r\n" +
+        "Connection: close\r\n\r\n"
+      out.write(text.toByteArray(Charsets.ISO_8859_1))
+      if (!withBody) return
+      val buf = ByteBuffer.allocate(64 * 1024)
+      var at = from
+      while (at <= to) {
+        buf.clear()
+        buf.limit(minOf(buf.capacity().toLong(), to - at + 1).toInt())
+        val n = a.channel.read(buf, a.offset + at)
+        if (n <= 0) throw IOException("The map file ended early")
+        out.write(buf.array(), 0, n)
+        at += n
+      }
+    }
+  }
+
+  // A request header's value, or null.
+  private fun header(head: String, name: String): String? {
+    for (line in head.split('\n').drop(1)) {
+      val colon = line.indexOf(':')
+      if (colon > 0 && line.substring(0, colon).trim().equals(name, ignoreCase = true)) {
+        return line.substring(colon + 1).trim()
+      }
+    }
+    return null
+  }
+
+  // "bytes=a-b", "bytes=a-" or "bytes=-n" (one range) as first..last inside
+  // a file of [size] bytes; null when it asks for nothing that is there.
+  private fun byteRange(value: String, size: Long): LongRange? {
+    if (!value.startsWith("bytes=") || value.contains(',') || size <= 0) return null
+    val spec = value.removePrefix("bytes=").trim()
+    val dash = spec.indexOf('-')
+    if (dash < 0) return null
+    val a = spec.substring(0, dash).trim()
+    val b = spec.substring(dash + 1).trim()
+    return try {
+      if (a.isEmpty()) {
+        val n = b.toLong()
+        if (n <= 0) null else maxOf(0L, size - n)..(size - 1)
+      } else {
+        val first = a.toLong()
+        val last = if (b.isEmpty()) size - 1 else minOf(b.toLong(), size - 1)
+        if (first < 0 || first >= size || last < first) null else first..last
+      }
+    } catch (e: NumberFormatException) {
+      null
+    }
   }
 
   // The file under www/ that a request target names, or null for anything
@@ -224,8 +301,11 @@ internal object GlyphWebServer {
     }
   }
 
-  // Whole files: the largest (a book) is well under a megabyte, and the
-  // length has to be known before the first byte goes out.
+  /** A file of the web app (a pack, or the APK copy), e.g. flasher/firmware.bin. */
+  fun file(assets: AssetManager, path: String): ByteArray? = read(assets, path)
+
+  // Whole files: the largest (the firmware image) is a few megabytes, and
+  // the length has to be known before the first byte goes out.
   private fun read(assets: AssetManager, path: String): ByteArray? {
     if (path.isEmpty() || path.endsWith("/")) return null
     packed?.let { files ->

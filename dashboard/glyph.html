@@ -259,7 +259,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
         </svg>
-        <span>You are offline. The map shows saved areas and places you have already looked at; address search and auto routes need a connection. Drawing, KML files and the device all work.</span>
+        <span id="offline-note-text">You are offline. The map shows saved areas and places you have already looked at. Towns are still found, and an auto route becomes a straight line until there is a connection. Drawing, KML files and the device all work.</span>
       </div>
 
       <div class="seg">
@@ -268,11 +268,21 @@
       </div>
 
       <div id="route-section" class="hidden">
+        <!-- Places anywhere in the world; towns are found with no internet
+             (dashboard/places), and suggested while typing. -->
         <div class="sheet-row" style="margin-bottom:9px">
-          <input type="text" id="start-location" class="text-input" placeholder="Start (e.g. Brasov)">
+          <input type="text" id="start-location" class="text-input" placeholder="Start (e.g. Brasov)"
+                 list="place-suggest" autocomplete="off" oninput="suggestPlaces(this)">
         </div>
         <div class="sheet-row" style="margin-bottom:9px">
-          <input type="text" id="end-location" class="text-input" placeholder="Destination (e.g. Sinaia)">
+          <input type="text" id="end-location" class="text-input" placeholder="Destination (e.g. Sinaia)"
+                 list="place-suggest" autocomplete="off" oninput="suggestPlaces(this)">
+        </div>
+        <datalist id="place-suggest"></datalist>
+        <div class="seg" style="margin-bottom:9px">
+          <button class="active" id="btn-route-foot" onclick="setRouteProfile('foot')">On foot</button>
+          <button id="btn-route-bike" onclick="setRouteProfile('bike')">Bike</button>
+          <button id="btn-route-car" onclick="setRouteProfile('car')">Car</button>
         </div>
         <button class="btn primary wide" id="btn-calc-route" onclick="calculateRoute()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -325,7 +335,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v6M12 15l3 3 3-3"/>
         </svg>
-        Save this area offline
+        <span id="save-area-label">Save this area offline</span>
       </button>
       <div class="dl-bar hidden" id="area-bar">
         <div class="dl-top">
@@ -621,6 +631,30 @@
       </div>
     </section>
 
+    <!-- In the app: firmware over a USB-C cable, from the copy inside the
+         app. Works on a blank device too, so it needs no Bluetooth link. -->
+    <section class="group hidden" id="card-usb">
+      <div class="group-head"><span>Install over cable</span></div>
+      <div class="card action-list">
+        <button class="action" id="btn-usb-flash" onclick="startUsbFlash()">
+          <span class="ico sq indigo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2h4v5h-4zM8 7h8v6a4 4 0 0 1-8 0zM12 17v5"/>
+            </svg>
+          </span>
+          <span>Install firmware over USB-C<span class="sub" id="usb-sub">No computer and no internet needed</span></span>
+        </button>
+        <div class="dl-bar hidden" id="usb-bar">
+          <div class="dl-top">
+            <span id="usb-name">Installing…</span>
+            <button class="link-btn danger" onclick="cancelUsbFlash()">Stop</button>
+          </div>
+          <div class="dl-track"><div class="dl-fill" id="usb-fill"></div></div>
+        </div>
+      </div>
+      <div class="group-foot" id="usb-note">Connect GLYPH to this phone with a USB-C data cable. Settings and pairing are kept.</div>
+    </section>
+
     <section class="group">
       <div class="group-head"><span>App</span></div>
       <div class="card action-list">
@@ -640,6 +674,15 @@
             </svg>
           </span>
           <span>Show me around again<span class="sub">walks through every part</span></span>
+        </button>
+        <!-- In the app: the world map is built in, countries download. -->
+        <button class="action hidden" id="btn-offline-maps" onclick="openMapsPanel()">
+          <span class="ico sq teal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+            </svg>
+          </span>
+          <span>Offline maps<span class="sub" id="maps-sub">World built in</span></span>
         </button>
         <!-- Shown only while saved map areas take up space on the phone. -->
         <button class="action hidden" id="btn-clear-areas" onclick="clearMapAreas()">
@@ -769,6 +812,26 @@
   <span><b>Pairing with GLYPH</b>Type the 6-digit code shown on its screen when Android asks.</span>
 </div>
 
+<!-- Offline maps (in the Android app): the world is built in, a country is
+     downloaded once for its streets and trails. -->
+<div class="maps-bg" id="maps-panel" onclick="if (event.target === this) closeMapsPanel()">
+  <div class="maps-box" role="dialog" aria-modal="true" aria-labelledby="maps-title">
+    <div class="maps-head">
+      <div class="maps-title" id="maps-title">Offline maps</div>
+      <button class="link-btn" onclick="closeMapsPanel()">Done</button>
+    </div>
+    <p class="maps-intro">The whole world is built into the app. Download a country for its
+      streets, trails and villages; from then on it works with no internet.</p>
+    <input type="search" id="maps-search" class="text-input" placeholder="Search a country"
+           autocomplete="off" oninput="renderMapsPanel()">
+    <div class="sheet-note" id="maps-note" role="status" aria-live="polite"></div>
+    <div class="card maps-list" id="maps-list"></div>
+    <div class="maps-foot" id="maps-foot"></div>
+    <div class="maps-credit">Map data &copy; OpenStreetMap contributors, Protomaps.
+      Places &copy; GeoNames, CC BY 4.0.</div>
+  </div>
+</div>
+
 <div class="modal-bg" id="custom-modal">
   <div class="modal-box" role="alertdialog" aria-labelledby="modal-title">
     <div class="modal-title" id="modal-title">Info</div>
@@ -821,6 +884,7 @@
 <div id="toasts"></div>
 
 <script src="vendor/leaflet/leaflet.js" defer></script>
+<script src="vendor/protomaps-leaflet/protomaps-leaflet.js" defer></script>
 <script src="glyph.js"></script>
 <script src="glyph-books.js"></script>
 <script src="glyph-device.js"></script>

@@ -11,6 +11,11 @@
       },
       "channel": "preview"
     },
+    "test": {
+      "extends": "preview",
+      "channel": "test",
+      "env": { "EXPO_PUBLIC_WEBVIEW_DEBUG": "1" }
+    },
     "production": {
       "autoIncrement": true,
       "android": {

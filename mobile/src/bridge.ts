@@ -152,6 +152,12 @@ export const BRIDGE_JS = String.raw`
     } else if (ev.type === 'pairing') {
       // start | bonded | failed | timeout, while Android pairs with GLYPH.
       window.dispatchEvent(new CustomEvent('glyph-pairing', { detail: ev.detail }));
+    } else if (ev.type === 'map') {
+      // An offline map download: progress, done, error or cancelled.
+      window.dispatchEvent(new CustomEvent('glyph-map', { detail: ev.detail }));
+    } else if (ev.type === 'flash') {
+      // A step of a firmware install over USB.
+      window.dispatchEvent(new CustomEvent('glyph-flash', { detail: ev.detail }));
     }
   };
 
@@ -167,7 +173,21 @@ export const BRIDGE_JS = String.raw`
     keepAwake: function (on) { post({ kind: 'keepAwake', on: !!on }); },
     linkState: function (on) { post({ kind: 'link', on: !!on }); },
     // What this build can do; an older app has no 'features' at all.
-    features: { live: true, pair: true },
+    features: { live: true, pair: true, maps: __GLYPH_MAPS__, usb: __GLYPH_USB__ },
+    // Offline maps, served at /map/<id>.pmtiles: 'world' is inside the app,
+    // countries are downloaded (progress comes as 'glyph-map' events).
+    maps: {
+      list: function () { return call('mapList', {}); },
+      download: function (id, parts, sha256) { return call('mapDownload', { id: id, parts: parts, sha256: sha256 || null }); },
+      cancel: function (id) { return call('mapCancel', { id: id }); },
+      remove: function (id) { return call('mapDelete', { id: id }); }
+    },
+    // Firmware over a USB-C cable, from the copy inside the app.
+    usb: {
+      devices: function () { return call('usbDevices', {}); },
+      flash: function (opts) { return call('usbFlash', { factoryReset: !!(opts && opts.factoryReset) }); },
+      cancel: function () { return call('usbCancel', {}); }
+    },
     // The ongoing notification: the page's view of the trip, merged natively
     // with what the device itself reports.
     live: function (state) { post({ kind: 'live', state: state }); },

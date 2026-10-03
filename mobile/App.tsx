@@ -35,9 +35,17 @@ import { GlyphLive } from './modules/glyph-live';
 import { Live } from './src/live';
 
 const APP_PAGE = '/dashboard/glyph.html?app=android';
-// The web app: the app itself, and the library books (large, rarely changed,
-// so an update that does not touch them does not download them again).
-const WEB_PACKS = [require('./web/app.glyphpack'), require('./web/books.glyphpack')];
+// The page learns here whether this build has offline maps.
+const BRIDGE = BRIDGE_JS.replace('__GLYPH_MAPS__', String(GlyphWeb.hasMaps))
+  .replace('__GLYPH_USB__', String(GlyphWeb.hasUsb));
+// The web app: the app itself, the library books and the world's towns for
+// finding a place offline (large and rarely changed, so an update that does
+// not touch them does not download them again).
+const WEB_PACKS = [
+  require('./web/app.glyphpack'), require('./web/books.glyphpack'), require('./web/places.glyphpack'),
+  // The published firmware, for installing it over a USB cable.
+  require('./web/firmware.glyphpack'),
+];
 
 // Local file:// URIs of the packs: from the APK, or from the last update.
 async function webPacks(): Promise<string[]> {
@@ -453,6 +461,30 @@ export default function App() {
         case 'pushToken':
           return reply(id, true, await pushToken());
 
+        // Offline maps (modules/glyph-web): progress comes as 'map' events.
+        case 'mapList':
+          return reply(id, true, GlyphWeb.native?.mapList() ?? []);
+        case 'mapDownload':
+          GlyphWeb.native?.mapDownload(String(a.id), a.parts, a.sha256 ?? null);
+          return reply(id, true);
+        case 'mapCancel':
+          GlyphWeb.native?.mapCancel(String(a.id));
+          return reply(id, true);
+        case 'mapDelete':
+          GlyphWeb.native?.mapDelete(String(a.id));
+          return reply(id, true);
+
+        // Firmware over a USB-C cable: progress comes as 'flash' events.
+        case 'usbDevices':
+          return reply(id, true, GlyphWeb.native?.usbDevices() ?? []);
+        case 'usbFlash':
+          if (!GlyphWeb.native) throw namedError('NotSupportedError', 'This build cannot install over USB.');
+          await GlyphWeb.native.usbFlash(!!a.factoryReset);
+          return reply(id, true);
+        case 'usbCancel':
+          GlyphWeb.native?.usbCancel();
+          return reply(id, true);
+
         default:
           throw namedError('NotSupportedError', 'Unknown call ' + op);
       }
@@ -514,6 +546,14 @@ export default function App() {
   // The app going away ends the notification with it.
   useEffect(() => () => live.off(), [live]);
 
+  // Offline map downloads run natively, also while the page reloads.
+  useEffect(() => {
+    if (!GlyphWeb.hasMaps || !GlyphWeb.native) return;
+    const sub = GlyphWeb.native.addListener('onMap', detail => event({ type: 'map', detail }));
+    const flash = GlyphWeb.native.addListener('onFlash', detail => event({ type: 'flash', detail }));
+    return () => { sub.remove(); flash.remove(); };
+  }, [event]);
+
   // Back closes the device chooser, then a page opened from the app (the
   // privacy policy), then leaves the app.
   useEffect(() => {
@@ -547,7 +587,7 @@ export default function App() {
             ref={web}
             style={styles.web}
             source={{ uri: origin + APP_PAGE }}
-            injectedJavaScriptBeforeContentLoaded={BRIDGE_JS}
+            injectedJavaScriptBeforeContentLoaded={BRIDGE}
             onMessage={onMessage}
             javaScriptEnabled
             domStorageEnabled

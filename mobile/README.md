@@ -1,18 +1,24 @@
 # GLYPH for Android (Expo)
 
-The store app. It shows the same GLYPH web app the site serves
-(`dashboard/glyph.html`) full screen and does natively what a page cannot:
+The store app. It carries the GLYPH web app (`dashboard/`) inside it and
+shows it full screen, served from the phone itself on 127.0.0.1
+(`modules/glyph-web`), so it never needs the internet or a website. It does
+natively what a page cannot:
 
 | Native part | Why |
 | --- | --- |
 | Bluetooth (`react-native-ble-plx`) | No Android or iOS WebView has Web Bluetooth. `src/bridge.ts` gives the page a `navigator.bluetooth` that forwards every call here, so the web app runs unchanged. |
-| Notifications (`expo-notifications`) | Messages and SOS arrive with the app in the background; channels for messages, alerts and transfers. |
+| Notifications (`expo-notifications`, `modules/glyph-live`) | Messages and SOS arrive with the app in the background; the ongoing trip notification. |
+| Offline maps (`modules/glyph-web`, `GlyphMaps.kt`) | The whole world to zoom 6 is built in (`maps/world.pmtiles`, `tools/make-maps.py`); countries in detail download from the catalog the site publishes. The page draws them with protomaps-leaflet. |
+| Places offline (`dashboard/places`) | Every town in the world for route planning with no signal (`tools/make-places.py`, GeoNames). |
+| Firmware over USB-C (`GlyphFlash.kt`) | Installs the firmware carried in the app on a GLYPH plugged into the phone: no computer, no internet. |
 | Saving files (`expo-sharing`) | Save KML / export log go to the share sheet. |
 | Keep awake (`expo-keep-awake`) | The screen stays on while connected to GLYPH. |
 
-The page caches itself for offline use the first time it opens, and updates
-with the site: a fix published to GitHub Pages reaches the app without a new
-store release. Only changes to this folder need a new build.
+The web app, the books, the places and the firmware travel as asset packs
+(`scripts/pack-web.js`), so a change to any of them reaches phones as an
+over-the-air update (EAS Update). Changes to native code need a new build
+and a new `version` in `app.json`.
 
 ## Build
 
@@ -24,7 +30,11 @@ npm install
 npx tsc --noEmit                         # typecheck
 npx eas-cli build -p android --profile preview      # an APK to install on a phone
 npx eas-cli build -p android --profile production   # an AAB for Google Play
+npx eas-cli build -p android --profile test         # preview APK with WebView inspection, for tests only
 ```
+
+The `test` profile listens on its own update channel, so updates meant for
+phones never reach it, and its page can be inspected over adb.
 
 From the Expo website: **Build from GitHub**, base directory `mobile`.
 

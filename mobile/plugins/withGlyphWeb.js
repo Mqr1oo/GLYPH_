@@ -9,10 +9,14 @@
 // whole repository and builds in mobile/. For a local build from a copy
 // somewhere else, GLYPH_WEB_DIR names the folder that holds dashboard/ and
 // privacy.html.
+//
+// It also puts the offline world map (maps/world.pmtiles, made by
+// tools/make-maps.py) in the APK as assets/map/world.pmtiles, stored
+// uncompressed: modules/glyph-web reads it in place, a few tiles at a time.
 
 const fs = require('fs');
 const path = require('path');
-const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidManifest, withAppBuildGradle, withDangerousMod } = require('expo/config-plugins');
 
 const NETWORK_CONFIG = 'network_security_config';
 
@@ -81,6 +85,17 @@ const withWebFiles = config => withDangerousMod(config, ['android', cfg => {
   copyTree(dashboard, path.join(www, 'dashboard'));
   fs.copyFileSync(privacy, path.join(www, 'privacy.html'));
 
+  const world = path.join(projectRoot, 'maps', 'world.pmtiles');
+  const mapDir = path.join(platformProjectRoot, 'app', 'src', 'main', 'assets', 'map');
+  fs.rmSync(mapDir, { recursive: true, force: true });
+  if (fs.existsSync(world)) {
+    fs.mkdirSync(mapDir, { recursive: true });
+    fs.copyFileSync(world, path.join(mapDir, 'world.pmtiles'));
+  } else {
+    // The app still works: the map falls back to online tiles.
+    console.warn(`withGlyphWeb: no ${world}; this build has no offline world map. Run tools/make-maps.py.`);
+  }
+
   writeXml(platformProjectRoot, 'main', RELEASE_NETWORK);
   writeXml(platformProjectRoot, 'debug', DEBUG_NETWORK);
   return cfg;
@@ -92,6 +107,21 @@ const withNetworkConfig = config => withAndroidManifest(config, cfg => {
   return cfg;
 });
 
+// A compressed asset cannot be opened as a file, only streamed from the
+// start; the map is read at random offsets.
+const NO_COMPRESS = "noCompress 'pmtiles'   // plugins/withGlyphWeb.js";
+const withMapsUncompressed = config => withAppBuildGradle(config, cfg => {
+  let gradle = cfg.modResults.contents;
+  if (!gradle.includes(NO_COMPRESS)) {
+    if (!/androidResources\s*\{/.test(gradle)) {
+      throw new Error('withGlyphWeb: app/build.gradle has no androidResources block to add the map to');
+    }
+    gradle = gradle.replace(/androidResources\s*\{/, match => `${match}\n        ${NO_COMPRESS}`);
+  }
+  cfg.modResults.contents = gradle;
+  return cfg;
+});
+
 module.exports = function withGlyphWeb(config) {
-  return withNetworkConfig(withWebFiles(config));
+  return withMapsUncompressed(withNetworkConfig(withWebFiles(config)));
 };

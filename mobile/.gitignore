@@ -45,3 +45,6 @@ yarn-error.*
 
 # Firebase config: an EAS file variable (GOOGLE_SERVICES_JSON) in the cloud
 google-services.json
+
+# Local gradle builds of the native modules
+modules/*/android/build/

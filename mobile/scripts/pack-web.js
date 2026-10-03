@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Packs the GLYPH web app (dashboard/ and privacy.html from the repository)
-// into web/app.glyphpack and web/books.glyphpack.
+// into web/app.glyphpack, web/books.glyphpack and web/places.glyphpack, and
+// the published firmware (flasher/firmware.bin and .json) into
+// web/firmware.glyphpack.
 //
-// App.tsx requires the two packs as assets, so they ship inside every build
+// App.tsx requires the packs as assets, so they ship inside every build
 // AND inside every EAS Update: a change to the web app reaches phones over
-// the air, without a store release. The books are a pack of their own
-// because they are most of the size and rarely change; an update downloads
-// only the pack whose content changed. modules/glyph-web serves the files
+// the air, without a store release. The books and the places are packs of
+// their own because they are most of the size and rarely change; an update
+// downloads only the pack whose content changed. modules/glyph-web serves the files
 // to the WebView from the packs.
 //
 // Runs on every npm install (postinstall), so EAS Build, EAS Update and a
@@ -76,10 +78,17 @@ function main() {
   const all = [];
   walk(dashboard, 'dashboard', all);
   all.push(['privacy.html', privacy]);
+  // The published firmware, which the app installs over a USB cable.
+  const firmware = ['flasher/firmware.bin', 'flasher/firmware.json']
+    .map(rel => [rel, path.join(ROOT, rel)]).filter(([, abs]) => fs.existsSync(abs));
 
   const isBook = ([rel]) => rel.startsWith('dashboard/books/') && rel !== 'dashboard/books/index.json';
+  // The world's towns, for finding a place offline (tools/make-places.py).
+  const isPlaces = ([rel]) => rel.startsWith('dashboard/places/');
+  const isApp = e => !isBook(e) && !isPlaces(e);
   fs.mkdirSync(OUT, { recursive: true });
-  for (const [name, entries] of [['app', all.filter(e => !isBook(e))], ['books', all.filter(isBook)]]) {
+  for (const [name, entries] of [['app', all.filter(isApp)], ['books', all.filter(isBook)],
+                                 ['places', all.filter(isPlaces)], ['firmware', firmware]]) {
     const [size, changed] = writePack(path.join(OUT, name + '.glyphpack'), entries);
     console.log(`pack-web: ${name}.glyphpack ${entries.length} files, ${(size / 1024).toFixed(0)} KB${changed ? '' : ' (unchanged)'}`);
   }
