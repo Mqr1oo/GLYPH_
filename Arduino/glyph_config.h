@@ -183,6 +183,10 @@ static const uint32_t WOTA_BYTES_PER_LOOP = 8192;
 static const int SD_UPLOAD_CHUNK_BYTES = 168;
 
 static const uint32_t SD_UPLOAD_MAX_BYTES = 262144;
+// A route kept in GLYPH's own flash (the 128 KB "spiffs" partition): the new
+// copy is written beside the old one before replacing it, so each may take
+// at most a third of it. The app sends at most 600 points, about 15 KB.
+static const uint32_t ROUTE_MEM_MAX_BYTES = 40960;
 
 // Track points kept in RTC memory, so they survive sleep.
 static const int MAX_BREADCRUMBS = 350;

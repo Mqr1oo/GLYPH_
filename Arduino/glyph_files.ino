@@ -158,10 +158,19 @@ static uint32_t upExpected = 0;
 static uint32_t upGot      = 0;
 static String   upName     = "";
 
+// Where an upload goes. CMD_PUT:<name>|<size> (the app before 04.10.26) puts
+// a route on the card and shows it; "|mem" puts it in GLYPH's own flash and
+// shows it; "|sd" puts it on the card and opens nothing. Old firmware reads
+// "1234|mem" as 1234 and does what it always did.
+enum UploadTarget { UP_CARD_SHOW, UP_CARD_ONLY, UP_MEMORY };
+static UploadTarget upTarget = UP_CARD_SHOW;
+static const char *MEM_ROUTE_TMP = "/route.tmp";   // beside MEM_ROUTE_PATH (sd_kml.ino)
+
 void abortUpload(const char *reason) {
     if (upFile) upFile.close();
     // A half written file is worse than none: it lists as valid and opens empty.
-    if (upActive && upName.length()) SD.remove("/" + upName);
+    if (upActive && upTarget == UP_MEMORY) LittleFS.remove(MEM_ROUTE_TMP);
+    else if (upActive && upName.length()) SD.remove("/" + upName);
     upActive = false;
     upName = "";
     if (reason) notifyPhone(String("SYS_PUT_ERR:") + reason);
@@ -173,21 +182,36 @@ void startUpload(const String &arg) {
     int bar = arg.indexOf('|');
     if (bar <= 0) { notifyPhone("SYS_PUT_ERR:BAD ARGS"); return; }
     String name = arg.substring(0, bar);
-    uint32_t size = (uint32_t)arg.substring(bar + 1).toInt();
+    String rest = arg.substring(bar + 1);
+    uint32_t size = (uint32_t)rest.toInt();
+    int bar2 = rest.indexOf('|');
+    String mode = bar2 >= 0 ? rest.substring(bar2 + 1) : "";
+    String lower = name; lower.toLowerCase();
+    const bool route = lower.endsWith(".kml") && !isBookPath(name);
+    UploadTarget target = (route && mode == "mem") ? UP_MEMORY
+                        : (route && mode == "sd")  ? UP_CARD_ONLY : UP_CARD_SHOW;
 
-    if (!sdDetected)              { notifyPhone("SYS_PUT_ERR:NO CARD");  return; }
     if (!isSafeFileName(name))    { notifyPhone("SYS_PUT_ERR:BAD NAME"); return; }
-    const uint32_t limit = isBookPath(name) ? SD_BOOK_MAX_BYTES : SD_UPLOAD_MAX_BYTES;
+    const uint32_t limit = target == UP_MEMORY ? ROUTE_MEM_MAX_BYTES
+                         : isBookPath(name)    ? SD_BOOK_MAX_BYTES : SD_UPLOAD_MAX_BYTES;
     if (size == 0 || size > limit) {
         notifyPhone("SYS_PUT_ERR:TOO BIG"); return;
     }
 
-    acquireSD();
-    if (isBookPath(name) && !SD.exists(BOOKS_DIR)) SD.mkdir(BOOKS_DIR);
-    // "w" truncates: re-uploading a route replaces it instead of appending.
-    upFile = SD.open("/" + name, FILE_WRITE);
+    if (target == UP_MEMORY) {
+        // Written beside the route there now, which stays until this one is whole.
+        if (!routeFlashReady()) { notifyPhone("SYS_PUT_ERR:NO MEMORY"); return; }
+        upFile = LittleFS.open(MEM_ROUTE_TMP, "w");
+    } else {
+        if (!sdDetected) { notifyPhone("SYS_PUT_ERR:NO CARD"); return; }
+        acquireSD();
+        if (isBookPath(name) && !SD.exists(BOOKS_DIR)) SD.mkdir(BOOKS_DIR);
+        // "w" truncates: re-uploading a route replaces it instead of appending.
+        upFile = SD.open("/" + name, FILE_WRITE);
+    }
     if (!upFile) { notifyPhone("SYS_PUT_ERR:CANNOT WRITE"); return; }
 
+    upTarget = target;
     upExpected = size;
     upGot = 0;
     upName = name;
@@ -206,7 +230,7 @@ void uploadChunk(const String &b64) {
         return;
     }
 
-    acquireSD();
+    if (upTarget != UP_MEMORY) acquireSD();
     if (upFile.write(raw, written) != written) { abortUpload("WRITE"); return; }
     upGot += written;
 
@@ -223,7 +247,8 @@ void finishUpload() {
 
     if (upGot != upExpected) {
         // Something was lost. No file is better than a truncated one.
-        SD.remove("/" + upName);
+        if (upTarget == UP_MEMORY) LittleFS.remove(MEM_ROUTE_TMP);
+        else SD.remove("/" + upName);
         upActive = false;
         notifyPhone("SYS_PUT_ERR:SHORT");
         return;
@@ -233,10 +258,43 @@ void finishUpload() {
     upActive = false;
     upName = "";
 
+    if (upTarget == UP_MEMORY) {
+        // The whole new route is in; only now does it replace the old one.
+        LittleFS.remove("/route.kml");
+        if (!LittleFS.rename(MEM_ROUTE_TMP, "/route.kml")) {
+            LittleFS.remove(MEM_ROUTE_TMP);
+            notifyPhone("SYS_PUT_ERR:CANNOT WRITE");
+            return;
+        }
+    }
+
     // Answer FIRST. Re-reading the card and parsing a few thousand KML points
     // takes seconds; the phone gives up after nine and reported a route that
     // had arrived intact as a failed upload.
     notifyPhone("SYS_PUT_DONE:" + name);
+
+    if (upTarget == UP_MEMORY) {
+        // Shown at once, whole, and it stays the route on the map after sleep
+        // or a restart, with or without a card.
+        prefs.putString("kmlmem", name);
+        currentKmlOverlay = "mem:" + name;
+        prefs.putString("kml", currentKmlOverlay);
+        scanKMLFiles();
+        loadKMLCache();
+        mapZoomLevel = ZOOM_ROUTE;
+        currentState = PAGE_MAP;
+        fullRefreshNeeded = true;
+        requestUIUpdate = true;
+        return;
+    }
+    if (upTarget == UP_CARD_ONLY) {
+        // Kept on the card for later; the screen stays where it is. A route
+        // on the map that was just replaced is read again.
+        scanKMLFiles();
+        if (currentKmlOverlay == "/" + name) loadKMLCache();
+        if (currentState == PAGE_KML_LIST) requestUIUpdate = true;
+        return;
+    }
 
     if (isBookPath(name)) {
         // A new copy of a book starts from its first page.

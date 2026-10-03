@@ -441,9 +441,7 @@ static void sendTripTelemetry() {
     double lat, lon, offKm, leftKm;
     getGpsPosition(lat, lon);
     if (!routeProgress(lat, lon, offKm, leftKm)) return;
-    String name = currentKmlOverlay;
-    if (name.startsWith("/")) name = name.substring(1);
-    if (name.endsWith(".kml") || name.endsWith(".KML")) name = name.substring(0, name.length() - 4);
+    String name = routeDisplayName(currentKmlOverlay);
     name.replace("|", "_");
     if (name.length() > 40) name = name.substring(0, 40);
     snprintf(buf, sizeof(buf), "SYS_ROUTE:%s|%ld|%ld|%ld", name.c_str(),

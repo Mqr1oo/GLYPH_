@@ -1,5 +1,7 @@
 # Every change to the web app on main (the same change the site gets)
-# goes to the phones too, as an over-the-air update on both channels.
+# goes to the phones too, as an over-the-air update on both channels. So
+# does a newly published firmware: the app carries it for installing over
+# USB-C (scripts/pack-web.js).
 name: Web app update
 
 on:
@@ -9,6 +11,7 @@ on:
     paths:
       - dashboard/**
       - privacy.html
+      - flasher/firmware.json
 
 jobs:
   publish_production:

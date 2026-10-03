@@ -127,7 +127,9 @@ bool processVirtualCommand(String cmd) {
         // setup/cfg: CMD_SETUP and the settings commands (glyph_setup.ino);
         // clock: CMD_TIME; pair: CMD_PAIR, CMD_FORGET (ble_phone.ino).
         // trip: SYS_TRIP / SYS_ROUTE in the telemetry; hold: CMD_HOLD.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold"); delay(BLE_NOTIFY_GAP_MS);
+        // routemem: CMD_PUT takes "|mem" (the route into GLYPH's own flash,
+        // shown at once) and "|sd" (onto the card only, nothing opens).
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -609,7 +611,8 @@ void handleButtons() {
                 kmlCacheValid = false;
                 prefs.remove("kml");
             } else {
-                currentKmlOverlay = "/" + kmlFiles[kmlSelectionIndex];
+                const String &entry = kmlFiles[kmlSelectionIndex];
+                currentKmlOverlay = isMemRoute(entry) ? entry : "/" + entry;
                 loadKMLCache();
                 prefs.putString("kml", currentKmlOverlay);
                 mapZoomLevel = ZOOM_ROUTE;      // show the chosen route whole

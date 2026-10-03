@@ -17,9 +17,39 @@ long long getKmlTimestamp(String fname) {
     return (y * 100000000LL) + (m * 1000000LL) + (d * 10000LL) + (h * 100) + min;
 }
 
+// The route sent from the phone into GLYPH's own flash: no card needed, and
+// it survives sleep, restarts and firmware updates (the "spiffs" partition,
+// as LittleFS, which no update writes). One at a time, in /route.kml; its
+// name is kept in prefs "kmlmem", and as an overlay it is "mem:<name>.kml".
+static const char *MEM_ROUTE_PATH = "/route.kml";
+
+bool routeFlashReady() {
+    static int8_t state = -1;
+    // Formatted on first use: a new device, or one flashed whole.
+    if (state < 0) state = LittleFS.begin(true, "/lfs", 4, "spiffs") ? 1 : 0;
+    return state == 1;
+}
+
+bool isMemRoute(const String &overlay) { return overlay.startsWith("mem:"); }
+
+// "Ridge.kml" for "/Ridge.kml" and for "mem:Ridge.kml", without ".kml".
+String routeDisplayName(String overlay) {
+    if (isMemRoute(overlay)) overlay = overlay.substring(4);
+    if (overlay.startsWith("/")) overlay = overlay.substring(1);
+    String lower = overlay; lower.toLowerCase();
+    if (lower.endsWith(".kml")) overlay = overlay.substring(0, overlay.length() - 4);
+    return overlay;
+}
+
 void scanKMLFiles() {
     kmlFileCount = 0;
     kmlFiles[kmlFileCount++] = "[ NO OVERLAY ]";
+
+    // The route in GLYPH's own memory first: it is there with no card too.
+    String mem = prefs.getString("kmlmem", "");
+    if (mem.length() && routeFlashReady() && LittleFS.exists(MEM_ROUTE_PATH)) {
+        kmlFiles[kmlFileCount++] = "mem:" + mem;
+    }
 
     if (!sdDetected) return;
     acquireSD();
@@ -32,7 +62,7 @@ void scanKMLFiles() {
     // while the card is read. The old limit was simply the first twelve files
     // the card returned, so on a card with many old tracks a route sent from
     // the phone could arrive and never appear in the list.
-    const int cap = MAX_KML_FILES - 1;
+    const int cap = MAX_KML_FILES - kmlFileCount;
     String planned[MAX_KML_FILES];
     String recorded[MAX_KML_FILES];
     long long recTs[MAX_KML_FILES];
@@ -93,7 +123,17 @@ void scanKMLFiles() {
 
 // The parser template is separate so it can also run on a PC. See test/.
 static void forEachKmlPoint(String path, KmlPointFn onPoint) {
-    if (path == "" || path == "[ NO OVERLAY ]" || !sdDetected) return;
+    if (path == "" || path == "[ NO OVERLAY ]") return;
+
+    if (isMemRoute(path)) {
+        if (!routeFlashReady()) return;
+        File f = LittleFS.open(MEM_ROUTE_PATH, "r");
+        if (!f) return;
+        parseKmlStream(f, onPoint);
+        f.close();
+        return;
+    }
+    if (!sdDetected) return;
 
     acquireSD();
     if (!path.startsWith("/")) path = "/" + path;

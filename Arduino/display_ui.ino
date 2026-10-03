@@ -381,12 +381,13 @@ void renderKmlList() {
                 u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
                 u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
             }
-            String fName = kmlFiles[idx];
-            if(fName.startsWith("/")) fName = fName.substring(1);
-            // The route on the map now is marked.
-            bool active = (idx > 0 && currentKmlOverlay == "/" + fName);
-            fName.replace(".kml", "");
-            fName.replace(".KML", "");
+            const String &entry = kmlFiles[idx];
+            // The route on the map now is marked; the one in GLYPH's own
+            // memory (not on the card) says so.
+            bool active = (idx > 0 && currentKmlOverlay
+                           == (isMemRoute(entry) ? entry : "/" + entry));
+            String fName = routeDisplayName(entry);
+            if (isMemRoute(entry)) fName = "MEM " + fName;
             if (active) fName = "* " + fName; 
             u8g2Fonts.setCursor(8, y); 
             u8g2Fonts.print(fName.c_str()); 

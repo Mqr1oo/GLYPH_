@@ -23,6 +23,7 @@
 #include <Button2.h> 
 #include <RadioLib.h> 
 #include <SD.h>
+#include <LittleFS.h>
 #include <GxEPD.h>
 #include <GxDEPG0213BN/GxDEPG0213BN.h> 
 #include <GxIO/GxIO_SPI/GxIO_SPI.h>
@@ -39,7 +40,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "03.10.26.3"; 
+const String OS_VERSION = "04.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -368,6 +369,9 @@ bool handleBookButtons(bool pA, bool pB, bool pC);
 void forgetBookmark(const String &name);
 bool routeProgress(double lat, double lon, double &offKm, double &leftKm);
 void loadKMLCache();
+bool routeFlashReady();
+bool isMemRoute(const String &overlay);
+String routeDisplayName(String overlay);
 String healthBadge();
 bool inSetupPage();
 double calculateDistance(double lat1, double lon1, double lat2, double lon2);
