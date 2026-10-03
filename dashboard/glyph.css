@@ -861,6 +861,16 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .setup-next.busy{opacity:.7}
 .setup-error{font-size:14px;color:var(--danger);text-align:center;margin-bottom:10px}
 .setup-finish{display:none;text-align:center;padding-top:16vh}
+/* The USB-C install screen. */
+.usb-steps{margin:0 0 20px;padding-left:22px;color:var(--ink-2);font-size:15px;line-height:1.45}
+.usb-steps li{margin-bottom:8px}
+.usb-steps b{color:var(--ink)}
+.usb-progress{padding:0;margin:0 0 16px}
+.usb-progress::before{display:none}
+.usb-factory{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink-2)}
+.usb-factory input{width:18px;height:18px;accent-color:var(--danger)}
+#usb-note.ok{color:var(--ok)}
+#usb-note.info{color:var(--ink-2)}
 .setup.done .setup-step,.setup.done .setup-foot,.setup.done .setup-top{visibility:hidden}
 .setup.done .setup-step{display:none}
 .setup.done .setup-finish{display:block;animation:stepIn .35s cubic-bezier(.3,.7,.3,1)}

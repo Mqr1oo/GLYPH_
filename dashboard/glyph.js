@@ -748,7 +748,8 @@ function putErrorText(code) {
     return ({
         'NO CARD':      'there is no memory card in GLYPH',
         'BAD NAME':     'GLYPH refused that file name',
-        'TOO BIG':      'the file is larger than GLYPH accepts (256 KB)',
+        'TOO BIG':      'the file is larger than GLYPH accepts',
+        'NO MEMORY':    'GLYPH could not open its own memory',
         'CANNOT WRITE': 'the card could not be written (locked or full)',
         'DECODE':       'a piece arrived damaged',
         'WRITE':        'the card stopped accepting data',
@@ -1597,6 +1598,9 @@ const NATIVE_USB = !!(window.GlyphNative && GlyphNative.features && GlyphNative.
 let usbFlashing = false;
 let appFirmware = null;     // firmware.json of the copy inside the app
 
+const USB_INTRO_KEY = 'glyph_usb_intro_seen';
+let usbFirstRun = false;
+
 async function loadAppFirmware() {
     try {
         const r = await fetch('../flasher/firmware.json', { cache: 'no-store' });
@@ -1607,33 +1611,72 @@ async function loadAppFirmware() {
 }
 
 if (NATIVE_USB) {
-    document.getElementById('card-usb').classList.remove('hidden');
+    document.getElementById('btn-usb-open').classList.remove('hidden');
     loadAppFirmware();
 }
 
 function setUsbNote(text, kind) {
     const el = document.getElementById('usb-note');
-    el.textContent = text;
-    el.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--ok)' : '';
+    el.textContent = text || '';
+    kind = kind || 'info';
+    el.className = 'setup-error' + (text ? '' : ' hidden') + (kind !== 'error' ? ' ' + kind : '');
+}
+
+// The install screen. First run: the welcome, with a way past it for a
+// GLYPH that already has its firmware; later, from Control.
+function openUsbSetup(first) {
+    if (!NATIVE_USB) return false;
+    usbFirstRun = !!first;
+    const el = document.getElementById('usb-setup');
+    el.classList.remove('done');
+    const ver = appFirmware ? appFirmware.version : '';
+    document.getElementById('usb-title').textContent = first ? 'Welcome to GLYPH' : 'Install firmware';
+    document.getElementById('usb-intro').textContent = (first
+        ? 'First, give your GLYPH its software. It comes inside this app'
+        : 'GLYPH gets the firmware inside this app')
+        + (ver ? ' (' + ver + ')' : '') + ', over a USB-C cable: no computer and no internet.';
+    document.getElementById('usb-skip').textContent = first ? 'Skip' : 'Close';
+    document.getElementById('usb-ready').classList.toggle('hidden', !first);
+    document.getElementById('btn-usb-flash').textContent = 'Install';
+    document.getElementById('usb-factory').checked = false;
+    setUsbNote('');
+    el.classList.add('show');
+    el.setAttribute('aria-hidden', 'false');
+    return true;
+}
+
+function closeUsbSetup() {
+    if (usbFlashing) { setUsbNote('Wait until GLYPH restarts, or tap Stop.', 'info'); return; }
+    const el = document.getElementById('usb-setup');
+    el.classList.remove('show');
+    el.setAttribute('aria-hidden', 'true');
+    if (usbFirstRun) {
+        usbFirstRun = false;
+        try { localStorage.setItem(USB_INTRO_KEY, '1'); } catch (e) {}
+        maybeShowGuide();
+    }
 }
 
 async function startUsbFlash() {
     if (!NATIVE_USB || usbFlashing) return;
+    const setup = document.getElementById('usb-setup');
+    if (setup.classList.contains('done')) { closeUsbSetup(); return; }
     let found = [];
     try { found = await GlyphNative.usb.devices(); } catch (e) {}
     if (!found.length) {
-        showAlert('Connect GLYPH',
-            'Plug GLYPH into this phone with a USB-C cable that carries data (some only charge), '
-          + 'then tap Install again.<br><br>If Android asks which app to open, choose GLYPH.');
+        setUsbNote('GLYPH is not plugged in. Use a USB-C cable that carries data (some only charge), '
+            + 'then tap Install again.', 'error');
         return;
     }
-    const ver = appFirmware ? '<b>' + escapeHtml(appFirmware.version) + '</b>' : 'the firmware inside the app';
-    showConfirm('Install firmware?',
-        'GLYPH gets ' + ver + ' over the cable. It takes about a minute; keep it plugged in until it restarts.'
-      + '<br><br>Settings, names and Bluetooth pairing are kept.'
-      + '<label style="display:flex;gap:8px;align-items:center;justify-content:center;margin-top:12px">'
-      + '<input type="checkbox" id="usb-factory"> Erase everything (factory reset)</label>',
-        () => runUsbFlash(!!(document.getElementById('usb-factory') || {}).checked));
+    const factory = document.getElementById('usb-factory').checked;
+    if (factory) {
+        showConfirm('Erase everything?',
+            'GLYPH forgets its name, settings, pairing and the route in its memory, as if new. '
+          + 'Tracks and files on the card stay.',
+            () => runUsbFlash(true));
+        return;
+    }
+    runUsbFlash(false);
 }
 
 const USB_STAGES = {
@@ -1653,7 +1696,9 @@ async function runUsbFlash(factoryReset) {
     setUsbNote('Keep GLYPH plugged in.');
     try {
         await GlyphNative.usb.flash({ factoryReset });
-        setUsbNote('Installed. GLYPH restarted with the new firmware.', 'ok');
+        setUsbNote('');
+        document.getElementById('usb-setup').classList.add('done');
+        document.getElementById('btn-usb-flash').textContent = 'Continue';
         showToast('Firmware installed', 'success');
     } catch (e) {
         setUsbNote((e && e.message) || 'The install stopped.', 'error');
@@ -3110,9 +3155,16 @@ window.addEventListener('resize', () => {
     if (coachEls().wrap.classList.contains('show')) renderGuide();
 });
 
+function usbIntroSeen() {
+    try { return localStorage.getItem(USB_INTRO_KEY) === '1'; } catch (e) { return true; }
+}
+
 function maybeShowGuide() {
     let seen = false;
     try { seen = localStorage.getItem(GUIDE_KEY) === '1'; } catch (e) {}
+    // The app's first screen is the firmware over USB-C, once, even for
+    // someone who has been through the guide already.
+    if (seen && NATIVE_USB && !usbIntroSeen()) { setTimeout(() => openUsbSetup(true), 600); return; }
 
     // Semnul de intrebare din antet exista doar cat ghidul n-a fost parcurs.
     // Dupa aceea antetul ramane curat, iar reluarea se face din Control.
@@ -3127,6 +3179,7 @@ function maybeShowGuide() {
         // offsetParent e null si pentru un element position:fixed VIZIBIL,
         // deci nu spune nimic aici. Ne uitam la stilul calculat.
         if (!overlay || getComputedStyle(overlay).display === 'none') {
+            if (!usbIntroSeen() && openUsbSetup(true)) return;   // the guide follows it
             openGuide();
         } else {
             setTimeout(tick, 700);
@@ -3176,6 +3229,9 @@ function bytesToB64(bytes) {
 // phone is the same line, resampled to what the device can draw.
 const DEVICE_MAX_ROUTE_POINTS = 600;
 const DEVICE_MAX_UPLOAD_BYTES = 262144;
+// A route in GLYPH's own memory (ROUTE_MEM_MAX_BYTES in the firmware); 600
+// points make about 15 KB.
+const DEVICE_MAX_MEMORY_BYTES = 40960;
 
 function thinRoute(points, max) {
     if (points.length <= max) return points;
@@ -3186,11 +3242,28 @@ function thinRoute(points, max) {
     return out;
 }
 
-async function sendRouteToDevice() {
+// target 'mem': into GLYPH's memory, shown whole on its map at once (no card
+// needed). 'sd': onto its card only, for later; nothing opens. Firmware
+// before 04.10.26 (no "routemem") keeps every route on the card and shows it.
+async function sendRouteToDevice(target) {
     if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
     if (legacyBlocked('Sending routes to the card')) return;
     if (up) { showToast('An upload is already running', 'warning'); return; }
     if (routePoints.length < 2) { showToast('Draw at least two points first', 'warning'); return; }
+    const memory = deviceCaps.has('routemem');
+    if (target === 'sd' && !memory) {
+        showAlert('Update GLYPH first', 'Saving a route on the card without opening it needs '
+            + 'GLYPH firmware 04.10.26 or newer. <b>Send to GLYPH</b> puts it on the card and shows it.');
+        return;
+    }
+    if ((target === 'sd' || !memory) && !sdPresent) {
+        showAlert('No memory card', target === 'sd'
+            ? 'Put a card in GLYPH to keep routes on it. <b>Send to GLYPH</b> works without one.'
+            : 'This GLYPH keeps routes on its card. Put one in, or update GLYPH: from 04.10.26 '
+              + 'a route goes into its own memory.');
+        return;
+    }
+    const mode = target === 'sd' ? 'sd' : memory ? 'mem' : '';
 
     const forDevice = thinRoute(routePoints, DEVICE_MAX_ROUTE_POINTS);
     const kml = getKMLString(forDevice);
@@ -3200,32 +3273,33 @@ async function sendRouteToDevice() {
     if (!/\.kml$/i.test(name)) name += '.kml';
 
     const bytes = utf8ToBytes(kml);
-    if (bytes.length > DEVICE_MAX_UPLOAD_BYTES) {
+    const limit = mode === 'mem' ? DEVICE_MAX_MEMORY_BYTES : DEVICE_MAX_UPLOAD_BYTES;
+    if (bytes.length > limit) {
         showAlert('Route too large',
-            'The file is ' + Math.round(bytes.length / 1024) + ' KB and GLYPH accepts '
-          + '256 KB. Shorten the route, or save it as KML and copy it to the card.');
+            'The file is ' + Math.round(bytes.length / 1024) + ' KB and GLYPH takes '
+          + Math.round(limit / 1024) + ' KB. Shorten the name or the route, or save it on the card.');
         return;
     }
 
     startFileUpload(name, bytes, name + ' · ' + forDevice.length + ' points · '
-        + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route');
+        + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route', mode);
 }
 
 // Sends a file to the card, chunk by chunk, each one acknowledged. Routes
 // show progress in the route panel, books in the Books section.
-async function startFileUpload(name, bytes, label, kind) {
+async function startFileUpload(name, bytes, label, kind, mode) {
     if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return false; }
     if (up) { showToast('An upload is already running', 'warning'); return false; }
     const ui = kind === 'book'
         ? { bar: 'book-bar', name: 'book-name', fill: 'book-fill' }
         : { bar: 'up-bar', name: 'up-name', fill: 'up-fill' };
-    up = { name, bytes, sent: 0, timer: null, t0: Date.now(), kind, ui, label };
+    up = { name, bytes, sent: 0, timer: null, t0: Date.now(), kind, ui, label, mode: mode || '' };
     document.getElementById(ui.bar).classList.remove('hidden');
     document.getElementById(ui.name).innerText = label;
     document.getElementById(ui.fill).style.width = '0%';
 
     armUploadTimeout();
-    const ok = await sendCmd('CMD_PUT:' + name + '|' + bytes.length, { quiet: true });
+    const ok = await sendCmd('CMD_PUT:' + name + '|' + bytes.length + (mode ? '|' + mode : ''), { quiet: true });
     if (!ok && up) failUpload('the phone could not send over Bluetooth');
     return ok;
 }
@@ -3290,10 +3364,12 @@ function finishUploadUI(name) {
     up = null;
     hideUploadBar(u);
     const isBook = /^books\//.test(name);
+    const onCard = u && u.mode === 'sd';
     const msg = isBook ? 'Book is on GLYPH — open it under Books'
-                       : 'Route sent — GLYPH is showing it whole';
+              : onCard ? 'Saved on GLYPH\'s card — choose it there under Routes'
+              : 'Route sent — GLYPH is showing it whole';
     showToast(msg, 'success');
-    notify('done', isBook ? 'Book sent' : 'Route sent', msg, { tag: 'glyph-up' });
+    notify('done', isBook ? 'Book sent' : onCard ? 'Route saved' : 'Route sent', msg, { tag: 'glyph-up' });
     logEvent('file', 'uploaded ' + name);
     // Cardul are un fisier in plus: lista trebuie sa-l arate.
     if (isConnected) setTimeout(requestSDList, 400);

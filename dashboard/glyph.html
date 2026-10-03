@@ -325,13 +325,20 @@
         <input type="file" id="kml-upload" accept=".kml" class="hidden" onchange="handleKMLUpload(event)">
       </div>
 
-      <!-- The route goes to GLYPH, which shows it whole on its map. -->
+      <!-- Send: into GLYPH's memory, shown whole on its map. The card button
+           keeps it on GLYPH's card for later, and nothing opens there. -->
       <div class="send-row">
-        <button class="btn primary" id="btn-send-route" onclick="sendRouteToDevice()">
+        <button class="btn primary" id="btn-send-route" onclick="sendRouteToDevice('mem')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 19V5M5 12l7-7 7 7"/><path d="M4 21h16"/>
           </svg>
           Send to GLYPH
+        </button>
+        <button class="sq-btn" id="btn-send-sd" onclick="sendRouteToDevice('sd')"
+                aria-label="Save on GLYPH's memory card only">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 2h9a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z"/><path d="M10 6v3M13 6v3M16 6v3"/>
+          </svg>
         </button>
         <button class="sq-btn" id="btn-kml-more" onclick="toggleKmlRow()" aria-expanded="false"
                 aria-label="Route name and KML files">
@@ -632,30 +639,6 @@
       </div>
     </section>
 
-    <!-- In the app: firmware over a USB-C cable, from the copy inside the
-         app. Works on a blank device too, so it needs no Bluetooth link. -->
-    <section class="group hidden" id="card-usb">
-      <div class="group-head"><span>Install over cable</span></div>
-      <div class="card action-list">
-        <button class="action" id="btn-usb-flash" onclick="startUsbFlash()">
-          <span class="ico sq indigo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M10 2h4v5h-4zM8 7h8v6a4 4 0 0 1-8 0zM12 17v5"/>
-            </svg>
-          </span>
-          <span>Install firmware over USB-C<span class="sub" id="usb-sub">No computer and no internet needed</span></span>
-        </button>
-        <div class="dl-bar hidden" id="usb-bar">
-          <div class="dl-top">
-            <span id="usb-name">Installing…</span>
-            <button class="link-btn danger" onclick="cancelUsbFlash()">Stop</button>
-          </div>
-          <div class="dl-track"><div class="dl-fill" id="usb-fill"></div></div>
-        </div>
-      </div>
-      <div class="group-foot" id="usb-note">Connect GLYPH to this phone with a USB-C data cable. Settings and pairing are kept.</div>
-    </section>
-
     <section class="group">
       <div class="group-head"><span>App</span></div>
       <div class="card action-list">
@@ -675,6 +658,16 @@
             </svg>
           </span>
           <span>Show me around again<span class="sub">walks through every part</span></span>
+        </button>
+        <!-- In the app: the firmware inside it, over a USB-C cable. Needs no
+             Bluetooth link, so a blank GLYPH can be set up too. -->
+        <button class="action hidden" id="btn-usb-open" onclick="openUsbSetup(false)">
+          <span class="ico sq indigo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2h4v5h-4zM8 7h8v6a4 4 0 0 1-8 0zM12 17v5"/>
+            </svg>
+          </span>
+          <span>Install firmware over USB-C<span class="sub" id="usb-sub">No computer and no internet needed</span></span>
         </button>
         <!-- Shown only while saved map areas take up space on the phone. -->
         <button class="action hidden" id="btn-clear-areas" onclick="clearMapAreas()">
@@ -795,6 +788,51 @@
   <div class="setup-foot">
     <div class="setup-error hidden" id="setup-error" role="alert"></div>
     <button type="button" class="btn primary wide setup-next" id="setup-next" onclick="setupNext()">Continue</button>
+  </div>
+</div>
+
+<!-- Firmware over USB-C (the Android app). The first screen of the app,
+     once: a new GLYPH needs its software before anything else. Later it
+     opens from Control. -->
+<div class="setup usb-setup" id="usb-setup" aria-hidden="true" role="dialog" aria-labelledby="usb-title">
+  <div class="setup-top">
+    <button class="setup-link" id="usb-skip" type="button" onclick="closeUsbSetup()">Close</button>
+    <span class="setup-link" aria-hidden="true"></span>
+  </div>
+
+  <div class="setup-body">
+    <section class="setup-step active">
+      <img src="logo.svg" alt="" class="setup-logo">
+      <h2 id="usb-title">Install firmware</h2>
+      <p id="usb-intro">GLYPH gets the firmware inside this app over a USB-C cable: no computer and no internet.</p>
+      <ol class="usb-steps">
+        <li>Plug GLYPH into this phone with a USB-C cable that carries data (some only charge).</li>
+        <li>Tap <b>Install</b>. If Android asks whether GLYPH may use the device, allow it.</li>
+        <li>Wait about a minute, until GLYPH restarts. Settings and pairing are kept.</li>
+      </ol>
+      <div class="dl-bar usb-progress hidden" id="usb-bar">
+        <div class="dl-top">
+          <span id="usb-name">Installing…</span>
+          <button class="link-btn danger" onclick="cancelUsbFlash()">Stop</button>
+        </div>
+        <div class="dl-track"><div class="dl-fill" id="usb-fill"></div></div>
+      </div>
+      <label class="usb-factory">
+        <input type="checkbox" id="usb-factory"> Erase everything on GLYPH (factory reset)
+      </label>
+    </section>
+
+    <section class="setup-finish">
+      <div class="setup-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <h2>Firmware installed</h2>
+      <p>Unplug GLYPH, then tap the logo at the top of the app to connect over Bluetooth.</p>
+    </section>
+  </div>
+
+  <div class="setup-foot">
+    <div class="setup-error hidden" id="usb-note" role="status" aria-live="polite"></div>
+    <button type="button" class="btn primary wide setup-next" id="btn-usb-flash" onclick="startUsbFlash()">Install</button>
+    <button type="button" class="setup-link center hidden" id="usb-ready" onclick="closeUsbSetup()">My GLYPH already has it</button>
   </div>
 </div>
 
