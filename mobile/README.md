@@ -9,7 +9,7 @@ natively what a page cannot:
 | --- | --- |
 | Bluetooth (`react-native-ble-plx`) | No Android or iOS WebView has Web Bluetooth. `src/bridge.ts` gives the page a `navigator.bluetooth` that forwards every call here, so the web app runs unchanged. |
 | Notifications (`expo-notifications`, `modules/glyph-live`) | Messages and SOS arrive with the app in the background; the ongoing trip notification. |
-| Offline maps (`modules/glyph-web`, `GlyphMaps.kt`) | The whole world to zoom 6 is built in (`maps/world.pmtiles`, `tools/make-maps.py`); countries in detail download from the catalog the site publishes. The page draws them with protomaps-leaflet. |
+| Offline map (`modules/glyph-web`, `GlyphMaps.kt`) | The whole world to zoom 6 is built in (`maps/world.pmtiles`, `tools/make-maps.py`) and served to the page, which draws it with protomaps-leaflet. Satellite view is online; its areas can be kept for later. |
 | Places offline (`dashboard/places`) | Every town in the world for route planning with no signal (`tools/make-places.py`, GeoNames). |
 | Firmware over USB-C (`GlyphFlash.kt`) | Installs the firmware carried in the app on a GLYPH plugged into the phone: no computer, no internet. |
 | Saving files (`expo-sharing`) | Save KML / export log go to the share sheet. |

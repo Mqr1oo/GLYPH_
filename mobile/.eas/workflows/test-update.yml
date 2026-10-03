@@ -1,0 +1,21 @@
+# Sends the current app to the `test` channel only: the APKs built with the
+# `test` profile (eas.json), whose web page can be inspected over adb. Phones
+# on preview or production never see it. Run it on a branch before main:
+# expo.dev (Workflows > Test update > Run) or `eas workflow:run test-update.yml`.
+name: Test update
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  publish_test:
+    name: Publish to test
+    type: update
+    environment: preview
+    env:
+      # Keeps the page inspectable after the update, like the test build itself.
+      EXPO_PUBLIC_WEBVIEW_DEBUG: '1'
+    params:
+      channel: test
+      platform: android
+      message: Test update

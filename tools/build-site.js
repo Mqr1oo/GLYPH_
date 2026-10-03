@@ -17,11 +17,7 @@ const OUT = path.join(ROOT, '_site');
 
 const PUBLIC = ['flasher', 'privacy.html',
   // The logo and icon the two pages show.
-  'dashboard/logo.svg', 'dashboard/icon-192.png',
-  // The countries the phone app can download (tools/make-maps.py publish).
-  'maps/index.json'];
-// Published when they exist.
-const OPTIONAL = new Set(['maps/index.json']);
+  'dashboard/logo.svg', 'dashboard/icon-192.png'];
 // Tools that live next to what they publish but are not part of the site.
 const SKIP = new Set(['flasher/publish.py']);
 
@@ -51,10 +47,7 @@ function copy(rel) {
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
-for (const rel of PUBLIC) {
-  if (OPTIONAL.has(rel) && !fs.existsSync(path.join(ROOT, rel))) continue;
-  copy(rel);
-}
+for (const rel of PUBLIC) copy(rel);
 
 // The phone app serves its copy of the web app from 127.0.0.1 and reads the
 // published firmware from here, so the site must allow other origins.

@@ -467,7 +467,7 @@ body.is-recording #link-text{display:none}
 .dl-top span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dl-track{height:4px;border-radius:2px;background:var(--fill);overflow:hidden}
 .dl-fill{height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .2s}
-.sheet .dl-bar{padding:4px 0 0}
+.sheet .dl-bar{padding:0}
 .sheet .dl-bar::before{display:none}
 
 .offline-note{
@@ -536,28 +536,64 @@ body.is-recording #link-text{display:none}
 .map-stats .v{font-family:var(--rounded);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
 #tab-map .leaflet-bottom{bottom:calc(var(--nav-space) + 4px)}
 
-/* Route panel: a floating sheet above the tab bar. */
+/* Route panel: a small floating sheet above the tab bar. It holds the mode,
+   the two places of an auto route (folded to one line once found) and the
+   send button; the map keeps most of the screen. */
 .sheet{
   position:absolute;z-index:1100;left:10px;right:10px;
   bottom:calc(var(--nav-space) + 8px);max-width:520px;margin:0 auto;
-  background:var(--glass);border:.5px solid var(--glass-edge);border-radius:28px;box-shadow:var(--glass-shadow);
+  background:var(--glass);border:.5px solid var(--glass-edge);border-radius:24px;box-shadow:var(--glass-shadow);
   -webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%);
-  padding:4px 14px 14px;display:flex;flex-direction:column;gap:10px;
+  padding:0 12px 12px;display:flex;flex-direction:column;gap:8px;
   max-height:calc(100% - var(--nav-space) - 80px);overflow-y:auto;
   animation:sheetIn .28s cubic-bezier(.3,.7,.3,1);
 }
 @keyframes sheetIn{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 .sheet.gone{display:none}
-.sheet-grip{display:block;width:100%;border:0;background:none;padding:8px 0 4px;cursor:pointer}
+.sheet-grip{display:block;width:100%;border:0;background:none;padding:7px 0 2px;cursor:pointer;flex:none}
 .sheet-grip::before{content:'';display:block;width:36px;height:5px;border-radius:3px;background:var(--surface-3);margin:0 auto}
-.sheet-row{display:flex;gap:9px}
-.sheet-row > *{flex:1}
-.sheet .text-input{background:rgba(118,118,128,.3)}
+.sheet .seg button{min-height:30px}
+.sheet .text-input{background:rgba(118,118,128,.3);min-height:40px;font-size:16px;border-radius:11px}
+.sheet .offline-note{padding:8px 11px;font-size:12.5px}
 .sheet-note{margin-top:8px;font-size:13px;line-height:1.4;color:var(--ink-2)}
+.sheet .sheet-note{margin-top:0;font-size:12.5px}
 .sheet-note:empty{display:none}
 .sheet-note.ok{color:var(--ok)}
 .sheet-note.warn{color:var(--warn)}
 .sheet-note.error{color:var(--danger)}
+.route-section,.route-form{display:flex;flex-direction:column;gap:8px}
+.route-go{display:flex;gap:8px}
+.route-go .seg{flex:1}
+.route-go .btn{min-height:34px;padding:0 18px}
+.route-summary{
+  display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 12px;
+  border:0;border-radius:11px;background:rgba(118,118,128,.3);color:var(--ink);
+  font-size:15px;text-align:left;cursor:pointer;
+}
+.route-summary span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.route-summary .edit{flex:none;color:var(--accent);font-size:14px;font-weight:600}
+.send-row,.kml-row{display:flex;gap:8px;align-items:center}
+.send-row .btn{flex:1;min-width:0}
+.kml-row .text-input{flex:1}
+/* A round button holding one icon, the size of the send button beside it. */
+.sq-btn{
+  flex:none;width:44px;height:44px;border:0;border-radius:50%;
+  background:var(--fill);color:var(--accent);display:grid;place-items:center;cursor:pointer;
+  transition:transform .12s,background .15s;
+}
+.sq-btn svg{width:20px;height:20px}
+.sq-btn.on{background:var(--accent);color:#fff}
+.sq-btn:active{transform:scale(.93)}
+.sq-btn:disabled{opacity:.4}
+
+/* Saving a satellite area: a small card on the map while it runs. */
+.map-progress{
+  position:absolute;z-index:600;top:78px;left:12px;right:70px;max-width:320px;
+  background:var(--glass);border:.5px solid var(--glass-edge);border-radius:14px;padding:9px 12px 11px;
+  -webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:0 8px 22px rgba(0,0,0,.4);
+}
+.map-progress .dl-top{margin-bottom:7px}
 
 /* ---------- floating tab bar ---------- */
 .bottom-nav{
@@ -592,10 +628,10 @@ body.is-recording #link-text{display:none}
 @media (max-width:350px){ .nav-btn{font-size:9.5px} .nav-icon{width:21px;height:21px} }
 
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .bottom-nav,.map-group,.map-stats,.sheet,header{background:var(--glass-solid)}
+  .bottom-nav,.map-group,.map-stats,.sheet,.map-progress,header{background:var(--glass-solid)}
 }
 @media (prefers-reduced-transparency:reduce){
-  .bottom-nav,.map-group,.map-stats,.sheet,header{background:var(--glass-solid);
+  .bottom-nav,.map-group,.map-stats,.sheet,.map-progress,header{background:var(--glass-solid);
     -webkit-backdrop-filter:none;backdrop-filter:none}
 }
 
@@ -625,38 +661,6 @@ body.is-recording #link-text{display:none}
 .m-btn.ok{font-weight:600}
 .m-btn.cancel{font-weight:400}
 .m-btn:active{background:rgba(255,255,255,.08)}
-
-/* ---------- offline maps (a sheet from the bottom) ---------- */
-.maps-bg{
-  position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:880;
-  display:flex;align-items:flex-end;justify-content:center;
-  opacity:0;pointer-events:none;transition:opacity .2s;
-}
-.maps-bg.show{opacity:1;pointer-events:auto}
-.maps-box{
-  width:100%;max-width:560px;max-height:88vh;display:flex;flex-direction:column;gap:10px;
-  background:var(--bg);border-radius:var(--r-lg) var(--r-lg) 0 0;
-  padding:16px 16px calc(16px + env(safe-area-inset-bottom));
-  transform:translateY(24px);transition:transform .22s cubic-bezier(.3,.7,.3,1);
-}
-.maps-bg.show .maps-box{transform:none}
-.maps-head{display:flex;align-items:center;gap:10px}
-.maps-title{flex:1;font-size:20px;font-weight:700}
-.maps-intro{margin:0;font-size:13.5px;line-height:1.4;color:var(--ink-2)}
-.maps-box .sheet-note{margin-top:0}
-.maps-list{overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1 1 auto;min-height:60px}
-.map-row{display:flex;align-items:center;gap:12px;padding:11px 16px;position:relative}
-.map-row + .map-row::before{content:'';position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--line)}
-.map-row-main{flex:1;min-width:0}
-.map-row-main b{display:block;font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.map-row-main .sub{font-size:13px;color:var(--ink-2);margin-top:1px}
-.map-row-main .sub .error{color:var(--danger)}
-.map-row-main .sub.have{color:var(--ok)}
-.map-row .dl-track{margin-top:7px}
-.maps-empty{padding:18px 16px;font-size:14px;color:var(--ink-2);text-align:center}
-.maps-foot{font-size:13px;color:var(--ink-2);text-align:center}
-.maps-foot:empty{display:none}
-.maps-credit{font-size:11.5px;color:var(--ink-3);text-align:center;line-height:1.35}
 
 /* ---------- misc ---------- */
 .rec-dot{
