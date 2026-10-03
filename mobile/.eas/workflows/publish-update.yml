@@ -1,5 +1,6 @@
 # Sends the current app (the web app packs and the JavaScript) to phones as
-# an over-the-air update, without a store release. Run it from expo.dev
+# an over-the-air update, without a store release. Try it on preview (the
+# test APKs) first, then run it again for production. Run it from expo.dev
 # (Workflows > Publish update > Run) or with `eas workflow:run
 # publish-update.yml`; choose the channel: preview (test APKs) or
 # production (Play Store builds).
@@ -8,7 +9,7 @@
 # appVersion in app.json). A native change (a new module, a permission)
 # needs a new version and a new build instead.
 name: Publish update
-run_name: Update to ${{ inputs.channel || 'production' }}
+run_name: Update to ${{ inputs.channel || 'preview' }}
 
 on:
   workflow_dispatch:
@@ -16,10 +17,10 @@ on:
       channel:
         type: choice
         options:
-          - production
           - preview
+          - production
         required: true
-        default: production
+        default: preview
       message:
         type: string
         required: false
@@ -30,8 +31,8 @@ jobs:
   publish_android:
     name: Publish Android update
     type: update
-    environment: ${{ inputs.channel || 'production' }}
+    environment: ${{ inputs.channel || 'preview' }}
     params:
-      channel: ${{ inputs.channel || 'production' }}
+      channel: ${{ inputs.channel || 'preview' }}
       platform: android
       message: ${{ inputs.message || 'GLYPH update' }}
