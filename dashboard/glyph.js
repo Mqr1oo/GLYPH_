@@ -1609,6 +1609,15 @@ async function loadAppFirmware() {
     } catch (e) {}
     const sub = document.getElementById('usb-sub');
     if (sub && appFirmware) sub.textContent = 'Installs ' + appFirmware.version + ', the build inside this app';
+    showUsbIntro();   // the screen may have opened before the version was read
+}
+
+function showUsbIntro() {
+    const ver = appFirmware ? appFirmware.version : '';
+    document.getElementById('usb-intro').textContent = (usbFirstRun
+        ? 'First, give your GLYPH its software. It comes inside this app'
+        : 'GLYPH gets the firmware inside this app')
+        + (ver ? ' (' + ver + ')' : '') + ', over a USB-C cable: no computer and no internet.';
 }
 
 if (NATIVE_USB) {
@@ -1630,12 +1639,8 @@ function openUsbSetup(first) {
     usbFirstRun = !!first;
     const el = document.getElementById('usb-setup');
     el.classList.remove('done');
-    const ver = appFirmware ? appFirmware.version : '';
     document.getElementById('usb-title').textContent = first ? 'Welcome to GLYPH' : 'Install firmware';
-    document.getElementById('usb-intro').textContent = (first
-        ? 'First, give your GLYPH its software. It comes inside this app'
-        : 'GLYPH gets the firmware inside this app')
-        + (ver ? ' (' + ver + ')' : '') + ', over a USB-C cable: no computer and no internet.';
+    showUsbIntro();
     document.getElementById('usb-skip').textContent = first ? 'Skip' : 'Close';
     document.getElementById('usb-ready').classList.toggle('hidden', !first);
     document.getElementById('btn-usb-flash').textContent = 'Install';
