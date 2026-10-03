@@ -113,7 +113,15 @@ RTC_DATA_ATTR bool isRecording = false;
 RTC_DATA_ATTR char currentRecordDate[32] = ""; 
 RTC_DATA_ATTR bool secureMode = true; 
 RTC_DATA_ATTR int currentScreenRotation = 3; 
-RTC_DATA_ATTR double sessionTotalDistance = 0.0; 
+RTC_DATA_ATTR double sessionTotalDistance = 0.0;
+// Where and at what scale the map was last drawn (renderMap), so a new fix
+// redraws it only when the marker would move on the glass.
+double mapDrawnLat = 0, mapDrawnLon = 0, mapDrawnScale = 0;
+unsigned long mapDrawnAt = 0;
+unsigned long recStartedMs = 0;       // millis() when the recording started
+// The phone asked GLYPH to stay awake while it is linked (CMD_HOLD:1), to
+// keep its notifications coming. Cleared when the link ends.
+bool phoneHold = false;
 
 RTC_DATA_ATTR float currentTemp = 0.0;
 RTC_DATA_ATTR float currentHum = 0.0;
@@ -156,7 +164,13 @@ volatile unsigned long lastPhysicalMovement = 0;
 Preferences prefs;
 RTC_DATA_ATTR int currentLang = 1; 
 RTC_DATA_ATTR float currentFreq = 868.0; 
-RTC_DATA_ATTR int timeOffset = 2; 
+RTC_DATA_ATTR int timeOffset = 2;
+// The minutes of a half- or quarter-hour zone (+5:30 is 5 and 30, -3:30 is
+// -3 and -30): both parts carry the sign.
+RTC_DATA_ATTR int timeOffsetMin = 0;
+// A short message over the current page (glyph_setup.ino, showNotice).
+String uiNoticeText = "";
+unsigned long uiNoticeUntil = 0;
 RTC_DATA_ATTR bool useAmPmFormat = false; 
 String myName = ""; 
 String myTeam = "ALPHA"; 
@@ -165,8 +179,8 @@ RTC_DATA_ATTR PowerMode currentPowerMode = NORMAL_MODE;
 int mainMenuItem = 0;
 // Main menu order. Items are looked up by id, so the order can change
 // without touching the button code.
-enum MainMenuId { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_LANG, MI_UTC };
-const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_LANG, MI_UTC };
+enum MainMenuId { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
 const int MAIN_MENU_COUNT = sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]); 
 int menuSelection = 0; 
 int tempLangSelection = 0; 
@@ -179,7 +193,24 @@ const char* tr_clock[11] = { "CEAS & SENZORI", "CLOCK & SENSORS", "RELOJ Y SENS.
 const char* tr_radio[11] = { "MESAGERIE", "MESSENGER", "MENSAJERO", "MESSAGERIE", "NACHRICHTEN", "MESSAGGERIA", "MENSAGEIRO", "KOMUNIKATOR", "MESSENGER", "MESAJLASMA", "TONG XIN" };
 const char* tr_team[11] = { "ECHIPA", "TEAM", "EQUIPO", "EQUIPE", "TEAM", "SQUADRA", "EQUIPE", "DRUZYNA", "TEAM", "TAKIM", "TUAN DUI" };
 const char* tr_power[11] = { "MOD SISTEM", "SYSTEM MODE", "SISTEMA", "SYSTEME", "SYSTEM", "SISTEMA", "SISTEMA", "SYSTEM", "SYSTEEM", "SISTEM", "XI TONG" };
-const char* tr_lang[11] = { "LIMBA", "LANGUAGE", "IDIOMA", "LANGUE", "SPRACHE", "LINGUA", "IDIOMA", "JEZYK", "TAAL", "DIL", "YU YAN" };
+const char* tr_phone[11] = { "TELEFON", "PHONE", "TELEFONO", "TELEPHONE", "TELEFON", "TELEFONO", "TELEFONE", "TELEFON", "TELEFOON", "TELEFON", "SHOU JI" };
+const char* tr_pair_code[11] = { "COD ASOCIERE", "PAIRING CODE", "CODIGO VINCULO", "CODE APPAIRAGE", "KOPPLUNGSCODE", "CODICE ABBIN.", "CODIGO PAREAR", "KOD PAROWANIA", "KOPPELCODE", "ESLESME KODU", "PEI DUI MA" };
+const char* tr_forget_phone[11] = { "UITA TELEFONUL", "FORGET PHONE", "OLVIDAR TELEFONO", "OUBLIER TELEPHONE", "HANDY VERGESSEN", "DIMENTICA TEL.", "ESQUECER TEL.", "ZAPOMNIJ TELEFON", "VERGEET TELEFOON", "TELEFONU UNUT", "WANG JI SHOU JI" };
+const char* tr_paired[11] = { "ASOCIAT", "PAIRED", "VINCULADO", "APPAIRE", "GEKOPPELT", "ABBINATO", "PAREADO", "SPAROWANO", "GEKOPPELD", "ESLESTI", "YI PEI DUI" };
+const char* tr_pair_failed[11] = { "ASOCIERE ESUATA", "PAIRING FAILED", "VINCULO FALLIDO", "ECHEC APPAIRAGE", "KOPPLUNG FEHLER", "ABBIN. FALLITO", "FALHA AO PAREAR", "BLAD PAROWANIA", "KOPPELEN MISLUKT", "ESLESME HATASI", "PEI DUI SHI BAI" };
+const char* tr_enter_code[11] = { "SCRIE CODUL PE TELEFON", "TYPE THIS ON THE PHONE", "ESCRIBELO EN EL TEL.", "SAISIR SUR LE TEL.", "AM HANDY EINGEBEN", "SCRIVILO SUL TEL.", "DIGITE NO TELEFONE", "WPISZ NA TELEFONIE", "TYP DIT OP DE TEL.", "TELEFONA YAZIN", "ZAI SHOU JI SHU RU" };
+const char* tr_confirm_b[11] = { "B: CONFIRMA", "B: CONFIRM", "B: CONFIRMAR", "B: CONFIRMER", "B: BESTAETIGEN", "B: CONFERMA", "B: CONFIRMAR", "B: POTWIERDZ", "B: BEVESTIG", "B: ONAYLA", "B: QUE REN" };
+const char* tr_no_phone[11] = { "NICIUN TELEFON ASOCIAT", "NO PHONE PAIRED", "SIN TELEFONO", "AUCUN TELEPHONE", "KEIN HANDY GEKOPPELT", "NESSUN TELEFONO", "NENHUM TELEFONE", "BRAK TELEFONU", "GEEN TELEFOON", "TELEFON YOK", "WEI PEI DUI" };
+const char* tr_open_link[11] = { "FARA COD: ORICE TELEFON", "NO CODE: ANY PHONE", "SIN CODIGO: CUALQUIERA", "SANS CODE: TOUT TEL.", "OHNE CODE: JEDES HANDY", "SENZA CODICE: TUTTI", "SEM CODIGO: QUALQUER", "BEZ KODU: KAZDY", "ZONDER CODE: ELKE", "KODSUZ: HER TELEFON", "WU MA: REN HE SHOU JI" };
+const char* tr_sos_sending[11] = { "TRANSMITE", "BROADCASTING", "TRANSMITIENDO", "EMISSION", "SENDET", "IN TRASMISSIONE", "TRANSMITINDO", "NADAWANIE", "UITZENDEN", "YAYINLANIYOR", "FA SONG ZHONG" };
+const char* tr_sos_round[11] = { "RUNDA", "ROUND", "RONDA", "TOUR", "RUNDE", "GIRO", "RONDA", "RUNDA", "RONDE", "TUR", "LUN" };
+const char* tr_sos_next[11] = { "URMATORUL APEL IN", "NEXT CALL IN", "PROXIMA LLAMADA EN", "PROCHAIN APPEL DANS", "NAECHSTER RUF IN", "PROSSIMA CHIAMATA TRA", "PROXIMA CHAMADA EM", "NASTEPNE WEZWANIE ZA", "VOLGENDE OPROEP OVER", "SONRAKI CAGRI", "XIA CI HU JIAO" };
+const char* tr_sos_stop[11] = { "ORICE BUTON: OPRESTE", "ANY BUTTON: STOP", "CUALQUIER BOTON: PARAR", "TOUT BOUTON: ARRET", "BELIEBIGE TASTE: STOPP", "QUALSIASI TASTO: STOP", "QUALQUER BOTAO: PARAR", "DOWOLNY PRZYCISK: STOP", "ELKE KNOP: STOP", "HERHANGI TUS: DUR", "REN YI JIAN: TING ZHI" };
+const char* tr_no_fix[11] = { "FARA POZITIE GPS", "NO GPS POSITION", "SIN POSICION GPS", "PAS DE POSITION GPS", "KEINE GPS-POSITION", "NESSUNA POSIZIONE GPS", "SEM POSICAO GPS", "BRAK POZYCJI GPS", "GEEN GPS-POSITIE", "GPS KONUMU YOK", "WU GPS WEI ZHI" };
+const char* tr_sleeping[11] = { "IN REPAUS", "SLEEPING", "EN REPOSO", "EN VEILLE", "SCHLAEFT", "IN RIPOSO", "EM REPOUSO", "USPIONY", "SLAAPT", "UYKUDA", "XIU MIAN" };
+const char* tr_wake_boot[11] = { "APASA BOOT CA SA-L PORNESTI", "PRESS BOOT TO WAKE IT", "PULSA BOOT PARA DESPERTAR", "APPUYEZ BOOT POUR REVEILLER", "BOOT DRUECKEN ZUM WECKEN", "PREMI BOOT PER SVEGLIARE", "PRIMA BOOT PARA ACORDAR", "WCISNIJ BOOT, ABY WYBUDZIC", "DRUK BOOT OM TE WEKKEN", "UYANDIRMAK ICIN BOOT", "AN BOOT HUAN XING" };
+const char* tr_wake_move[11] = { "sau tine un buton / misca-l: max 8 min", "or hold a button / move it: up to 8 min", "o manten un boton / muevelo: hasta 8 min", "ou maintenez un bouton / bougez: 8 min max", "oder Taste halten / bewegen: bis 8 Min", "o tieni un tasto / muovilo: fino a 8 min", "ou segure um botao / mova: ate 8 min", "lub przytrzymaj przycisk / rusz: do 8 min", "of houd een knop / beweeg: tot 8 min", "veya tusu tut / hareket et: 8 dk'ya kadar", "huo an zhu an jian / yi dong: 8 fen zhong" };
+const char* tr_lang[11] = {"LIMBA", "LANGUAGE", "IDIOMA", "LANGUE", "SPRACHE", "LINGUA", "IDIOMA", "JEZYK", "TAAL", "DIL", "YU YAN" };
 const char* tr_gps[11] = { "LIPSA SEMNAL GPS", "NO GPS SIGNAL", "SIN SENAL GPS", "PAS DE SIGNAL GPS", "KEIN GPS-SIGNAL", "NESSUN SEGNALE GPS", "SEM SINAL GPS", "BRAK SYGNALU GPS", "GEEN GPS-SIGNAAL", "GPS SINYALI YOK", "WU GPS XIN HAO" };
 const char* tr_sel_region[11] = { "SELECTEAZA REGIUNEA:", "SELECT REGION:", "SELECCIONE REGION:", "CHOISIR REGION:", "REGION WAEHLEN:", "SELEZIONA REGIONE:", "SELECIONAR REGIAO:", "WYBIERZ REGION:", "KIES REGIO:", "BOLGE SECIN:", "XUAN ZE QU YU:" };
 const char* tr_set_username[11] = { "SETATI USERNAME", "SET USERNAME", "ASIGNAR USERNAME", "DEFINIR USERNAME", "USERNAME EINGEBEN", "IMPOSTA USERNAME", "DEFINIR USERNAME", "USTAW USERNAME", "STEL USERNAME IN", "USERNAME AYARLA", "SHE ZHI YONG HU" };
@@ -394,7 +425,6 @@ void setup() {
 
     i2cMutex = xSemaphoreCreateMutex();
 
-    initBLE();
     meshBegin();
 
     pinMode(EDP_CS, OUTPUT); digitalWrite(EDP_CS, HIGH);
@@ -427,7 +457,14 @@ void setup() {
             sht40.setHeater(SHT4X_NO_HEATER);
         }
         
-        imu_ok = imu.begin_I2C(); 
+        imu_ok = imu.begin_I2C();
+        if (imu_ok) {
+            // Only the accelerometer is used (motion and wake). The gyro
+            // is off and 26 Hz is plenty to see the device picked up:
+            // about half a milliamp less than the 104 Hz default.
+            imu.setGyroDataRate(LSM6DS_RATE_SHUTDOWN);
+            imu.setAccelDataRate(LSM6DS_RATE_26_HZ);
+        }
     } else {
         buttons_ok = false;
         sht_ok = false;
@@ -488,6 +525,9 @@ void setup() {
     }
     // Starting up for real from here on: the screen gets redrawn.
     battEmptyOnScreen = false;
+    // Bluetooth only now: a timer wake that finds nothing to do goes back to
+    // sleep within seconds, and used to start (and advertise) BLE every time.
+    initBLE();
     esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
     
     sampleBattery();
@@ -496,7 +536,14 @@ void setup() {
     String savedVersion = prefs.getString("version", "");
     currentLang = prefs.getInt("lang", 1); 
     currentFreq = prefs.getFloat("freq", 868.0); 
-    timeOffset = prefs.getInt("gmt", 2); 
+    timeOffset = prefs.getInt("gmt", 2);
+    // Minutes east of UTC, saved by firmware 03.10.26.3 and later; whole
+    // hours ("gmt") before that.
+    {
+        int m = prefs.getInt("utcm", timeOffset * 60);
+        timeOffset = m / 60;
+        timeOffsetMin = m % 60;
+    }
     useAmPmFormat = prefs.getBool("ampm", false); 
     tempTimeSelection = timeOffset;
     myName = prefs.getString("name", "");
@@ -513,8 +560,8 @@ void setup() {
         savedVersion = OS_VERSION;
     } 
     
-    if(currentPowerMode != NORMAL_MODE) setCpuFrequencyMhz(CPU_MHZ_SAVING);
-    else setCpuFrequencyMhz(CPU_MHZ_NORMAL);
+    // Bluetooth runs in every mode and needs 80 MHz (see applyPowerMode).
+    setCpuFrequencyMhz(CPU_MHZ_NORMAL);
 
     int radioState = beginRadio(currentFreq);
     if (radioState != RADIOLIB_ERR_NONE) {
@@ -639,7 +686,7 @@ void loop() {
         lastSensorCheck = millis(); 
         
         static unsigned long lastSdCheck = 0;
-        if (millis() - lastSdCheck > SD_HOTPLUG_CHECK_MS) {
+        if (millis() - lastSdCheck > (sdDetected ? SD_HOTPLUG_CHECK_MS : SD_HOTPLUG_EMPTY_MS)) {
             lastSdCheck = millis(); 
             bool wasSdDetected = sdDetected; 
             checkSDHotplug(); 
@@ -662,10 +709,25 @@ void loop() {
             // the same before and after.
             if (fabs(gLat - lastRenderedLat) > UI_POSITION_REDRAW_DEG ||
                 fabs(gLon - lastRenderedLon) > UI_POSITION_REDRAW_DEG) {
-                lastRenderedLat = gLat;
-                lastRenderedLon = gLon;
-                if (currentState == PAGE_MAP || currentState == PAGE_CLOCK ||
-                    currentState == PAGE_MENU_TEAM) requestUIUpdate = true;
+                if (currentState == PAGE_MAP) {
+                    // The map only changes when the marker moves on the
+                    // glass: at a zoom of kilometres, 11 m is the same pixel
+                    // and redrawing it every few steps cost a refresh each.
+                    // A slow walk still gets a redraw every minute.
+                    double cosL = cos(gLat * PI / 180.0);
+                    double dy = (gLat - mapDrawnLat) * mapDrawnScale;
+                    double dx = (gLon - mapDrawnLon) * mapDrawnScale * cosL;
+                    if (mapDrawnScale <= 0 || dx * dx + dy * dy >= 9.0 ||
+                        millis() - mapDrawnAt > 60000UL) {
+                        lastRenderedLat = gLat;
+                        lastRenderedLon = gLon;
+                        requestUIUpdate = true;
+                    }
+                } else {
+                    lastRenderedLat = gLat;
+                    lastRenderedLon = gLon;
+                    if (currentState == PAGE_CLOCK || currentState == PAGE_MENU_TEAM) requestUIUpdate = true;
+                }
             }
         }
         
@@ -681,6 +743,13 @@ void loop() {
         sampleBattery();
         checkBatteryCutoff();
 
+        static unsigned long lastSosDraw = 0;
+        if (sosArmed() && !sosActive() && millis() - lastSosDraw > 15000UL) {
+            lastSosDraw = millis();
+            requestUIUpdate = true;
+            fullRefreshNeeded = false;
+        }
+
         // The e-paper only redraws when asked. Without this, a warning drawn
         // once stays on the glass after the condition clears: the low-battery
         // banner survived a recharge and needed a reset to remove. Any change
@@ -690,7 +759,7 @@ void loop() {
         static int  lastBattPct  = -1;
         const bool  nowLow  = batteryLow();
         const bool  nowChg  = batteryCharging();
-        const int   nowPct  = batteryChargePercent();
+        const int   nowPct  = batteryShownPercent();
         if (nowLow != lastBattLow || nowChg != lastCharging || nowPct != lastBattPct) {
             lastBattLow  = nowLow;
             lastCharging = nowChg;

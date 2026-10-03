@@ -34,20 +34,30 @@ int beginRadio(float freq) {
 void applyPowerMode(PowerMode mode) {
     if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(100)) != pdTRUE) return;
 
+    // 80 MHz in every mode: Bluetooth runs in all of them and its controller
+    // needs it (ECO used to drop to 40 MHz under a live link). The savings
+    // in ECO and STEALTH come from the GPS and the radio.
+    setCpuFrequencyMhz(CPU_MHZ_NORMAL);
     if (mode == NORMAL_MODE) {
-        setCpuFrequencyMhz(CPU_MHZ_NORMAL);
         if (gps_ok) { myGNSS.powerSaveMode(false); myGNSS.setMeasurementRate(GPS_RATE_NORMAL_MS); }
-    } else if (mode == ECO_MODE) {
+    } else {
         if (gps_ok) { myGNSS.powerSaveMode(true); myGNSS.setMeasurementRate(GPS_RATE_SAVING_MS); }
-        setCpuFrequencyMhz(CPU_MHZ_SAVING);
-    } else if (mode == STEALTH_MODE) {
-        if (gps_ok) { myGNSS.powerSaveMode(true); myGNSS.setMeasurementRate(GPS_RATE_SAVING_MS); }
-        radio.standby();
-        loraListening = false;
-        setCpuFrequencyMhz(CPU_MHZ_SAVING);
     }
 
     xSemaphoreGive(i2cMutex);
+
+    // The radio is on SPI, not I2C. Out of STEALTH it listens again: it used
+    // to stay deaf after boot and after STEALTH until something was sent.
+    if (mode == STEALTH_MODE) {
+        // Asleep, not on standby: about 0.6 mA less, and STEALTH sends and
+        // hears nothing anyway. The configuration is kept.
+        radio.sleep();
+        loraListening = false;
+    } else if (health.radioOk && !loraListening) {
+        radio.standby();
+        radio.startReceive();
+        loraListening = true;
+    }
 }
 
 void pushLoraHistory(String screenMsg) {
@@ -224,6 +234,23 @@ int batteryChargePercent() {
     if (pct < chgStartPct) pct = chgStartPct;
     if (pct > 100) pct = 100;
     return pct;
+}
+
+// The percentage the screen and the phone show. The estimate moves by a
+// point or two with ADC noise and load (a radio burst, the e-paper), and
+// every change used to redraw the screen. This one moves in steps of 5 and
+// only once the estimate is clearly past the next step; while charging it
+// follows the climb, and it is exact at the ends.
+int batteryShownPercent() {
+    static int shown = -1;
+    static bool shownCharging = false;
+    const int pct = batteryChargePercent();
+    const bool chg = batteryCharging();
+    if (shown < 0 || chg != shownCharging || pct >= 100 || pct <= 5 || abs(pct - shown) >= 5) {
+        shown = (pct >= 100 || pct <= 5) ? pct : ((pct + 2) / 5) * 5;
+        shownCharging = chg;
+    }
+    return shown;
 }
 
 // The percentage the pack really has. While a charger is attached the terminal

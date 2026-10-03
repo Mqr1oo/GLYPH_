@@ -21,14 +21,23 @@ bool processVirtualCommand(String cmd) {
         myName = "username";
         prefs.putString("name", myName);
 
-        timeOffset = 2; 
-        prefs.putInt("gmt", timeOffset);
+        setUtcMinutes(120);
 
         currentState = PAGE_MENU_MAIN;
         fullRefreshNeeded = false;
         requestUIUpdate = true;
         
         notifyPhone("[GLYPH] Setup BYPASSED!");
+        return true;
+    }
+
+    if (handlePairCommand(cmd)) return true;
+    if (handleSetupCommand(cmd)) return true;
+
+    if (cmd.startsWith("CMD_HOLD:")) {
+        phoneHold = (cmd.substring(9).toInt() == 1);
+        if (phoneHold) pingActivity();
+        notifyPhone(phoneHold ? "SYS_HOLD:1" : "SYS_HOLD:0");
         return true;
     }
 
@@ -115,7 +124,10 @@ bool processVirtualCommand(String cmd) {
         notifyPhone("SYS_BUF:" + String(bleUploadChunkBytes())); delay(BLE_NOTIFY_GAP_MS);
         // What this build can do beyond the basics, so the app shows only
         // what will work: books in /books, deleting files, route fit view.
-        notifyPhone("SYS_CAPS:books|rm|routefit"); delay(BLE_NOTIFY_GAP_MS);
+        // setup/cfg: CMD_SETUP and the settings commands (glyph_setup.ino);
+        // clock: CMD_TIME; pair: CMD_PAIR, CMD_FORGET (ble_phone.ino).
+        // trip: SYS_TRIP / SYS_ROUTE in the telemetry; hold: CMD_HOLD.
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -125,6 +137,13 @@ bool processVirtualCommand(String cmd) {
         } else {
             notifyPhone("SYS_RECFILE:");
         }
+        delay(BLE_NOTIFY_GAP_MS);
+        // The wizard page, the settings and pairing; then the end marker, so
+        // the app knows the whole answer arrived.
+        sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
+        sendCfg();             delay(BLE_NOTIFY_GAP_MS);
+        sendPairState();       delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_STATE_END");
         return true;
     }
 
@@ -219,9 +238,8 @@ void processInitInput(String inputStr) {
     }
     else if (currentState == PAGE_INIT_TIME) {
     int offset = inputStr.toInt();
-    if (offset >= -12 && offset <= 14) { 
-        timeOffset = offset; 
-        prefs.putInt("gmt", timeOffset); 
+    if (offset >= -12 && offset <= 14) {
+        setUtcMinutes(offset * 60);
         currentState = PAGE_MENU_MAIN;
         fullRefreshNeeded = true;
         requestUIUpdate = true; 
@@ -339,8 +357,8 @@ void handleUtcOffsetButtons(bool pA, bool pB, bool pC) {
         if (tempTimeSelection < 14) tempTimeSelection++;
         requestUIUpdate = true; fullRefreshNeeded = false;
     } else if (pB) {
-        timeOffset = tempTimeSelection;
-        prefs.putInt("gmt", timeOffset);
+        // Whole hours from the buttons; the app can set minutes too.
+        setUtcMinutes(tempTimeSelection * 60);
         currentState = PAGE_MENU_MAIN;
         fullRefreshNeeded = false;
         requestUIUpdate = true;
@@ -395,7 +413,8 @@ void handleButtons() {
                 isRecording = !isRecording;
                 notifyPhone(isRecording ? "SYS_REC:1" : "SYS_REC:0");
                 if(isRecording) {
-                    breadcrumbIdx = 0;          
+                    recStartedMs = millis();
+                    breadcrumbIdx = 0;
                     sessionTotalDistance = 0.0; 
                     lastLoggedLat = 0.0; 
                     lastLoggedLon = 0.0; 
@@ -503,24 +522,8 @@ void handleButtons() {
             bcTriggered = true;
             virt_comboBC = false;
             
-            notifyPhone("[SYS] SOS BROADCASTING!");
-
-            display.setRotation(currentScreenRotation);
-            display.fillScreen(GxEPD_WHITE);
-            display.fillRect(0, 0, display.width(), 20, GxEPD_BLACK);
-            u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-            u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-            u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-            u8g2Fonts.setCursor((display.width() - u8g2Fonts.getUTF8Width("BROADCASTING SOS"))/2, 50);
-            u8g2Fonts.print("BROADCASTING SOS");
-            u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-            u8g2Fonts.setCursor((display.width() - u8g2Fonts.getUTF8Width("FOR 10 SECONDS..."))/2, 80);
-            u8g2Fonts.print("FOR 10 SECONDS...");
-            display.updateWindow(0, 0, display.width(), display.height(), true);
-
             startSosBroadcast();
-
-            requestUIUpdate = true; fullRefreshNeeded = false; pingActivity();
+            pingActivity();
         }
         return; 
     } else { comboBCStart = 0; bcTriggered = false; }
@@ -777,8 +780,9 @@ void handleButtons() {
                 case MI_BOOKS: openBookList(); break;
                 case MI_CLOCK: currentState = PAGE_CLOCK; break;
                 case MI_TEAM:  currentState = PAGE_MENU_TEAM; break;
-                case MI_POWER: currentState = PAGE_MENU_POWER; break;
-                case MI_LANG:  currentState = PAGE_MENU_LANG; break;
+                case MI_POWER: currentState = PAGE_MENU_POWER; menuSelection = (int)currentPowerMode; break;
+                case MI_PHONE: currentState = PAGE_MENU_PHONE; phoneMenuRow = 0; phoneForgetArmed = false; break;
+                case MI_LANG:  currentState = PAGE_MENU_LANG; tempLangSelection = currentLang; break;
                 case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;
             }
             fullRefreshNeeded = false;
@@ -842,6 +846,28 @@ void handleButtons() {
             requestUIUpdate = true; 
         }
     }
+    else if (currentState == PAGE_MENU_PHONE) {
+        if (pA) {
+            if (phoneMenuRow == 0) currentState = PAGE_MENU_MAIN;
+            else phoneMenuRow--;
+            phoneForgetArmed = false;
+            requestUIUpdate = true; fullRefreshNeeded = false;
+        } else if (pC) {
+            phoneMenuRow = (phoneMenuRow + 1) % 2;
+            phoneForgetArmed = false;
+            requestUIUpdate = true; fullRefreshNeeded = false;
+        } else if (pB) {
+            if (phoneMenuRow == 0) {
+                setPairRequired(!blePairRequired);
+            } else if (!phoneForgetArmed) {
+                phoneForgetArmed = true;              // a second B forgets
+            } else {
+                phoneForgetArmed = false;
+                forgetPhones();
+            }
+            requestUIUpdate = true; fullRefreshNeeded = false;
+        }
+    }
     else if (currentState == PAGE_MENU_LANG) {
         handleLanguageButtons(pA, pB, pC, PAGE_MENU_MAIN);
     }
@@ -880,6 +906,12 @@ static int           sosTotalRounds = 0;
 bool sosActive()  { return sosRunning; }
 bool sosArmed()   { return sosRunning || sosStandby; }
 int  sosRounds()  { return sosTotalRounds; }
+// Seconds until the next round while waiting between rounds; 0 otherwise.
+long sosSecondsToNext() {
+    if (!sosStandby) return 0;
+    long ms = (long)(sosNextRepeat - millis());
+    return ms > 0 ? (ms + 999) / 1000 : 0;
+}
 
 void startSosBroadcast() {
     if (currentPowerMode == STEALTH_MODE) {
@@ -914,6 +946,10 @@ void startSosBroadcast() {
 
     notifyPhone("SYS_SOS:1|1");
     notifyPhone("[SYS] SOS BROADCASTING!");
+    // The SOS screen stays up until SOS is stopped (renderSosScreen).
+    requestUIUpdate = true;
+    fullRefreshNeeded = true;
+    pingActivity();
 }
 
 // A repeat carries the position as of now. An hour-old position sends people
@@ -933,6 +969,8 @@ static void restartSosRound() {
     sosPacketCount = 0;
     sosTotalRounds++;
     notifyPhone("SYS_SOS:1|" + String(sosTotalRounds));
+    requestUIUpdate = true;
+    fullRefreshNeeded = false;
 }
 
 void stopSosCompletely() {
@@ -940,6 +978,8 @@ void stopSosCompletely() {
     cancelSosBroadcast(true);
     sosStandby = false;
     sosRepeatIndex = 0;
+    requestUIUpdate = true;
+    fullRefreshNeeded = true;          // off the black SOS screen, cleanly
     notifyPhone("SYS_SOS:0|" + String(sosTotalRounds));
     notifyPhone("[SYS] SOS stopped after " + String(sosTotalRounds) + " rounds");
 }

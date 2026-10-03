@@ -37,7 +37,7 @@ void drawHeader(String title, bool isMap = false) {
     // every screen change and was a steady source of heap allocations.
     char batBuf[8];
     snprintf(batBuf, sizeof(batBuf), "%s%d%%",
-             batteryCharging() ? "+" : (batteryLow() ? "!" : ""), batteryChargePercent());
+             batteryCharging() ? "+" : (batteryLow() ? "!" : ""), batteryShownPercent());
     String batStr = batBuf;
 
     String dirStr = getCardinalDirection(currentHeading, currentSpeed);
@@ -146,7 +146,7 @@ void renderMap() {
     display.fillScreen(GxEPD_WHITE);
 
     int scrW = display.width();
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -242,6 +242,10 @@ void renderMap() {
         }
 
         double cosLat = cos(centerLat * PI / 180.0);
+        mapDrawnLat = posLat;
+        mapDrawnLon = posLon;
+        mapDrawnScale = scale;
+        mapDrawnAt = millis();
 
         // Drawn from RAM: the route stays on the map even if the card comes out.
         if (hasRoute) {
@@ -332,7 +336,7 @@ void renderMap() {
 void renderKmlList() {
     drawHeader("EXPLORED", false);
     int scrW = display.width(); 
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -398,7 +402,7 @@ void renderKmlList() {
 void renderClock() {
     drawHeader(tr_sensors_title[currentLang], false); 
     int scrW = display.width(); 
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -464,7 +468,7 @@ void renderClock() {
 void renderLoRa() {
     drawHeader(secureMode ? tr_secure_rx[currentLang] : tr_public_rx[currentLang], false);
     int scrW = display.width();
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -516,7 +520,7 @@ void renderLoRa() {
 void renderMenuTeam() {
     drawHeader(tr_team_dash[currentLang], false);
     int scrW = display.width();
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -565,7 +569,7 @@ void renderTextEditor(const char* title, const String& draft,
                       const char* saveLabel, bool shrinkLongText) {
     drawHeader(title, false);
     int scrW = display.width();
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -636,7 +640,7 @@ void renderMenuLang(bool initMode = false) {
         u8g2Fonts.print(tr_welcome[currentLang]); 
     } 
     
-    int scrW = display.width(), scrH = display.height();
+    int scrW = display.width(), scrH = GLASS_H;
     int rightPanelW = initMode ? 0 : 30;
     int contentW = scrW - rightPanelW;
 
@@ -694,8 +698,10 @@ void renderMenuMain() {
             case MI_CLOCK: titles[i] = tr_clock[currentLang]; break;
             case MI_TEAM:  titles[i] = teamLabel.c_str(); break;
             case MI_POWER: titles[i] = tr_power[currentLang]; break;
+            case MI_PHONE: titles[i] = tr_phone[currentLang]; break;
             case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
-            default:       titles[i] = tr_set_utc[currentLang]; break;
+            case MI_UTC:   titles[i] = tr_set_utc[currentLang]; break;
+            default:       titles[i] = ""; break;
         }
     }
     int totalItems = MAIN_MENU_COUNT;
@@ -729,7 +735,7 @@ void renderMenuMain() {
 
 void renderMenuPower() {
     drawHeader(tr_power[currentLang], false); 
-    int scrW = display.width(), scrH = display.height();
+    int scrW = display.width(), scrH = GLASS_H;
     int rightPanelW = 30, contentW = scrW - rightPanelW, cx = contentW + rightPanelW / 2;
 
     display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
@@ -761,9 +767,146 @@ void renderMenuPower() {
     drawSidebarBtn(cx, 110, "B", "SEL");
 }
 
+// SOS, for as long as it is armed: black, so it reads as an alarm at a
+// glance, with what it is doing (sending, or the wait until the next round),
+// the position it sends, and how to stop it.
+void renderSosScreen() {
+    const int w = display.width(), h = GLASS_H;
+    display.fillScreen(GxEPD_BLACK);
+    u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+    u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+
+    u8g2Fonts.setFont(u8g2_font_helvB24_tf);
+    const char *sos = "SOS";
+    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(sos)) / 2, 34);
+    u8g2Fonts.print(sos);
+
+    char line[64];
+    if (sosActive()) {
+        snprintf(line, sizeof(line), "%s - %s %d", tr_sos_sending[currentLang],
+                 tr_sos_round[currentLang], sosRounds());
+    } else {
+        long s = sosSecondsToNext();
+        snprintf(line, sizeof(line), "%s %ld:%02ld", tr_sos_next[currentLang], s / 60, s % 60);
+    }
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(line)) / 2, 56);
+    u8g2Fonts.print(line);
+
+    if (hasGpsFix || simActive) {
+        double lat, lon;
+        getGpsPosition(lat, lon);
+        snprintf(line, sizeof(line), "%.5f, %.5f", lat, lon);
+    } else {
+        snprintf(line, sizeof(line), "%s", tr_no_fix[currentLang]);
+    }
+    u8g2Fonts.setFont(u8g2_font_6x12_tf);
+    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(line)) / 2, 76);
+    u8g2Fonts.print(line);
+
+    // How to stop it: a white pill at the bottom.
+    const char *stop = tr_sos_stop[currentLang];
+    u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+    int sw = u8g2Fonts.getUTF8Width(stop) + 20;
+    display.fillRoundRect((w - sw) / 2, h - 30, sw, 20, 10, GxEPD_WHITE);
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setCursor((w - sw) / 2 + 10, h - 16);
+    u8g2Fonts.print(stop);
+}
+
+// PHONE: the pairing code on/off, Forget phone, and who is paired.
+int phoneMenuRow = 0;
+bool phoneForgetArmed = false;
+
+void renderMenuPhone() {
+    drawHeader(tr_phone[currentLang], false);
+    int scrW = display.width(), scrH = GLASS_H;
+    int rightPanelW = 30, contentW = scrW - rightPanelW, cx = contentW + rightPanelW / 2;
+    display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
+
+    const int itemH = 26, startY = 28, spacing = 30;
+    for (int i = 0; i < 2; i++) {
+        int cy = startY + i * spacing;
+        bool sel = (phoneMenuRow == i);
+        if (sel) {
+            display.fillRoundRect(4, cy, contentW - 8, itemH, 4, GxEPD_BLACK);
+            u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+            u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+        } else {
+            display.drawRoundRect(4, cy, contentW - 8, itemH, 4, GxEPD_BLACK);
+            u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+            u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+        }
+        u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+        u8g2Fonts.setCursor(10, cy + 18);
+        u8g2Fonts.print(i == 0 ? tr_pair_code[currentLang] : tr_forget_phone[currentLang]);
+        const char *val = (i == 0) ? (blePairRequired ? "ON" : "OFF")
+                        : (phoneForgetArmed ? tr_confirm_b[currentLang] : "");
+        u8g2Fonts.setFont(i == 0 ? u8g2_font_helvB10_tf : u8g2_font_5x7_tf);
+        int vw = u8g2Fonts.getUTF8Width(val);
+        u8g2Fonts.setCursor(contentW - 10 - vw, cy + (i == 0 ? 18 : 17));
+        u8g2Fonts.print(val);
+    }
+
+    // Who is paired, and whether this link is encrypted.
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_6x12_tf);
+    String status;
+    if (!blePairRequired) status = tr_open_link[currentLang];
+    else if (bleBondCount() == 0) status = tr_no_phone[currentLang];
+    else status = String(tr_paired[currentLang]) + (deviceConnected && bleLinkTrusted ? " - BLE OK" : "");
+    u8g2Fonts.setCursor(8, startY + 2 * spacing + 14);
+    u8g2Fonts.print(status);
+
+    drawSidebarBtn(cx, 40, "A", phoneMenuRow == 0 ? "BACK" : "UP");
+    drawSidebarBtn(cx, 75, "C", "DWN");
+    drawSidebarBtn(cx, 110, "B", "SEL");
+}
+
+// The code to type on the phone, over whatever page is showing. Drawn last
+// in updateUI(), so a redraw of the page below does not wipe it.
+void drawPairingOverlay() {
+    int w = display.width(), h = GLASS_H;
+    if (blePasskeyShown) {
+        int bw = w - 24, bh = 86, bx = 12, by = (h - bh) / 2;
+        display.fillRoundRect(bx, by, bw, bh, 8, GxEPD_WHITE);
+        display.drawRoundRect(bx, by, bw, bh, 8, GxEPD_BLACK);
+        display.drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 7, GxEPD_BLACK);
+        u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+        u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+        u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+        const char *t = tr_pair_code[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, by + 16);
+        u8g2Fonts.print(t);
+        char code[8];
+        unsigned long k = blePasskey % 1000000UL;
+        snprintf(code, sizeof(code), "%03lu %03lu", k / 1000UL, k % 1000UL);
+        u8g2Fonts.setFont(u8g2_font_logisoso32_tn);
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(code)) / 2, by + 58);
+        u8g2Fonts.print(code);
+        u8g2Fonts.setFont(u8g2_font_5x7_tf);
+        t = tr_enter_code[currentLang];
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(t)) / 2, by + 76);
+        u8g2Fonts.print(t);
+    } else if (blePairNotice != 0 || uiNoticeUntil != 0) {
+        String note = blePairNotice > 0 ? String(tr_paired[currentLang])
+                    : blePairNotice < 0 ? String(tr_pair_failed[currentLang]) : uiNoticeText;
+        const char *t = note.c_str();
+        u8g2Fonts.setFont(u8g2_font_helvB12_tf);
+        int bw = u8g2Fonts.getUTF8Width(t) + 32, bh = 34, bx = (w - bw) / 2, by = (h - bh) / 2;
+        display.fillRoundRect(bx, by, bw, bh, 8, GxEPD_BLACK);
+        u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+        u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+        u8g2Fonts.setCursor(bx + 16, by + 23);
+        u8g2Fonts.print(t);
+    }
+}
+
 void renderInitFreq() {
     display.fillScreen(GxEPD_WHITE); 
-    int scrW = display.width(), scrH = display.height();
+    int scrW = display.width(), scrH = GLASS_H;
     u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
     u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
     
@@ -810,7 +953,7 @@ void renderMenuTime(bool initMode = false) {
     if (!initMode) drawHeader(tr_set_utc[currentLang], false);
     else display.fillScreen(GxEPD_WHITE); 
 
-    int scrW = display.width(), scrH = display.height();
+    int scrW = display.width(), scrH = GLASS_H;
     int rightPanelW = initMode ? 0 : 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -853,6 +996,8 @@ void updateUI() {
     unsigned long currentMillis = millis();
     bool periodicRefresh = (currentMillis - lastFullRefreshTime > FULL_REFRESH_INTERVAL_MS);
 
+    if (sosArmed()) { renderSosScreen(); drawPairingOverlay(); goto pushToGlass; }
+
     switch (currentState) {
         case PAGE_MAP: renderMap(); break;
         case PAGE_LORA: renderLoRa(); break;
@@ -871,8 +1016,11 @@ void updateUI() {
         case PAGE_MENU_TIME: renderMenuTime(false); break;
         case PAGE_BOOK_LIST: renderBookList(); break;
         case PAGE_READER: renderReader(); break;
-        default: break; 
+        case PAGE_MENU_PHONE: renderMenuPhone(); break;
+        default: break;
     }
+    drawPairingOverlay();
+pushToGlass:
     
      if (fullRefreshNeeded || periodicRefresh) { 
         display.update(); 

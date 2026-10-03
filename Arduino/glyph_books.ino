@@ -163,7 +163,7 @@ static uint32_t layoutBookPage(uint32_t from, bool draw) {
     const int paraGap = lineH / 3;
     const int left    = 4;
     const int maxW    = display.width() - 2 * left;
-    const int bottom  = display.height() - 1;
+    const int bottom  = GLASS_H - 1;
     const int spaceW  = u8g2Fonts.getUTF8Width("a a") - u8g2Fonts.getUTF8Width("aa");
 
     int y = BOOK_TEXT_TOP + ascent;
@@ -289,7 +289,7 @@ static void turnPage() {
 void renderBookList() {
     drawHeader(tr_books[currentLang], false);
     int scrW = display.width();
-    int scrH = display.height();
+    int scrH = GLASS_H;
     int rightPanelW = 30;
     int contentW = scrW - rightPanelW;
     int cx = contentW + rightPanelW / 2;
@@ -380,7 +380,7 @@ void renderReader() {
     if (bookNextOffset >= bookSize) {
         u8g2Fonts.setFont(u8g2_font_5x7_tf);
         const char* endTxt = "- END -";
-        u8g2Fonts.setCursor((scrW - u8g2Fonts.getUTF8Width(endTxt)) / 2, display.height() - 2);
+        u8g2Fonts.setCursor((scrW - u8g2Fonts.getUTF8Width(endTxt)) / 2, GLASS_H - 2);
         u8g2Fonts.print(endTxt);
     }
 }

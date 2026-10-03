@@ -27,6 +27,7 @@ bool   gps_ok = true;
 bool   gpsTimeValid = true;
 bool   useAmPmFormat = false;
 int    timeOffset = 2;
+int    timeOffsetMin = 0;
 
 uint16_t gpsYear = 2026;
 uint8_t  gpsMonth = 8, gpsDay = 28, gpsHour = 12, gpsMinute = 30, gpsSecond = 15;
@@ -182,6 +183,25 @@ static void testLocalTime() {
     gpsHour = 0; gpsMinute = 5;
     CHECK_EQ_STR(formatLocalTime(), "12:05AM", "miezul noptii e 12 AM, nu 00 AM");
     useAmPmFormat = false;
+
+    // Zones with minutes: India +5:30, Newfoundland -3:30, Nepal +5:45.
+    useAmPmFormat = false;
+    gpsYear = 2026; gpsMonth = 8; gpsDay = 28; gpsHour = 20; gpsMinute = 40;
+    timeOffset = 5; timeOffsetMin = 30;
+    CHECK_EQ_STR(formatLocalTime(), "02:10", "UTC+5:30 carries the minutes into the hour");
+    CHECK_EQ_STR(formatLocalDateFile(), "29_08_2026", "UTC+5:30 past midnight is the next day");
+    gpsHour = 1; gpsMinute = 10;
+    timeOffset = -3; timeOffsetMin = -30;
+    CHECK_EQ_STR(formatLocalTime(), "21:40", "UTC-3:30 borrows an hour");
+    CHECK_EQ_STR(formatLocalDateFile(), "27_08_2026", "UTC-3:30 before midnight is the day before");
+    gpsHour = 12; gpsMinute = 0;
+    timeOffset = 5; timeOffsetMin = 45;
+    CHECK_EQ_STR(formatLocalTime(), "17:45", "UTC+5:45");
+    timeOffsetMin = 0;
+
+    CHECK(epochFromUtc(1970, 1, 1, 0, 0, 0) == 0, "epoch of 1970-01-01");
+    CHECK(epochFromUtc(2000, 3, 1, 0, 0, 0) == 951868800LL, "epoch across a leap day");
+    CHECK(epochFromUtc(2026, 10, 2, 19, 23, 43) == 1790969023LL, "epoch of a 2026 date");
 
     // Fara ora valida de la GPS nu inventam nimic.
     gpsTimeValid = false; simActive = false;
