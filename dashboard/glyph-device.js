@@ -344,6 +344,7 @@ function renderDeviceGroup() {
     const row = document.getElementById('row-pair');
     row.classList.toggle('hidden', !devPair);
     forget.classList.toggle('hidden', !devPair);
+    document.getElementById('card-pair').classList.toggle('hidden', !devPair);
     if (devPair) {
         sw.checked = devPair.required;
         pair.textContent = devPair.required

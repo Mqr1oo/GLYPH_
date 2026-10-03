@@ -172,9 +172,15 @@
           <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
         </svg>
       </button>
+    </div>
+    <div class="comms-mode">
       <div class="seg">
-        <button class="active" id="sec-pub" onclick="setSecureMode('OFF')">Public</button>
-        <button id="sec-sec" onclick="setSecureMode('ON')">Secure</button>
+        <button class="active" id="sec-pub" onclick="setSecureMode('OFF')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          Public</button>
+        <button id="sec-sec" onclick="setSecureMode('ON')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          Secure</button>
       </div>
     </div>
 
@@ -184,7 +190,13 @@
     </div>
 
     <div class="messages" id="chat-box">
-      <div class="chat-empty" id="chat-empty">No messages yet.<br>Anything you send goes out over LoRa.</div>
+      <div class="chat-empty" id="chat-empty">
+        <span class="chat-empty-ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
+        </span>
+        <b>No messages yet</b>
+        <span>Messages go out over LoRa to every GLYPH in range. No phone signal needed.</span>
+      </div>
       <div class="chat-empty hidden" id="chat-nohit">Nothing matches that.</div>
     </div>
 
@@ -436,6 +448,14 @@
       <p>Team, power, alerts and updates</p>
     </div>
 
+    <!-- Until GLYPH answers, one line says so, not a label on every section. -->
+    <div class="link-banner" id="control-link-banner">
+      <span class="ico sq orange">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+      </span>
+      <span><b>Not connected</b>Tap the GLYPH logo at the top to connect. Its settings show here once it answers.</span>
+    </div>
+
     <!-- Shown once GLYPH reports its settings (firmware 03.10.26.3 and later). -->
     <section class="group hidden" id="card-device">
       <div class="group-head"><span>Device</span></div>
@@ -477,7 +497,8 @@
       </div>
     </section>
 
-    <section class="group needs-link">
+    <section class="group needs-link hidden" id="card-pair">
+      <div class="group-head"><span>Security</span></div>
       <div class="card rows">
         <label class="row switch-row hidden" id="row-pair">
           <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5z"/></svg></i>

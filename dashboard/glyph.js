@@ -324,6 +324,7 @@ function setControlsEnabled(on) {
     document.querySelectorAll('#card-shortcuts .action, #card-fw .action, #tab-control .seg button, #btn-save-team, #btn-add-book')
         .forEach(b => { b.disabled = !on; });
     document.querySelectorAll('.needs-link').forEach(c => c.classList.toggle('linked', on));
+    document.getElementById('control-link-banner').classList.toggle('hidden', on);
     if (typeof renderBooks === 'function') renderBooks();
 }
 
