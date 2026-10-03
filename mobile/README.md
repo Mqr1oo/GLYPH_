@@ -36,7 +36,7 @@ From the Expo website: **Build from GitHub**, base directory `mobile`.
    Google requires the first upload to be manual.
 4. Store listing: texts in `store/listing.md`, icon `store/play-icon-512.png`,
    feature graphic `store/feature-graphic-1024x500.png`, phone screenshots.
-   Privacy policy URL: https://mqr1oo.github.io/GLYPH_/privacy.html
+   Privacy policy URL: https://glyph.cinevacuceva256.workers.dev/privacy.html
 5. Data safety: no data collected or shared. Permissions: Bluetooth (nearby devices),
    notifications.
 6. After that, later builds can be sent with `npx eas-cli submit -p android`

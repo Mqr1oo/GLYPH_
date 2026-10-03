@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Builds the public website into _site/: the landing page, the privacy
-// policy, the web app (dashboard/), the firmware flasher (flasher/) and the
-// KML viewer (KML/). Nothing else in the repository is published.
+// Builds the public website into _site/. The site only installs firmware:
+// the flasher (flasher/, with the published firmware the phone app updates
+// GLYPH from) and the privacy policy Google Play links to. The web app is
+// not published; it ships inside the phone app. Nothing else in the
+// repository is published.
 //
 // Cloudflare serves _site/ (wrangler.jsonc runs this script before every
 // deploy), so the repository itself can stay private. The list below is an
-// allow-list on purpose: a new folder is not public until it is added here.
+// allow-list on purpose: a new file is not public until it is added here.
 
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +15,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, '_site');
 
-const PUBLIC = ['index.html', 'privacy.html', 'dashboard', 'flasher', 'KML'];
+const PUBLIC = ['flasher', 'privacy.html',
+  // The logo and icon the two pages show.
+  'dashboard/logo.svg', 'dashboard/icon-192.png'];
 // Tools that live next to what they publish but are not part of the site.
 const SKIP = new Set(['flasher/publish.py']);
 
@@ -35,6 +39,7 @@ function copy(rel) {
     fs.mkdirSync(dst, { recursive: true });
     for (const name of fs.readdirSync(src).sort()) copy(rel + '/' + name);
   } else if (st.isFile()) {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);
     files++; bytes += st.size;
   }
@@ -59,12 +64,13 @@ fs.writeFileSync(path.join(OUT, '_headers'), [
 // "none"). Cloudflare's default turns glyph.html into a redirect to /glyph,
 // and the web app's service worker cannot answer a page load with a cached
 // redirect, so the site would stop opening offline. A folder still shows
-// its index.html. The site used to live at mqr1oo.github.io/GLYPH_/: a link
-// that kept the old path still lands on the right page.
+// its index.html, and the front page is the flasher. The site used to live
+// at mqr1oo.github.io/GLYPH_/: a link that kept the old path still lands on
+// the right page.
 const folders = PUBLIC.filter(rel => fs.existsSync(path.join(OUT, rel, 'index.html')));
 fs.writeFileSync(path.join(OUT, '_redirects'), [
   '/GLYPH_/* /:splat 301',
-  '/ /index.html 200',
+  '/ /flasher/ 302',
   ...folders.flatMap(dir => [`/${dir} /${dir}/ 301`, `/${dir}/ /${dir}/index.html 200`]),
   ''
 ].join('\n'));

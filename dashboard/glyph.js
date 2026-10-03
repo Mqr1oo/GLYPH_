@@ -3324,8 +3324,11 @@ function noteUnknownCommand(name) {
 // from 127.0.0.1, with no flasher folder next to it, and a developer may
 // serve it from localhost; neither is an address GLYPH can download from.
 // Off the site, firmware therefore comes from the site's full address.
-const SITE_ORIGIN = 'https://mqr1oo.github.io';
-const SITE_ROOT   = SITE_ORIGIN + '/GLYPH_/';
+// The site (Cloudflare, tools/build-site.js) holds the flasher and the
+// published firmware; GLYPH checks a download by its SHA-256, not by the
+// host it came from.
+const SITE_ORIGIN = 'https://glyph.cinevacuceva256.workers.dev';
+const SITE_ROOT   = SITE_ORIGIN + '/';
 function siteUrl(path) {
     return location.origin === SITE_ORIGIN ? new URL('../' + path, location.href).href
                                            : SITE_ROOT + path;

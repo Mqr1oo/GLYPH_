@@ -1,10 +1,10 @@
 # GLYPH
 
 An off-grid team communicator for the outdoors. An ESP32-S3 handheld with an
-e-ink screen, GPS and a LoRa radio, paired with a web app on your phone.
+e-ink screen, GPS and a LoRa radio, paired with an Android app on your phone.
 No SIM card, no mobile signal, no servers.
 
-**Web app:** [mqr1oo.github.io/GLYPH_](https://mqr1oo.github.io/GLYPH_/)
+**Firmware flasher:** [glyph.cinevacuceva256.workers.dev](https://glyph.cinevacuceva256.workers.dev/)
 
 ## What it does
 
@@ -27,18 +27,17 @@ No SIM card, no mobile signal, no servers.
 
 ## Using it
 
-1. Open the [web app](https://mqr1oo.github.io/GLYPH_/dashboard/glyph.html)
-   in Chrome on Android, or in Bluefy on iOS (Web Bluetooth is required).
+1. Install the GLYPH Android app (`mobile/`). It carries everything it
+   needs and works with no internet.
 2. Tap the logo to pair with the device. A short tour explains the rest.
-3. Add the app to your home screen. It works offline, and map tiles you have
-   already viewed stay cached. On Android there is also a native app in `mobile/`.
+3. Map tiles you have already viewed stay cached for use offline.
 4. Books: Files -> Books sends a novel to the card; on the device, menu ->
    Books, C turns the page, A goes back, B returns to the list.
 
 ## Flashing a device
 
 The first flash is done over USB, from the
-[flasher page](https://mqr1oo.github.io/GLYPH_/flasher/) in desktop
+[flasher page](https://glyph.cinevacuceva256.workers.dev/flasher/) in desktop
 Chrome or Edge. After that, the device updates itself over Wi-Fi from the
 app's **Control › Firmware** card.
 
@@ -80,7 +79,9 @@ compiled there.
    It copies both images into `flasher/` and writes `firmware.json` (version,
    sizes, SHA-256). It refuses a build without two app slots, or a changed
    image published under an unchanged version.
-4. Commit and push.
+4. Commit and push to `main`. Cloudflare rebuilds the site
+   (`tools/build-site.js`, `wrangler.jsonc`), and phones see the new
+   version in the app's **Control › Firmware** card.
 
 ## Project layout
 
@@ -94,6 +95,7 @@ compiled there.
 | `mobile/` | The Android app (Expo): the web app full screen with native Bluetooth, notifications and file saving. See `mobile/README.md` |
 | `dashboard/books/` | Public-domain adventure novels cleaned for the e-ink reader, built by `tools/make_books.py` |
 | `privacy.html` | Privacy policy for the store listing |
+| `tools/build-site.js` | Builds the public site (the flasher and the privacy policy) that Cloudflare serves |
 
 Run the tests with `./test/run.sh` (needs `g++` and `libmbedtls-dev`).
 

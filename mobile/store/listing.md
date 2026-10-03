@@ -30,4 +30,4 @@ Requires a GLYPH device.
 
 **Category:** Communication
 **Contact:** the GitHub issues page of the project
-**Privacy policy:** https://mqr1oo.github.io/GLYPH_/privacy.html
+**Privacy policy:** https://glyph.cinevacuceva256.workers.dev/privacy.html
