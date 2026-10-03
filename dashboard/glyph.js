@@ -2251,6 +2251,66 @@ function showRoute(path) {
     map.fitBounds(mainPolyline.getBounds(), { padding: [40, 40] });
 }
 
+// A river ferry is part of a walk; a sea is not. The bike router put bikes
+// on the Santander - Portsmouth ferry (a day at sea beats days of pedalling)
+// and the route crossed the Bay of Biscay.
+const FERRY_MAX_KM = 2;
+
+// The first route OSRM finds, asked with its steps: they carry the line
+// (so the overview is off, or it would come twice) and mark ferries with the
+// class "ferry". Null when there is no route. When it cannot link the places
+// OSRM answers 400 with a code (NoRoute, NoSegment); across a sea it may
+// instead move an end to the nearest place it can reach (New York ended up
+// in Portugal): a point moved by kilometres means there is no route.
+async function fetchRoute(profile, points) {
+    const url = ROUTERS[profile] + points.map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join(';')
+        + '?overview=false&steps=true&geometries=geojson';
+    const r = await fetchWithin(url, {}, 25000);
+    if (!r.ok && r.status !== 400) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const moved = (data.waypoints || []).some(w => w.distance > 5000);
+    return data.routes && data.routes.length && !moved ? data.routes[0] : null;
+}
+
+function routePath(route) {
+    const out = [];
+    for (const leg of route.legs)
+        for (const step of leg.steps)
+            for (const c of step.geometry.coordinates) {
+                const last = out[out.length - 1];
+                if (!last || last.lat !== c[1] || last.lng !== c[0]) out.push(L.latLng(c[1], c[0]));
+            }
+    return out;
+}
+
+function ferryKm(route) {
+    let m = 0;
+    for (const leg of route.legs)
+        for (const step of leg.steps)
+            if ((step.intersections || []).some(i => (i.classes || []).includes('ferry'))) m += step.distance;
+    return m / 1000;
+}
+
+// The points [fracs] of the way along a path (1/3: a third of its length).
+function pointsAlong(path, fracs) {
+    const run = [0];
+    for (let i = 1; i < path.length; i++) run.push(run[i - 1] + path[i - 1].distanceTo(path[i]));
+    const total = run[run.length - 1];
+    return fracs.map(f => path[Math.max(0, run.findIndex(d => d >= f * total))]);
+}
+
+// The same trip without the ferry. The other router (walking for a bike,
+// cycling for a walk) usually keeps to land, and a route steered through a
+// third and two thirds of its way does too. Null when there is no such way
+// (an island) or the steered route still sails.
+async function routeOverLand(from, to) {
+    const guide = await fetchRoute(routeProfile === 'bike' ? 'foot' : 'bike', [from, to]);
+    if (!guide || ferryKm(guide) > FERRY_MAX_KM) return null;
+    const vias = pointsAlong(routePath(guide), [1 / 3, 2 / 3]);
+    const route = await fetchRoute(routeProfile, [from, ...vias, to]);
+    return route && ferryKm(route) <= FERRY_MAX_KM ? route : null;
+}
+
 let routing = false;
 
 async function calculateRoute() {
@@ -2288,30 +2348,28 @@ async function calculateRoute() {
         if (!navigator.onLine) { straight('No internet for directions.'); return; }
 
         setRouteNote('Finding the route…');
-        const url = ROUTERS[routeProfile] + sc.lng + ',' + sc.lat + ';' + ec.lng + ',' + ec.lat
-            + '?overview=full&geometries=geojson';
-        let data;
+        let route;
         try {
-            const r = await fetchWithin(url, {}, 15000);
-            if (!r.ok && r.status !== 400) throw new Error('HTTP ' + r.status);
-            data = await r.json();
+            route = await fetchRoute(routeProfile, [from, to]);
+            if (route && routeProfile !== 'car' && ferryKm(route) > FERRY_MAX_KM) {
+                setRouteNote('The quickest way takes a ferry. Looking for a way over land…');
+                route = await routeOverLand(from, to).catch(() => null) || route;
+            }
         } catch (e) {
             straight(serviceFailNote('The routing service', e).split('. ')[0] + '.');
             return;
         }
-        // When it cannot link the places OSRM answers 400 with a code
-        // (NoRoute, NoSegment) instead of routes. Across a sea it may instead
-        // move an end to the nearest place it can reach (New York ended up in
-        // Portugal): an end moved by kilometres means there is no route.
-        const moved = (data.waypoints || []).some(w => w.distance > 5000);
-        if (!data.routes || !data.routes.length || moved) {
+        if (!route) {
             straight('No ' + (routeProfile === 'car' ? 'road' : 'path') + ' links those two places.');
             return;
         }
-        showRoute(data.routes[0].geometry.coordinates.map(c => L.latLng(c[1], c[0])));
-        const km = (data.routes[0].distance / 1000).toFixed(1);
-        setRouteNote(km + ' km. Directions: ' + (routeProfile === 'car' ? 'OSRM' : 'FOSSGIS')
-            + ', map data © OpenStreetMap contributors.', 'ok');
+        showRoute(routePath(route));
+        const ferry = ferryKm(route);
+        setRouteNote((route.distance / 1000).toFixed(1) + ' km'
+            + (ferry > FERRY_MAX_KM ? ', ' + ferry.toFixed(0) + ' km of it by ferry'
+                + (routeProfile === 'car' ? '' : ': there is no way over land') : '')
+            + '. Directions: ' + (routeProfile === 'car' ? 'OSRM' : 'FOSSGIS')
+            + ', map data © OpenStreetMap contributors.', ferry > FERRY_MAX_KM ? 'warn' : 'ok');
         showToast('Route ready', 'success');
     } finally {
         routing = false;
