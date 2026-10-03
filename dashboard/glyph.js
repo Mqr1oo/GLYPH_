@@ -1622,18 +1622,20 @@ function foldText(s) {
     return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
+// 'ok', 'missing' (the site has no country maps yet) or 'offline'.
 async function loadCatalog() {
     try {
         const r = await fetchWithin(catalogUrl(), { cache: 'no-store' }, 12000);
+        if (r.status === 404) return 'missing';
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const c = await r.json();
         if (!c || !Array.isArray(c.maps)) throw new Error('not a map catalog');
         mapsCatalog = c;
         try { localStorage.setItem(MAPS_CATALOG_KEY, JSON.stringify(c)); } catch (e) {}
-        return true;
+        return 'ok';
     } catch (e) {
         mapsCatalog = mapsCatalog || storedCatalog();
-        return false;
+        return 'offline';
     }
 }
 
@@ -1671,8 +1673,9 @@ async function openMapsPanel() {
     await refreshMapFiles();
     renderMapsPanel();
     if (!mapsCatalog) setMapsNote('Getting the list of countries…');
-    const fresh = await loadCatalog();
-    if (fresh) setMapsNote('');
+    const got = await loadCatalog();
+    if (got === 'ok') setMapsNote('');
+    else if (got === 'missing') setMapsNote('Detailed country maps are coming soon. The world map already works without internet.');
     else if (mapsCatalog) setMapsNote('No internet: this is the list from last time. Downloading needs a connection.', 'warn');
     else setMapsNote('The list of countries needs internet once. The world map already works without it.', 'warn');
     renderMapsPanel();
