@@ -3058,6 +3058,8 @@ function renderGuide() {
     document.getElementById('coach-body').innerHTML = g.b;
 
     const fig = document.getElementById('coach-img');
+    // The picture changes the card's height once it has loaded.
+    fig.onload = () => { if (GUIDE[guideStep] === g) positionCoach(g, el); };
     if (g.img) { fig.src = g.img; fig.classList.remove('hidden'); }
     else { fig.classList.add('hidden'); fig.removeAttribute('src'); }
     document.getElementById('coach-next').innerText =
@@ -3086,6 +3088,12 @@ function positionCoach(g, el) {
     const target = document.querySelector(g.sel);
     if (!target) { el.hole.setAttribute('width', 0); el.line.setAttribute('d', ''); return; }
 
+    // A section of a scrolled page can be off the screen (the guide started
+    // from the bottom of Control): bring it to the middle before measuring,
+    // or the card is placed beside something nobody can see.
+    const seen = target.getBoundingClientRect();
+    if (seen.top < 60 || seen.bottom > window.innerHeight - 90) target.scrollIntoView({ block: 'center' });
+
     const r = target.getBoundingClientRect();
     const pad = g.pad != null ? g.pad : 8;
     let x = r.left - pad, y = r.top - pad, w = r.width + pad * 2, h = r.height + pad * 2;
@@ -3108,12 +3116,14 @@ function positionCoach(g, el) {
     const vh = window.innerHeight;
     const below = y + h < vh * 0.45;
     el.card.style.top = 'auto'; el.card.style.bottom = 'auto';
-    const cardH = el.card.offsetHeight || 200;
+    const cardH = Math.min(el.card.offsetHeight || 200, vh - 28);
     // 58px de spatiu intre fisa si element: sub atat, sageata iese un carlig
     // scurt in loc de o sageata care chiar arata directia.
     const GAP = 58;
-    el.card.style.top = (below ? Math.min(y + h + GAP, vh - cardH - 14)
-                               : Math.max(y - cardH - GAP, 14)) + 'px';
+    const top = below ? Math.min(y + h + GAP, vh - cardH - 14)
+                      : Math.max(y - cardH - GAP, 14);
+    // Whatever the element, the card stays whole on the screen.
+    el.card.style.top = Math.max(14, Math.min(top, vh - cardH - 14)) + 'px';
 
     // Sageata: din marginea fisei catre element, cu o mica curba ca sa nu
     // fie o linie dreapta care pare o eroare de desen.
