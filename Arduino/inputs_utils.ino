@@ -8,6 +8,11 @@ double getTraveledDistance() {
 }
 
 bool processVirtualCommand(String cmd) {
+    // Activation first; until then only what activating, pairing and
+    // updating need (glyph_license.ino).
+    if (handleLicenseCommand(cmd)) return true;
+    if (!licenseValid && !allowedWhileLocked(cmd)) { sendLicenseState(); return true; }
+
     if (cmd.equalsIgnoreCase("bypass")) {
         currentLang = 1; 
         prefs.putInt("lang", currentLang);
@@ -102,6 +107,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
 
     if (cmd == "CMD_STATE") {
+        sendLicenseState(); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0"); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_TEAMNAME:" + myTeam);            delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_PWR:" + String((int)currentPowerMode)); delay(BLE_NOTIFY_GAP_MS);
@@ -129,7 +135,7 @@ bool processVirtualCommand(String cmd) {
         // trip: SYS_TRIP / SYS_ROUTE in the telemetry; hold: CMD_HOLD.
         // routemem: CMD_PUT takes "|mem" (the route into GLYPH's own flash,
         // shown at once) and "|sd" (onto the card only, nothing opens).
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -142,8 +148,11 @@ bool processVirtualCommand(String cmd) {
         delay(BLE_NOTIFY_GAP_MS);
         // The wizard page, the settings and pairing; then the end marker, so
         // the app knows the whole answer arrived.
-        sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
-        sendCfg();             delay(BLE_NOTIFY_GAP_MS);
+        // Not activated: no wizard yet, the app activates it first.
+        if (licenseValid) {
+            sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
+            sendCfg();             delay(BLE_NOTIFY_GAP_MS);
+        }
         sendPairState();       delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_STATE_END");
         return true;

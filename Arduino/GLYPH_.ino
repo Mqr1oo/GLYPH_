@@ -10,6 +10,8 @@
 #include <WiFi.h>  
 #include "mbedtls/aes.h"
 #include "mbedtls/md.h"    
+#include "mbedtls/base64.h"
+#include "glyph_license_core.h"
 
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -40,7 +42,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "04.10.26"; 
+const String OS_VERSION = "04.10.26.2"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -68,6 +70,8 @@ const String OS_VERSION = "04.10.26";
 #define I2C_SCL            44
 
 bool qwiic_ok = false;
+// True once this GLYPH carries a valid activation (glyph_license.ino).
+bool licenseValid = false;
 bool buttons_ok = false;
 bool sht_ok = false;
 bool imu_ok = false;
@@ -599,6 +603,9 @@ void setup() {
         applyPowerMode(currentPowerMode);
     }
 
+    // Not activated: the activation screen instead, until the app activates it.
+    licenseBegin();
+
     // Buttons run on their own task so they never queue behind GPS work.
     xTaskCreatePinnedToCore(buttonTask, "BTN_Task", 4096, NULL, 4, &buttonTaskHandle, 0);
     xTaskCreatePinnedToCore(sensorTask, "SENS_Task", 8192, NULL, 1, &sensorTaskHandle, 0);
@@ -607,6 +614,7 @@ void setup() {
 }
 
 void loop() {
+    if (!licenseValid) { serviceLocked(); return; }
     checkSerialInput(); 
     handleButtons(); 
     serviceSosBroadcast();   // advances the SOS broadcast one packet per pass

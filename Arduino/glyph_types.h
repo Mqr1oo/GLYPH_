@@ -27,7 +27,8 @@ enum SystemState {
     PAGE_BOOK_LIST,
     PAGE_READER,
     PAGE_MENU_PHONE,
-    STANDBY_MODE
+    STANDBY_MODE,
+    PAGE_LOCKED          // not activated yet (glyph_license.ino)
 };
 
 enum PowerMode { NORMAL_MODE, ECO_MODE, STEALTH_MODE };
