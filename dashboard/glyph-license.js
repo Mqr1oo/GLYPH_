@@ -263,12 +263,13 @@ function setLicenseBusy(on) {
 function renderLicenseRow() {
     const row = document.getElementById('row-chip');
     if (!row) return;
+    renderDeviceGroup();   // the Device section shows once the ID is known
     row.classList.toggle('hidden', !devChip);
     if (!devChip) return;
-    document.getElementById('dev-chip').textContent = devChip;
-    const sub = document.getElementById('dev-chip-sub');
-    sub.textContent = devLicensed ? 'Activated · this is your GLYPH' : 'Not activated · tap to activate';
-    sub.className = 'sub' + (devLicensed ? ' good' : ' warn');
+    document.getElementById('dev-chip-sub').textContent = devChip;
+    const val = document.getElementById('dev-chip');
+    val.textContent = devLicensed ? 'Activated' : 'Activate';
+    val.className = 'action-val' + (devLicensed ? ' good' : ' warn');
 }
 
 function licenseRowTap() {

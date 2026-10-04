@@ -916,7 +916,9 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .lic-id{margin:-4px 0 14px;font-size:14px;color:var(--ink-2)}
 .lic-id b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:var(--ink);letter-spacing:.04em;margin-left:4px}
 .setup .lic-small{font-size:13.5px;margin:0}
-.action-val.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.03em}
+.sub.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.04em}
+.action-val.good{color:var(--ok)}
+.action-val.warn{color:var(--warn)}
 .usb-factory{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink-2)}
 .usb-factory input{width:18px;height:18px;accent-color:var(--danger)}
 #usb-note.ok{color:var(--ok)}
