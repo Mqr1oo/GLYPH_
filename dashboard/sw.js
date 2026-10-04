@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v12';
+const CACHE_VERSION = 'v13';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -89,9 +89,9 @@ self.addEventListener('message', (e) => {
 // request cannot use, so it is dropped on activate.
 // The page uses both names too (glyph.js, OFFLINE MAPS): keep them in step.
 const TILE_CACHE = 'GLYPH-tiles-v2';
-// A sharp (2x) street tile is 1-60 KB, a satellite one 35-120 KB: 3000 tiles
-// is roughly 75 MB of streets, more where satellite was looked at.
-const TILE_CACHE_MAX = 3000;
+// A detailed map tile is 2-100 KB, a satellite one 35-120 KB: 4000 tiles
+// is roughly 100 MB of map, more where satellite was looked at.
+const TILE_CACHE_MAX = 4000;
 // Areas saved on purpose from the map ("Save this area for offline") live in
 // a cache of their own, filled by the page and never trimmed here: browsing
 // the map can push out tiles that were merely seen, never a saved area. The
@@ -99,7 +99,15 @@ const TILE_CACHE_MAX = 3000;
 const SAVED_TILE_CACHE = 'GLYPH-tiles-saved-v1';
 
 function isTileRequest(url) {
+  if (url.hostname === 'tiles.openfreemap.org') return /\.pbf$/.test(url.pathname);
   return /(^|\.)(mt\d\.google\.com|tile\.openstreetmap\.org)$/.test(url.hostname);
+}
+
+// OpenFreeMap puts its weekly build in the address (/planet/20260927_.../).
+// A tile is kept under one address whatever the build, so a tile saved one
+// week still answers the next. The page (glyph.js, tileKey) does the same.
+function tileKey(url) {
+  return String(url).replace(/^(https:\/\/tiles\.openfreemap\.org\/planet\/)[^/]+\//, '$1_/');
 }
 
 // Taierea se face rar si la coada: primele intrate, primele iesite. Listing
@@ -118,7 +126,7 @@ async function trimTileCache() {
 
 function keepViewedTile(req, res) {
   return caches.open(TILE_CACHE)
-    .then((cache) => cache.put(req, res))
+    .then((cache) => cache.put(tileKey(req.url), res))
     .then(() => {
       if (++tilesSinceTrim < TRIM_EVERY) return;
       tilesSinceTrim = 0;
@@ -131,9 +139,10 @@ function keepViewedTile(req, res) {
 // areas with a plain fetch while the map asks with an <img>, and the address
 // alone says which tile it is.
 async function cachedTile(url) {
+  const key = tileKey(typeof url === 'string' ? url : url.url);
   for (const name of [SAVED_TILE_CACHE, TILE_CACHE]) {
     const cache = await caches.open(name);
-    const hit = await cache.match(url, { ignoreVary: true });
+    const hit = await cache.match(key, { ignoreVary: true });
     if (hit) return hit;
   }
   return undefined;

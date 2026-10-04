@@ -1115,15 +1115,19 @@ const TILE_URLS = {
     satellite: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' + TILE_SCALE
 };
 
-/* ---------- the offline map (in the Android app) ---------- */
-// The app carries the whole world to zoom 6 and serves it at
-// /map/world.pmtiles (mobile/modules/glyph-web). protomaps-leaflet draws it
-// as vector tiles, sharp at any zoom and with no internet at all. In a plain
-// browser the map stays on the online tiles.
+/* ---------- the dark map ---------- */
+// Two maps, merged tile by tile (mapSource), drawn by protomaps-leaflet as
+// vector tiles, sharp at any zoom:
+// - in detail, down to footpaths: OpenFreeMap's OpenStreetMap tiles
+//   (openfreemap.org: free, no key, commercial use allowed). Online, and
+//   offline wherever they were seen or saved: sw.js keeps the tiles looked
+//   at, "Save area" and "Save for this route" keep tiles on purpose;
+// - the whole world to zoom 6, inside the app (/map/world.pmtiles,
+//   mobile/modules/glyph-web): what shows with no signal anywhere else.
 const NATIVE_MAPS = !!(window.GlyphNative && GlyphNative.features && GlyphNative.features.maps && GlyphNative.maps);
 const MAP_LANG = String(navigator.language || 'en').slice(0, 2).toLowerCase();
-let vectorMaps = NATIVE_MAPS ? null : false;     // null: not known yet; true: offline map; false: online tiles
-let vectorGroup = null;                          // the world map layer
+let vectorMaps = null;     // null: not known yet; true: the vector map; false: image tiles (no map library)
+let vectorGroup = null;    // the dark map's layer
 
 // GLYPH's dark map. Protomaps' own dark style draws roads in #333 on #1f1f1f
 // and names in #525252: elegant on a monitor, unreadable on a phone in the
@@ -1157,19 +1161,220 @@ const GLYPH_DARK = {
                  forest: 'rgba(19, 40, 28, 1)' }
 };
 
-// The world map, or an error when this build has none (the map then stays
-// on online tiles).
-async function buildVectorMaps() {
-    if (!NATIVE_MAPS || typeof protomapsL === 'undefined' || typeof L === 'undefined') return false;
+// The detailed map: OpenFreeMap's weekly build, as its TileJSON names it. The
+// last one seen is kept for offline use.
+const OFM_TILEJSON = 'https://tiles.openfreemap.org/planet';
+const OFM_KEY = 'glyph_ofm_tiles';
+let ofmTiles = 'https://tiles.openfreemap.org/planet/20260927_080001_pt/{z}/{x}/{y}.pbf';
+try { const t = localStorage.getItem(OFM_KEY); if (t) ofmTiles = t; } catch (e) {}
+const DETAIL_FROM = 6;     // data zoom of the first detailed tiles (map zoom 7)
+const DETAIL_DEEPEST = 14; // OpenFreeMap's deepest; the map enlarges it beyond
+const WORLD_MAX = 6;       // the world map's deepest zoom
+const MAP_ATTRIBUTION = '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> '
+    + '<a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> '
+    + 'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
+
+// One address per tile whichever weekly build it came from, so a tile saved
+// this week still answers next week. sw.js keys its caches the same way.
+function tileKey(url) {
+    return String(url).replace(/^(https:\/\/tiles\.openfreemap\.org\/planet\/)[^/]+\//, '$1_/');
+}
+
+// True when OpenFreeMap has published a newer build since last time.
+async function refreshOfmTiles() {
+    if (!navigator.onLine) return false;
     try {
-        const src = new protomapsL.PmtilesSource('/map/world.pmtiles', true);
-        const h = await src.p.getHeader();
-        vectorGroup = protomapsL.leafletLayer({
-            url: src.p, maxDataZoom: h.maxZoom, maxZoom: 20,
-            paintRules: protomapsL.paintRules(GLYPH_DARK),
-            labelRules: protomapsL.labelRules(GLYPH_DARK, MAP_LANG),
-            backgroundColor: GLYPH_DARK.background
+        const r = await fetchWithin(OFM_TILEJSON, { cache: 'no-store' }, 6000);
+        const t = ((await r.json()).tiles || [])[0];
+        if (!t || !t.includes('{z}') || t === ofmTiles) return false;
+        ofmTiles = t;
+        try { localStorage.setItem(OFM_KEY, t); } catch (e) {}
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+// A world tile for any zoom: past zoom 6 a deeper tile takes its piece of
+// the zoom-6 tile, enlarged. Layer names get "w_", so the world's rules and
+// the detailed map's never draw the same tile.
+const worldParents = new Map();     // the last few zoom-6 tiles read
+function worldParent(world, p, ts) {
+    const key = p.z + '/' + p.x + '/' + p.y;
+    let hit = worldParents.get(key);
+    if (!hit) {
+        hit = world.get(p, ts).catch(e => { worldParents.delete(key); throw e; });
+        worldParents.set(key, hit);
+        if (worldParents.size > 48) worldParents.delete(worldParents.keys().next().value);
+    }
+    return hit;
+}
+
+async function worldTile(world, c, ts) {
+    const up = Math.max(0, c.z - WORLD_MAX), k = 1 << up;
+    const p = { z: c.z - up, x: c.x >> up, y: c.y >> up };
+    const layers = await worldParent(world, p, ts);
+    const ix = (c.x - p.x * k) * ts, iy = (c.y - p.y * k) * ts;
+    const out = new Map();
+    for (const [name, feats] of layers) {
+        if (!up) { out.set('w_' + name, feats); continue; }
+        const kept = [];
+        for (const f of feats) {
+            const b = f.bbox;
+            const bbox = { minX: b.minX * k - ix, minY: b.minY * k - iy, maxX: b.maxX * k - ix, maxY: b.maxY * k - iy };
+            if (bbox.maxX < -ts / 2 || bbox.minX > ts * 1.5 || bbox.maxY < -ts / 2 || bbox.minY > ts * 1.5) continue;
+            const geom = f.geom.map(line => line.map(pt => {
+                const q = Object.create(Object.getPrototypeOf(pt));
+                q.x = pt.x * k - ix;
+                q.y = pt.y * k - iy;
+                return q;
+            }));
+            kept.push(Object.assign({}, f, { geom, bbox }));
+        }
+        out.set('w_' + name, kept);
+    }
+    return out;
+}
+
+// The dark map's tiles: the detailed one where there is one (online, or seen
+// or saved before), else the world's. One source for both, so a tile carries
+// the names of one map only, never two sets on top of each other.
+function mapSource() {
+    const detail = new protomapsL.ZxySource(ofmTiles, true);
+    const world = NATIVE_MAPS ? new protomapsL.PmtilesSource('/map/world.pmtiles', false) : null;
+    return {
+        get: async (c, ts) => {
+            if (c.z >= DETAIL_FROM || !world) {
+                try { return await detail.get(c, ts); }
+                catch (e) { if (e && e.name === 'AbortError') throw e; }
+            }
+            return world ? worldTile(world, c, ts) : new Map();
+        }
+    };
+}
+
+// GLYPH's dark look for OpenStreetMap (the OpenMapTiles schema): the same
+// colours as the world map, main roads in amber, footpaths and tracks as
+// tan dashes that stand out in forest, peaks with their height.
+function detailPaintRules() {
+    const P = protomapsL, D = GLYPH_DARK;
+    const w = stops => P.exp(1.6, stops);
+    const plus = (stops, d) => stops.map(([z, v]) => [z, v + d]);
+    const isClass = list => (z, f) => list.includes(f.props.class) && f.props.brunnel !== 'tunnel';
+    const fills = {
+        wood: D.landcover.forest, grass: D.landcover.grassland, farmland: D.landcover.farmland,
+        wetland: '#17282a', sand: D.sand, ice: D.landcover.glacier, rock: D.landcover.barren
+    };
+    const uses = {
+        residential: D.landcover.urban_area, suburb: D.landcover.urban_area, neighbourhood: D.landcover.urban_area,
+        industrial: D.industrial, commercial: D.industrial, retail: D.industrial, railway: D.industrial,
+        cemetery: '#1a241c', hospital: D.hospital, school: D.school, university: D.school, college: D.school,
+        military: D.military, quarry: D.landcover.barren, stadium: D.zoo, pitch: D.zoo, playground: D.zoo
+    };
+    const ROADS = [
+        // classes, colour, width by zoom, first zoom
+        [['motorway', 'trunk'], D.highway, [[5, .6], [10, 1.6], [14, 4], [18, 16]], 5],
+        [['primary'], D.major, [[7, .5], [10, 1.2], [14, 3.4], [18, 14]], 7],
+        [['secondary'], D.major, [[9, .4], [11, 1], [14, 2.8], [18, 12]], 9],
+        [['tertiary'], D.link, [[10, .4], [12, 1], [14, 2.4], [18, 10]], 10],
+        [['minor', 'busway', 'raceway'], D.minor_a, [[12, .4], [14, 1.6], [18, 8]], 12],
+        [['service'], D.minor_service, [[13, .3], [15, 1], [18, 5]], 14]
+    ];
+    const rules = [
+        { dataLayer: 'landcover', symbolizer: new P.PolygonSymbolizer({ fill: (z, f) => fills[f.props.class] || D.landcover.scrub }) },
+        { dataLayer: 'landuse', symbolizer: new P.PolygonSymbolizer({ fill: (z, f) => uses[f.props.class] || 'transparent' }) },
+        { dataLayer: 'park', symbolizer: new P.PolygonSymbolizer({ fill: D.park_b }) },
+        { dataLayer: 'water', symbolizer: new P.PolygonSymbolizer({ fill: D.water }) },
+        { dataLayer: 'waterway', symbolizer: new P.LineSymbolizer({ color: '#2a5a85', width: w([[8, .5], [12, 1.4], [14, 3], [18, 12]]) }),
+          filter: (z, f) => f.props.class === 'river' },
+        { dataLayer: 'waterway', minzoom: 12, symbolizer: new P.LineSymbolizer({ color: '#2a5a85', width: w([[12, .4], [14, 1], [18, 4]]) }),
+          filter: (z, f) => f.props.class !== 'river' },
+        { dataLayer: 'aeroway', minzoom: 11, symbolizer: new P.LineSymbolizer({ color: D.runway, width: w([[11, 1], [14, 6], [18, 30]]) }),
+          filter: (z, f) => f.props.class === 'runway' },
+        { dataLayer: 'building', minzoom: 14, symbolizer: new P.PolygonSymbolizer({ fill: D.buildings }) },
+        { dataLayer: 'boundary', symbolizer: new P.LineSymbolizer({ color: D.boundaries, width: 1.3, dash: [4, 3] }),
+          filter: (z, f) => f.props.admin_level <= 2 && !f.props.maritime },
+        { dataLayer: 'boundary', minzoom: 7, symbolizer: new P.LineSymbolizer({ color: D.boundaries, width: .7, dash: [3, 3], opacity: .7 }),
+          filter: (z, f) => f.props.admin_level > 2 && f.props.admin_level <= 4 && !f.props.maritime },
+        // Tracks and footpaths: the reason a hiking map exists.
+        { dataLayer: 'transportation', minzoom: 12, symbolizer: new P.LineSymbolizer({ color: D.other, width: w([[12, .8], [15, 1.6], [18, 3]]), dash: [4, 2] }),
+          filter: isClass(['track']) },
+        { dataLayer: 'transportation', minzoom: 13, symbolizer: new P.LineSymbolizer({ color: D.other, width: w([[13, .8], [15, 1.4], [18, 2.6]]), dash: [2, 2] }),
+          filter: isClass(['path']) },
+        { dataLayer: 'transportation', minzoom: 9, symbolizer: new P.LineSymbolizer({ color: D.railway, width: w([[9, .5], [14, 1.4], [18, 3]]), dash: [6, 2] }),
+          filter: isClass(['rail', 'transit']) },
+        { dataLayer: 'transportation', minzoom: 8, symbolizer: new P.LineSymbolizer({ color: '#3f6f9a', width: 1, dash: [5, 3] }),
+          filter: (z, f) => f.props.class === 'ferry' }
+    ];
+    // Dark edges under the roads first, then the roads, smallest first.
+    for (const [classes, , stops, minzoom] of ROADS.slice().reverse()) {
+        if (minzoom >= 12) continue;
+        rules.push({ dataLayer: 'transportation', minzoom: Math.max(minzoom, 10),
+            symbolizer: new P.LineSymbolizer({ color: '#0d0e10', width: w(plus(stops, 1.6)), lineCap: 'round', lineJoin: 'round' }),
+            filter: isClass(classes) });
+    }
+    for (const [classes, color, stops, minzoom] of ROADS.slice().reverse()) {
+        rules.push({ dataLayer: 'transportation', minzoom,
+            symbolizer: new P.LineSymbolizer({ color, width: w(stops), lineCap: 'round', lineJoin: 'round' }),
+            filter: isClass(classes) });
+    }
+    return rules;
+}
+
+function detailLabelRules() {
+    const P = protomapsL, D = GLYPH_DARK;
+    const NAME = ['name:' + MAP_LANG, 'name:latin', 'name'];
+    const place = (classes, font, minzoom) => ({ dataLayer: 'place', minzoom,
+        symbolizer: new P.CenteredTextSymbolizer({ labelProps: NAME, fill: D.city_label, stroke: D.city_label_halo, width: 2, font }),
+        filter: (z, f) => classes.includes(f.props.class) });
+    return [
+        place(['country'], '600 13px sans-serif', 0),
+        place(['city'], '600 15px sans-serif', 0),
+        place(['state'], '400 12px sans-serif', 0),
+        place(['town'], '600 13px sans-serif', 9),
+        place(['village'], '500 12px sans-serif', 11),
+        place(['suburb', 'quarter'], '400 12px sans-serif', 12),
+        place(['hamlet', 'isolated_dwelling', 'locality', 'neighbourhood'], '400 11px sans-serif', 13),
+        // A peak: "▲ Omu 2505 m". The text is made once, in the filter.
+        { dataLayer: 'mountain_peak', minzoom: 11,
+          symbolizer: new P.CenteredTextSymbolizer({ labelProps: ['_label'], fill: '#e3d3b0', stroke: '#101114', width: 2, font: '500 11px sans-serif' }),
+          filter: (z, f) => {
+              const p = f.props;
+              if (p._label === undefined) {
+                  const name = p['name:' + MAP_LANG] || p['name:latin'] || p.name || '';
+                  p._label = '▲ ' + name + (p.ele ? ' ' + Math.round(p.ele) + ' m' : '');
+              }
+              return true;
+          } },
+        { dataLayer: 'water_name',
+          symbolizer: new P.CenteredTextSymbolizer({ labelProps: NAME, fill: D.ocean_label, font: 'italic 400 12px sans-serif' }) },
+        { dataLayer: 'waterway', minzoom: 12,
+          symbolizer: new P.LineLabelSymbolizer({ labelProps: NAME, fill: D.ocean_label, stroke: '#101114', width: 2, font: 'italic 400 11px sans-serif' }),
+          filter: (z, f) => f.props.class === 'river' },
+        { dataLayer: 'transportation_name', minzoom: 13,
+          symbolizer: new P.LineLabelSymbolizer({ labelProps: NAME, fill: D.roads_label_major, stroke: D.roads_label_major_halo, width: 2, font: '400 11px sans-serif' }),
+          filter: (z, f) => !['path', 'track'].includes(f.props.class) }
+    ];
+}
+
+// The dark map's layer, with the current OpenFreeMap build. False without
+// the map library (then the map shows image tiles).
+async function buildVectorMaps() {
+    if (typeof protomapsL === 'undefined' || typeof L === 'undefined') return false;
+    try {
+        const prefix = r => Object.assign({}, r, { dataLayer: 'w_' + r.dataLayer });
+        const layer = protomapsL.leafletLayer({
+            url: ofmTiles, maxDataZoom: DETAIL_DEEPEST, maxZoom: 20,
+            paintRules: protomapsL.paintRules(GLYPH_DARK).map(prefix).concat(detailPaintRules()),
+            labelRules: protomapsL.labelRules(GLYPH_DARK, MAP_LANG).map(prefix).concat(detailLabelRules()),
+            backgroundColor: GLYPH_DARK.earth, attribution: MAP_ATTRIBUTION
         });
+        // Its own source in place of the one made from the address: the
+        // detailed map, else the world map (mapSource).
+        layer.views = new Map([['', new protomapsL.View(new protomapsL.TileCache(mapSource(), 512), DETAIL_DEEPEST, 1)]]);
+        const old = vectorGroup;
+        vectorGroup = layer;
+        if (map && old && map.hasLayer(old)) map.removeLayer(old);
         return true;
     } catch (e) {
         return false;
@@ -1180,8 +1385,8 @@ function refreshOnlineNote() {
     document.getElementById('offline-note').classList.toggle('show', !navigator.onLine);
     const text = document.getElementById('offline-note-text');
     if (text && vectorMaps) {
-        text.textContent = 'Offline: the map, towns, drawing and GLYPH all work. An auto route '
-            + 'is a straight line until there is a connection.';
+        text.textContent = 'Offline: the map shows the places you saved or looked at, and the whole '
+            + 'world in outline. Towns, drawing and GLYPH all work; an auto route is a straight line.';
     }
 }
 window.addEventListener('online', refreshOnlineNote);
@@ -1209,11 +1414,13 @@ function initMapIfNeeded() {
     satelliteLayer = L.tileLayer(TILE_URLS.satellite,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     applyMapStyle();
-    // In the app: switch to the offline maps once they answer.
+    // The dark map, then a check for a newer OpenFreeMap build.
     if (vectorMaps === null) {
         buildVectorMaps()
             .catch(() => false)
-            .then(ok => { vectorMaps = ok; applyMapStyle(); refreshOnlineNote(); });
+            .then(ok => { vectorMaps = ok; applyMapStyle(); refreshOnlineNote(); })
+            .then(() => refreshOfmTiles())
+            .then(newer => { if (newer && vectorMaps) buildVectorMaps().then(applyMapStyle); });
     }
 
     mainPolyline = L.polyline([], {
@@ -1367,8 +1574,8 @@ function applyMapStyle() {
     if (want && !map.hasLayer(want)) want.addTo(map);
     // Online street tiles are light: the dark look inverts them.
     document.querySelector('.map-wrap').classList.toggle('map-dark', !isSatellite && !vectorMaps);
-    // Satellite needs internet, so its areas can be kept for later.
-    document.getElementById('btn-save-area').classList.toggle('hidden', !isSatellite);
+    document.getElementById('btn-save-area').setAttribute('aria-label',
+        'Save this area of the ' + AREA[areaLayer()].name + ' for use offline');
     const b = document.getElementById('btn-style');
     if (b) {
         b.setAttribute('aria-label', 'Map: ' + MAP_STYLES[mapStyle] + '. Switch to '
@@ -1383,23 +1590,37 @@ function toggleMapStyle() {
     try { localStorage.setItem(MAP_STYLE_KEY, mapStyle); } catch (e) {}
     applyMapStyle();
     showToast(isSatellite ? 'Satellite: needs internet, or a saved area' : 'Dark map');
+    if (typeof refreshOnlineNote === 'function') refreshOnlineNote();
 }
 
 /* ---------- saved map areas ---------- */
-// "Save this area offline" keeps every tile of what the map shows now, from
-// the current zoom down to footpath level, in a cache the service worker
-// never trims (sw.js, SAVED_TILE_CACHE): browsing can push out tiles that
-// were merely seen, never a saved area. The addresses are the ones the map
-// asks for, so with no signal it finds them.
+// "Save area" keeps every tile of what the map shows now, and "Save for this
+// route" every tile along the route, from the current zoom down to footpath
+// level, in a cache the service worker never trims (sw.js, SAVED_TILE_CACHE):
+// browsing can push out tiles that were merely seen, never a saved area. The
+// addresses are the ones the map asks for (tileKey), so with no signal it
+// finds them.
 const SAVED_TILE_CACHE = 'GLYPH-tiles-saved-v1';
 const VIEWED_TILE_CACHE = 'GLYPH-tiles-v2';   // sw.js, TILE_CACHE
 const AREAS_KEY = 'glyph_saved_areas';
-// About 60 MB of streets or 200 MB of satellite at 2x: a valley with its
-// trails, not a country. Wider views save fewer zoom levels.
-const AREA_MAX_TILES = 3000;
-const AREA_DEEPEST = 17;          // paths, huts and streams are all drawn by 17
-const AREA_KB = { street: 20, satellite: 70 };   // typical 2x tile sizes
+// Per look: the most tiles one save takes, the deepest zoom worth having,
+// and a typical tile's size. Satellite: about 200 MB, a valley with its
+// trails. The detailed map is far lighter, and its zoom 14 already holds
+// every footpath (the map enlarges it from there).
+const AREA = {
+    vector:    { max: 8000, deepest: DETAIL_DEEPEST, kb: 25, name: 'dark map' },
+    satellite: { max: 3000, deepest: 17, kb: 70, name: 'satellite view' },
+    street:    { max: 3000, deepest: 17, kb: 20, name: 'street map' }
+};
+// How far either side of a route its map is kept, in km.
+const ROUTE_MARGIN_KM = { vector: 2, satellite: 1, street: 1 };
 let areaJob = null;
+
+// The look on the map now, and the address of its tiles.
+function areaLayer() { return isSatellite ? 'satellite' : vectorMaps ? 'vector' : 'street'; }
+function areaTiles(layer) { return layer === 'vector' ? ofmTiles : TILE_URLS[layer]; }
+// The tiles' own zoom: the vector map draws zoom z from tiles of zoom z - 1.
+function areaZoom(layer) { return Math.max(1, Math.round(map.getZoom()) - (layer === 'vector' ? 1 : 0)); }
 
 function loadAreas() {
     try { return JSON.parse(localStorage.getItem(AREAS_KEY)) || []; } catch (e) { return []; }
@@ -1442,42 +1663,107 @@ function areaRange(bounds, z) {
 }
 
 // The zoom levels to save: the current one and as many deeper ones as fit.
-function planArea(bounds, fromZ) {
+function planArea(bounds, fromZ, layer) {
     const levels = [];
     let total = 0;
-    for (let z = fromZ; z <= Math.max(fromZ, AREA_DEEPEST); z++) {
+    for (let z = fromZ; z <= Math.max(fromZ, AREA[layer].deepest); z++) {
         const r = areaRange(bounds, z);
-        if (total + r.count > AREA_MAX_TILES) break;
+        if (total + r.count > AREA[layer].max) break;
         levels.push(r);
         total += r.count;
     }
     return { levels, total };
 }
 
-function saveMapArea() {
-    if (!map || areaJob) return;
-    if (!('caches' in window)) { setAreaNote('This phone cannot keep map areas.', 'error'); return; }
-    if (!navigator.onLine) {
-        setAreaNote('Saving an area downloads it, which needs internet. Areas you saved before still work.', 'warn');
-        return;
+// The tiles within [km] of a route at zoom z. The route is sampled every half
+// tile (a dense route from OSRM has a point every few metres), and around
+// each sample go the tiles within the margin.
+function routeTiles(points, z, km) {
+    const n = 1 << z, set = new Set();
+    const kmPerTile = lat => 40075 * Math.cos(lat * Math.PI / 180) / n;
+    const north = points.reduce((m, p) => Math.max(m, Math.abs(p.lat)), 0);
+    const stepKm = kmPerTile(Math.min(north, 85)) / 2;
+    const add = (lat, lng) => {
+        const t = tileXY(lat, lng, z), r = Math.ceil(km / kmPerTile(lat));
+        for (let dx = -r; dx <= r; dx++)
+            for (let dy = -r; dy <= r; dy++) {
+                const y = t.y + dy;
+                if (y >= 0 && y < n) set.add(((t.x + dx) % n + n) % n + '/' + y);
+            }
+    };
+    let since = Infinity;     // km walked since the last sample
+    for (let i = 0; i < points.length; i++) {
+        const a = points[i], b = points[i + 1];
+        if (since >= stepKm) { add(a.lat, a.lng); since = 0; }
+        if (!b) { if (since) add(a.lat, a.lng); break; }
+        const d = a.distanceTo(b) / 1000;
+        let at = stepKm - since;
+        for (; at < d; at += stepKm) add(a.lat + (b.lat - a.lat) * at / d, a.lng + (b.lng - a.lng) * at / d);
+        since = d - (at - stepKm);
     }
-    const layer = isSatellite ? 'satellite' : 'street';
-    const fromZ = Math.max(1, Math.round(map.getZoom()));
-    const plan = planArea(map.getBounds(), fromZ);
+    return { z, tiles: [...set].map(k => k.split('/').map(Number)), count: set.size };
+}
+
+// Zoom levels along a route, from the overview down: as deep as fits.
+function planRoute(points, layer) {
+    const levels = [];
+    let total = 0;
+    const first = layer === 'vector' ? DETAIL_FROM : 10;
+    for (let z = first; z <= AREA[layer].deepest; z++) {
+        const r = routeTiles(points, z, ROUTE_MARGIN_KM[layer]);
+        if (total + r.count > AREA[layer].max) break;
+        levels.push(r);
+        total += r.count;
+    }
+    return { levels, total };
+}
+
+function canSaveMaps() {
+    if (!map || areaJob) return false;
+    if (!('caches' in window)) { setAreaNote('This phone cannot keep map areas.', 'error'); return false; }
+    if (!navigator.onLine) {
+        setAreaNote('Saving a map downloads it, which needs internet. What you saved before still works.', 'warn');
+        return false;
+    }
+    return true;
+}
+
+function confirmSave(title, what, layer, plan, extra) {
+    const lastZ = plan.levels[plan.levels.length - 1].z;
+    const mb = Math.max(1, Math.round(plan.total * AREA[layer].kb / 1024));
+    showConfirm(title,
+        'GLYPH downloads <b>' + plan.total.toLocaleString() + '</b> map tiles '
+      + '(about <b>' + mb + ' MB</b>) of the ' + AREA[layer].name + ', ' + what + '.'
+      + (lastZ < AREA[layer].deepest ? '<br><br>' + extra : '')
+      + (navigator.connection && navigator.connection.type === 'cellular'
+            ? '<br><br>You are on mobile data.' : ''),
+        () => runAreaJob(layer, plan));
+}
+
+function saveMapArea() {
+    if (!canSaveMaps()) return;
+    const layer = areaLayer();
+    const fromZ = areaZoom(layer);
+    const plan = planArea(map.getBounds(), fromZ, layer);
     if (!plan.levels.length) {
         setAreaNote('This view is too big to save. Zoom in on the area you need, then save it.', 'warn');
         return;
     }
-    const lastZ = plan.levels[plan.levels.length - 1].z;
-    const mb = Math.max(1, Math.round(plan.total * AREA_KB[layer] / 1024));
-    showConfirm('Save this area offline?',
-        'GLYPH downloads <b>' + plan.total.toLocaleString() + '</b> map tiles '
-      + '(about <b>' + mb + ' MB</b>), zoom ' + fromZ + ' to ' + lastZ + ', '
-      + (layer === 'satellite' ? 'satellite view' : 'street map') + '.'
-      + (lastZ < AREA_DEEPEST ? '<br><br>For the closest zoom too, zoom in on a smaller area first.' : '')
-      + (navigator.connection && navigator.connection.type === 'cellular'
-            ? '<br><br>You are on mobile data.' : ''),
-        () => runAreaJob(layer, plan));
+    confirmSave('Save this area offline?', 'what the map shows now, down to footpaths', layer, plan,
+        'For the closest zoom too, zoom in on a smaller area first.');
+}
+
+// Before a trip: the map along the route, a band on either side of it.
+function saveRouteMap() {
+    if (routePoints.length < 2) { showToast('Draw or find a route first', 'warning'); return; }
+    if (!canSaveMaps()) return;
+    const layer = areaLayer();
+    const plan = planRoute(routePoints, layer);
+    if (!plan.levels.length) { setAreaNote('This route is too long to save in one go.', 'warn'); return; }
+    plan.bounds = L.latLngBounds(routePoints);
+    confirmSave('Save the map for this route?',
+        ROUTE_MARGIN_KM[layer] + ' km either side of the route', layer, plan,
+        'The route is long, so its closest zoom is left out. Save a stretch at a time for more detail.');
 }
 
 async function runAreaJob(layer, plan) {
@@ -1491,11 +1777,14 @@ async function runAreaJob(layer, plan) {
     // Ask the phone not to clear the saved maps when space runs low.
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
+    const template = areaTiles(layer);
+    const tile = (z, x, y) => template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
     const queue = [];
-    for (const r of plan.levels)
+    for (const r of plan.levels) {
+        if (r.tiles) { for (const [x, y] of r.tiles) queue.push(tile(r.z, x, y)); continue; }
         for (let x = r.x0; x <= r.x1; x++)
-            for (let y = r.y0; y <= r.y1; y++)
-                queue.push(TILE_URLS[layer].replace('{x}', x).replace('{y}', y).replace('{z}', r.z));
+            for (let y = r.y0; y <= r.y1; y++) queue.push(tile(r.z, x, y));
+    }
 
     let saved, seen;
     try {
@@ -1507,15 +1796,16 @@ async function runAreaJob(layer, plan) {
     }
 
     const step = async (url) => {
-        if (await saved.match(url, { ignoreVary: true })) return;
+        const key = tileKey(url);
+        if (await saved.match(key, { ignoreVary: true })) return;
         // A tile already looked at moves over without downloading it again.
-        const old = await seen.match(url, { ignoreVary: true });
-        if (old) { await saved.put(url, old); return; }
+        const old = await seen.match(key, { ignoreVary: true });
+        if (old) { await saved.put(key, old); return; }
         // no-store: the service worker lets it through, so it is not also
         // kept a second time among the viewed tiles.
         const res = await fetchWithin(url, { mode: 'cors', cache: 'no-store' }, 20000);
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        await saved.put(url, res);
+        await saved.put(key, res);
     };
 
     let next = 0, lastPaint = 0;
@@ -1546,7 +1836,7 @@ async function runAreaJob(layer, plan) {
     if (job.cleared) { finishAreaJob(job, '', ''); return; }
     const kept = job.done - job.failed;
     if (kept > 0) {
-        const b = map.getBounds();
+        const b = plan.bounds || map.getBounds();
         const list = loadAreas();
         list.push({ n: +b.getNorth().toFixed(5), s: +b.getSouth().toFixed(5),
                     e: +b.getEast().toFixed(5), w: +b.getWest().toFixed(5),
@@ -3017,8 +3307,9 @@ const GUIDE = [
       b: 'Opens the route panel: draw a route, or have one found between two places, '
        + 'then send it to GLYPH. KML files are behind <b>⋯</b>. Closed by default so '
        + 'the map gets the whole screen.<br><br>'
-       + 'The layers button above switches between the dark map, which works with no '
-       + 'internet, and satellite.<br><br>'
+       + 'The layers button above switches between the dark map and satellite. Before a '
+       + 'trip, save the map you will need: the button under it keeps what you see, the map '
+       + 'button next to <b>Send to GLYPH</b> keeps a band along your route.<br><br>'
        + '<b>Long-press the map</b> to broadcast that spot to your team.' },
     { sel: '.nav-btn:nth-child(4)', t: 'Files', tab: 'tab-files',
       b: 'Every track you recorded, kept on the phone even after closing the app. '

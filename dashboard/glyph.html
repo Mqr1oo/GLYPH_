@@ -234,9 +234,9 @@
               <path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
             </svg>
           </button>
-          <!-- Satellite needs internet: this keeps what the map shows for later. -->
-          <button class="map-tool hidden" id="btn-save-area" onclick="saveMapArea()"
-                  aria-label="Save this satellite area for use offline">
+          <!-- Keeps what the map shows, for use with no signal. -->
+          <button class="map-tool" id="btn-save-area" onclick="saveMapArea()"
+                  aria-label="Save this area for use offline">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v6M12 15l3 3 3-3"/>
             </svg>
@@ -350,6 +350,13 @@
                 aria-label="Save on GLYPH's memory card only">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 2h9a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z"/><path d="M10 6v3M13 6v3M16 6v3"/>
+          </svg>
+        </button>
+        <!-- Before a trip: the map along the route, for no signal. -->
+        <button class="sq-btn" id="btn-save-route-map" onclick="saveRouteMap()"
+                aria-label="Save the map along this route for use offline">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v6M12 15l3 3 3-3"/>
           </svg>
         </button>
         <button class="sq-btn" id="btn-kml-more" onclick="toggleKmlRow()" aria-expanded="false"
