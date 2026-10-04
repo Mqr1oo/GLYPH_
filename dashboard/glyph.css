@@ -908,6 +908,15 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .usb-code{display:flex;flex-direction:column;gap:7px;margin:4px 0 18px}
 .usb-code label{font-size:13px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--ink-2)}
 .usb-code input{font-size:17px}
+.code-input{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}
+.code-input::placeholder{text-transform:none;letter-spacing:.02em}
+.usb-code-help{font-size:13px;color:var(--ink-3)}
+.lic-key{background:var(--accent)!important;width:64px!important;height:64px!important;margin:6px 0 16px!important}
+.lic-key svg{width:30px;height:30px}
+.lic-id{margin:-4px 0 14px;font-size:14px;color:var(--ink-2)}
+.lic-id b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:var(--ink);letter-spacing:.04em;margin-left:4px}
+.setup .lic-small{font-size:13.5px;margin:0}
+.action-val.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.03em}
 .usb-factory{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink-2)}
 .usb-factory input{width:18px;height:18px;accent-color:var(--danger)}
 #usb-note.ok{color:var(--ok)}

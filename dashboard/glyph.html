@@ -467,6 +467,13 @@
     <section class="group hidden" id="card-device">
       <div class="group-head"><span>Device</span></div>
       <div class="card action-list">
+        <button class="action hidden" id="row-chip" onclick="licenseRowTap()">
+          <span class="ico sq green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>
+          </span>
+          <span>GLYPH ID<span class="sub" id="dev-chip-sub"></span></span>
+          <span class="action-val mono" id="dev-chip">--</span>
+        </button>
         <button class="action hidden" id="btn-dev-setup" onclick="openSetup()">
           <span class="ico sq blue">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>
@@ -845,11 +852,12 @@
         </div>
         <div class="dl-track"><div class="dl-fill" id="usb-fill"></div></div>
       </div>
-      <!-- Asked once: the code that comes with a GLYPH (fwCodeMatches). -->
+      <!-- Asked once: the activation code that comes with a GLYPH (glyph-license.js). -->
       <div class="usb-code hidden" id="usb-code-row">
-        <label for="usb-code">Access code</label>
-        <input type="password" id="usb-code" class="input-box" autocomplete="off" autocapitalize="off"
-               autocorrect="off" spellcheck="false" placeholder="The code that came with your GLYPH">
+        <label for="usb-code">Activation code</label>
+        <input type="text" id="usb-code" class="input-box code-input" autocomplete="off" autocapitalize="characters"
+               autocorrect="off" spellcheck="false" placeholder="GLYPH-XXXX-XXXX-XXXX-XXXX">
+        <span class="usb-code-help">It came with your GLYPH. Checking it needs internet, once.</span>
       </div>
       <label class="usb-factory">
         <input type="checkbox" id="usb-factory"> Erase everything on GLYPH (factory reset)
@@ -867,6 +875,32 @@
     <div class="setup-error hidden" id="usb-note" role="status" aria-live="polite"></div>
     <button type="button" class="btn primary wide setup-next" id="btn-usb-flash" onclick="startUsbFlash()">Install</button>
     <button type="button" class="setup-link center hidden" id="usb-ready" onclick="closeUsbSetup()">My GLYPH already has it</button>
+  </div>
+</div>
+
+<!-- Activating a GLYPH: one code per GLYPH, asked once (glyph-license.js). -->
+<div class="setup lic-setup" id="lic-setup" aria-hidden="true" role="dialog" aria-labelledby="lic-title">
+  <div class="setup-top">
+    <button class="setup-link" type="button" onclick="laterLicenseSheet()">Later</button>
+    <span class="setup-link" aria-hidden="true"></span>
+  </div>
+  <div class="setup-body">
+    <section class="setup-step active">
+      <div class="setup-tick lic-key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M17 6l3 3M14.5 8.5l2.5 2.5"/></svg></div>
+      <h2 id="lic-title">Activate your GLYPH</h2>
+      <p>Enter the activation code that came with it. The code becomes this GLYPH's for good: it will not activate another one.</p>
+      <div class="usb-code">
+        <label for="lic-code">Activation code</label>
+        <input type="text" id="lic-code" class="input-box code-input" autocomplete="off" autocapitalize="characters"
+               autocorrect="off" spellcheck="false" placeholder="GLYPH-XXXX-XXXX-XXXX-XXXX">
+      </div>
+      <div class="lic-id">This GLYPH <b id="lic-chip">…</b></div>
+      <p class="lic-small">Activation needs internet once. After that GLYPH works anywhere, with no signal.</p>
+    </section>
+  </div>
+  <div class="setup-foot">
+    <div class="setup-error hidden" id="lic-note" role="status" aria-live="polite"></div>
+    <button type="button" class="btn primary wide setup-next" id="btn-lic" onclick="submitLicenseSheet()">Activate</button>
   </div>
 </div>
 
@@ -932,5 +966,6 @@
 <script src="glyph.js"></script>
 <script src="glyph-books.js"></script>
 <script src="glyph-device.js"></script>
+<script src="glyph-license.js"></script>
 </body>
 </html>
