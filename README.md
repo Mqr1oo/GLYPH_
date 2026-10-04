@@ -6,6 +6,10 @@ No SIM card, no mobile signal, no servers.
 
 **Firmware flasher:** [glyph.cinevacuceva256.workers.dev](https://glyph.cinevacuceva256.workers.dev/)
 
+> This repository is private: it holds the source. The public face of the project, with the
+> app releases, guide and photos, is [github.com/Mqr1oo/GLYPH](https://github.com/Mqr1oo/GLYPH).
+> Never copy code there.
+
 ## What it does
 
 - **Messages over LoRa**: public, or AES-256-GCM encrypted to your team
