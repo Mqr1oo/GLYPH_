@@ -1336,10 +1336,13 @@ function detailLabelRules() {
         place(['suburb', 'quarter'], '400 12px sans-serif', 12),
         place(['hamlet', 'isolated_dwelling', 'locality', 'neighbourhood'], '400 11px sans-serif', 13),
         // A peak: "▲ Omu 2505 m". The text is made once, in the filter.
+        // Peaks from zoom 11, saddles and the rest only close up.
         { dataLayer: 'mountain_peak', minzoom: 11,
-          symbolizer: new P.CenteredTextSymbolizer({ labelProps: ['_label'], fill: '#e3d3b0', stroke: '#101114', width: 2, font: '500 11px sans-serif' }),
+          symbolizer: new P.CenteredTextSymbolizer({ labelProps: ['_label'], fill: '#e3d3b0', stroke: '#101114', width: 2,
+                                                     font: '500 11px sans-serif', maxLineChars: 40 }),
           filter: (z, f) => {
               const p = f.props;
+              if (z < 14 && p.class !== 'peak' && p.class !== 'volcano') return false;
               if (p._label === undefined) {
                   const name = p['name:' + MAP_LANG] || p['name:latin'] || p.name || '';
                   p._label = '▲ ' + name + (p.ele ? ' ' + Math.round(p.ele) + ' m' : '');
