@@ -2445,6 +2445,14 @@ async function routeOverLand(from, to) {
 }
 
 let routing = false;
+let routersCredited = false;
+
+function creditRouters() {
+    if (routersCredited || !map.attributionControl) return;
+    routersCredited = true;
+    map.attributionControl.addAttribution('Routes <a href="https://routing.openstreetmap.de/">FOSSGIS</a>'
+        + ' · <a href="https://project-osrm.org/">OSRM</a>');
+}
 
 async function calculateRoute() {
     if (routing) return;
@@ -2501,12 +2509,13 @@ async function calculateRoute() {
         }
         summary();
         showRoute(routePath(route));
+        // The distance is in the panel's Route box; the note stays empty
+        // unless there is a ferry to warn about. The routers are credited in
+        // the map's corner, next to the map data.
         const ferry = ferryKm(route);
-        setRouteNote((route.distance / 1000).toFixed(1) + ' km'
-            + (ferry > FERRY_MAX_KM ? ', ' + ferry.toFixed(0) + ' km of it by ferry'
-                + (routeProfile === 'car' ? '' : ': there is no way over land') : '')
-            + '. Directions: ' + (routeProfile === 'car' ? 'OSRM' : 'FOSSGIS')
-            + ', map data © OpenStreetMap contributors.', ferry > FERRY_MAX_KM ? 'warn' : 'ok');
+        setRouteNote(ferry > FERRY_MAX_KM ? ferry.toFixed(0) + ' km of this route is by ferry'
+            + (routeProfile === 'car' ? '.' : ': there is no way over land.') : '', 'warn');
+        creditRouters();
         showToast('Route ready', 'success');
     } finally {
         routing = false;
