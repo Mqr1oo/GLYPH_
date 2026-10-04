@@ -905,6 +905,9 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .usb-steps b{color:var(--ink)}
 .usb-progress{padding:0;margin:0 0 16px}
 .usb-progress::before{display:none}
+.usb-code{display:flex;flex-direction:column;gap:7px;margin:4px 0 18px}
+.usb-code label{font-size:13px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--ink-2)}
+.usb-code input{font-size:17px}
 .usb-factory{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink-2)}
 .usb-factory input{width:18px;height:18px;accent-color:var(--danger)}
 #usb-note.ok{color:var(--ok)}

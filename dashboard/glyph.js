@@ -1919,6 +1919,71 @@ if (NATIVE_USB) {
     loadAppFirmware();
 }
 
+// The app is free to download, the firmware inside it is for owners:
+// installing it asks once for the access code that comes with a GLYPH.
+// Either code works: the computer flasher's (flasher/flasher-lock.js) or
+// the web app's (GLYPH_LOCK, glyph-lock.js). A changed code asks again.
+const FW_CODE_SHA256 = '098dc4ef60d43ae2c7fd7a5ca7658e6223a7528df221435733e6978492ae1409';
+const FW_CODE_KEY = 'glyph_fw_code';
+
+function fwCodeHashes() {
+    return [FW_CODE_SHA256, typeof GLYPH_LOCK !== 'undefined' ? GLYPH_LOCK.hash : ''].filter(Boolean);
+}
+
+function fwUnlocked() {
+    try { return fwCodeHashes().includes(localStorage.getItem(FW_CODE_KEY)); } catch (e) { return false; }
+}
+
+// The stored hash the code matches, or null.
+async function fwCodeMatches(code) {
+    const enc = new TextEncoder();
+    const hex = buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    for (const c of new Set([code, code.trim()])) {
+        if (!c) continue;
+        if (hex(await crypto.subtle.digest('SHA-256', enc.encode(c))) === FW_CODE_SHA256) return FW_CODE_SHA256;
+        if (typeof GLYPH_LOCK !== 'undefined' && GLYPH_LOCK.salt && GLYPH_LOCK.hash) {
+            const salt = Uint8Array.from(GLYPH_LOCK.salt.match(/../g).map(h => parseInt(h, 16)));
+            const key = await crypto.subtle.importKey('raw', enc.encode(c), 'PBKDF2', false, ['deriveBits']);
+            const bits = await crypto.subtle.deriveBits(
+                { name: 'PBKDF2', salt, iterations: GLYPH_LOCK.iterations, hash: 'SHA-256' }, key, 256);
+            if (hex(bits) === GLYPH_LOCK.hash) return GLYPH_LOCK.hash;
+        }
+    }
+    return null;
+}
+
+// True once the code is known; otherwise checks what was typed.
+async function usbCodeOk() {
+    if (fwUnlocked()) return true;
+    const input = document.getElementById('usb-code');
+    if (!input.value) {
+        setUsbNote('Enter the access code that came with your GLYPH.', 'error');
+        input.focus();
+        return false;
+    }
+    const btn = document.getElementById('btn-usb-flash');
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    let hash = null;
+    try { hash = await fwCodeMatches(input.value); } catch (e) {}
+    btn.disabled = false;
+    btn.textContent = 'Install';
+    if (!hash) {
+        setUsbNote('That code is not right. It is the one that came with your GLYPH.', 'error');
+        input.select();
+        return false;
+    }
+    try { localStorage.setItem(FW_CODE_KEY, hash); } catch (e) {}
+    document.getElementById('usb-code-row').classList.add('hidden');
+    input.value = '';
+    setUsbNote('');
+    return true;
+}
+
+document.getElementById('usb-code').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); startUsbFlash(); }
+});
+
 function setUsbNote(text, kind) {
     const el = document.getElementById('usb-note');
     el.textContent = text || '';
@@ -1939,6 +2004,8 @@ function openUsbSetup(first) {
     document.getElementById('usb-ready').classList.toggle('hidden', !first);
     document.getElementById('btn-usb-flash').textContent = 'Install';
     document.getElementById('usb-factory').checked = false;
+    document.getElementById('usb-code-row').classList.toggle('hidden', fwUnlocked());
+    document.getElementById('usb-code').value = '';
     setUsbNote('');
     el.classList.add('show');
     el.setAttribute('aria-hidden', 'false');
@@ -1961,6 +2028,7 @@ async function startUsbFlash() {
     if (!NATIVE_USB || usbFlashing) return;
     const setup = document.getElementById('usb-setup');
     if (setup.classList.contains('done')) { closeUsbSetup(); return; }
+    if (!await usbCodeOk()) return;
     let found = [];
     try { found = await GlyphNative.usb.devices(); } catch (e) {}
     if (!found.length) {
