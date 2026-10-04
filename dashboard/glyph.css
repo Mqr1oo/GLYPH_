@@ -523,6 +523,17 @@ body.is-recording #link-text{display:none}
   background:rgba(0,0,0,.55)!important;color:var(--ink-2)!important;border-radius:6px 0 0 0;font-size:10px;
 }
 .leaflet-control-attribution a{color:var(--ink-2)!important}
+/* Folded: a small "i". Open: the full line, beside it. */
+.leaflet-control-attribution.compact{
+  position:relative;min-width:26px;min-height:26px;margin:0 0 6px 10px!important;
+  border-radius:13px;cursor:pointer;-webkit-tap-highlight-color:transparent;
+}
+.leaflet-control-attribution.compact:not(.open){width:26px;height:26px;padding:0;overflow:hidden;font-size:0;line-height:0}
+.leaflet-control-attribution.compact:not(.open)::before{
+  content:"i";position:absolute;inset:0;display:grid;place-items:center;
+  font:italic 600 14px/1 Georgia,serif;color:var(--ink-2);
+}
+.leaflet-control-attribution.compact.open{max-width:calc(100vw - 90px);padding:5px 10px;line-height:1.35;border-radius:10px}
 .map-fail{
   position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;
   padding:32px;text-align:center;color:var(--ink-2);background:var(--bg);

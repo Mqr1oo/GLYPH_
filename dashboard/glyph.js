@@ -1405,6 +1405,7 @@ function initMapIfNeeded() {
 
     map = L.map('map', { zoomControl: false }).setView([45.9432, 24.9668], 6);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
+    compactCredits();
 
     // crossOrigin: the tile server allows it, and a readable tile is kept for
     // offline at its real size. Without it every tile was opaque, which the
@@ -2442,6 +2443,27 @@ async function routeOverLand(from, to) {
     const vias = pointsAlong(routePath(guide), [1 / 3, 2 / 3]);
     const route = await fetchRoute(routeProfile, [from, ...vias, to]);
     return route && ferryKm(route) <= FERRY_MAX_KM ? route : null;
+}
+
+// The map's credits (map data, tiles, routers) fold into a small "i" in the
+// corner, the way phone map apps show them; a tap opens the full line and
+// moving the map folds it again.
+function compactCredits() {
+    const ctl = map.attributionControl;
+    if (!ctl) return;
+    ctl.setPrefix(false);
+    ctl.setPosition('bottomleft');
+    const box = ctl.getContainer();
+    box.classList.add('compact');
+    box.setAttribute('role', 'button');
+    box.setAttribute('aria-label', 'Map credits');
+    L.DomEvent.disableClickPropagation(box);
+    box.addEventListener('click', e => {
+        if (e.target.closest('a') && box.classList.contains('open')) return;
+        e.preventDefault();
+        box.classList.toggle('open');
+    });
+    map.on('movestart', () => box.classList.remove('open'));
 }
 
 let routing = false;
