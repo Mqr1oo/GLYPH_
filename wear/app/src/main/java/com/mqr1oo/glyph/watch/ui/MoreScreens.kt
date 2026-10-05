@@ -156,6 +156,12 @@ fun GlyphScreen(nav: NavHostController) {
             add("Mode" to POWER_NAMES.getOrElse(s.powerMode) { "?" })
             if (s.recording) add("Recording" to "${formatDistance(s.recM.toInt())} · ${formatDuration(s.recS)}")
             s.route?.let { add("Route" to "${it.name}: ${formatDistance(it.leftM)} of ${formatDistance(it.totalM)} left") }
+            s.env?.let { e ->
+                add("Weather" to String.format(Locale.US, "%.1f °C · %d%% humidity", e.tempC, e.humidity))
+                add("Health" to if (e.health == "OK") "All good" else e.health)
+                add("Card" to if (e.sd) "In" else "None")
+                add("Running" to formatDuration(e.uptimeS))
+            }
             if (s.version.isNotBlank()) add("Firmware" to s.version)
             add("Link" to when (s.link) {
                 Link.ONLINE -> "Linked"
@@ -170,8 +176,9 @@ fun GlyphScreen(nav: NavHostController) {
         }
         items(rows.size) { i ->
             val (k, v) = rows[i]
+            // No morphing: two lines of text squeezed at the edges run into the next row.
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp).transformedHeight(this, spec),
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(k, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

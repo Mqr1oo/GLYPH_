@@ -246,14 +246,38 @@ fun HomeScreen(nav: NavHostController) {
 
         item {
             Button(
+                onClick = { nav.navigate("controls") },
+                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                transformation = SurfaceTransformation(spec),
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                icon = { KeysIcon(MaterialTheme.colorScheme.primary, Modifier.size(22.dp)) },
+                secondaryLabel = { Text("Mode, buttons, pages", maxLines = 1) },
+                label = { Text("Controls") },
+            )
+        }
+
+        item {
+            Button(
+                onClick = { nav.navigate("books") },
+                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                transformation = SurfaceTransformation(spec),
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                icon = { BookIcon(MaterialTheme.colorScheme.primary, Modifier.size(22.dp)) },
+                secondaryLabel = { Text("Read with GLYPH", maxLines = 1) },
+                label = { Text("Books") },
+            )
+        }
+
+        item {
+            Button(
                 onClick = { nav.navigate("glyph") },
                 modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
                 transformation = SurfaceTransformation(spec),
                 colors = ButtonDefaults.outlinedButtonColors(),
                 border = ButtonDefaults.outlinedButtonBorder(enabled = true),
                 icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                label = { Text("GLYPH") },
-                secondaryLabel = { Text(if (s.version.isNotBlank()) "Firmware ${s.version}" else "Details", maxLines = 1) },
+                label = { Text("Status") },
+                secondaryLabel = { Text("Sensors and link", maxLines = 1) },
             )
         }
     }

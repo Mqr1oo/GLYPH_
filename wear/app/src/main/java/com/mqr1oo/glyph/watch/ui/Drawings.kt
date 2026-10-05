@@ -188,3 +188,37 @@ fun RadarIcon(color: Color, modifier: Modifier = Modifier) {
         drawCircle(color, r * 0.16f, center + Offset(r * 0.45f, -r * 0.55f))
     }
 }
+
+/** An open book. */
+@Composable
+fun BookIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(size.minDimension * 0.08f, cap = StrokeCap.Round)
+        val page = Path().apply {
+            moveTo(w * 0.5f, h * 0.3f)
+            quadraticTo(w * 0.3f, h * 0.18f, w * 0.08f, h * 0.24f)
+            lineTo(w * 0.08f, h * 0.8f)
+            quadraticTo(w * 0.3f, h * 0.74f, w * 0.5f, h * 0.86f)
+            quadraticTo(w * 0.7f, h * 0.74f, w * 0.92f, h * 0.8f)
+            lineTo(w * 0.92f, h * 0.24f)
+            quadraticTo(w * 0.7f, h * 0.18f, w * 0.5f, h * 0.3f)
+            close()
+        }
+        drawPath(page, color, style = stroke)
+        drawLine(color, Offset(w * 0.5f, h * 0.3f), Offset(w * 0.5f, h * 0.86f), stroke.width)
+    }
+}
+
+/** GLYPH's three buttons, side by side. */
+@Composable
+fun KeysIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension * 0.13f
+        for (i in 0..2) {
+            val c = Offset(size.width * (0.2f + i * 0.3f), size.height * 0.5f)
+            if (i == 1) drawCircle(color, r, c) else drawCircle(color, r, c, style = Stroke(r * 0.55f))
+        }
+    }
+}

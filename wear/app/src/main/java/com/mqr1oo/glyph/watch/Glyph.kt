@@ -74,6 +74,21 @@ object Glyph {
 
     fun markRead() = _state.update { it.copy(unread = 0) }
 
+    // GLYPH's own controls, as the phone app has them.
+    fun press(key: String) = send("W_KEY:$key")
+    fun goTo(page: Int) = send("W_GO:$page")
+    fun setPower(mode: Int) = send("W_PWR:$mode")
+    fun setSecure(on: Boolean) = send("W_SEC:" + if (on) 1 else 0)
+    fun setRecording(on: Boolean) = send("W_REC:" + if (on) 1 else 0)
+
+    // Books on GLYPH's card, read along on the watch.
+    fun loadBooks() = send("W_BOOKS")
+    fun openBook(index: Int): Boolean {
+        _state.update { it.copy(page = null) }
+        return send("W_OPEN:$index")
+    }
+    fun readAlong(on: Boolean) = send("W_READ:" + if (on) 1 else 0)
+
     /** The home screen stops showing this SOS once it was opened. */
     fun markSosSeen(m: Message) = _state.update { it.copy(sosSeen = m.time + m.text) }
 

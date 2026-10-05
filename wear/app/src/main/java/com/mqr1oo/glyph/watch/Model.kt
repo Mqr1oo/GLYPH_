@@ -48,6 +48,12 @@ data class Route(val name: String, val totalM: Int, val leftM: Int, val offM: In
 
 data class Pong(val name: String, val rssi: Int, val snr: Float)
 
+/** GLYPH's sensors and card, from W_ENV. */
+data class Env(val tempC: Float, val humidity: Int, val health: String, val sd: Boolean, val uptimeS: Long)
+
+/** The page open on GLYPH's reader, as the watch reads along. */
+data class BookPage(val title: String, val percent: Int, val text: String)
+
 data class GlyphState(
     val link: Link = Link.OFF,
     val ready: Boolean = false,          // the answer to W_STATE is complete
@@ -77,6 +83,9 @@ data class GlyphState(
     val pingAt: Long = 0,
     val seenAt: Long = 0,                // when GLYPH last said anything
     val sosSeen: String = "",            // the teammate SOS already opened on the watch
+    val env: Env? = null,
+    val books: List<String>? = null,     // null until GLYPH sent its list
+    val page: BookPage? = null,
 ) {
     val stealth: Boolean get() = powerMode == POWER_STEALTH
     val repeater: Boolean get() = powerMode == POWER_REPEATER
@@ -104,6 +113,9 @@ private const val MAX_MESSAGES = 60
 class GlyphParser {
     private val mates = ArrayList<Mate>()
     private var log: MutableList<Message>? = null
+    private val books = ArrayList<String>()
+    private var pageHead: Pair<Int, String>? = null
+    private val pageText = StringBuilder()
 
     /** The state after [line], and what the line means for the user, if anything. */
     fun apply(s: GlyphState, line: String, now: Long, clock: String): Pair<GlyphState, GlyphEvent?> {
@@ -215,6 +227,47 @@ class GlyphParser {
                 val sos = f.getOrNull(0)?.toIntOrNull() ?: 0
                 seen.copy(sos = sos, sosInfo = f.getOrNull(1)?.toLongOrNull() ?: 0) to
                     (if (sos != s.sos) GlyphEvent.SosChanged(sos) else null)
+            }
+            "W_ENV" -> {
+                val f = body.split('|')
+                if (f.size < 5) return seen to null
+                seen.copy(
+                    env = Env(
+                        f[0].toFloatOrNull() ?: 0f, f[1].toFloatOrNull()?.toInt() ?: 0, f[2],
+                        f[3] == "1", f[4].toLongOrNull() ?: 0,
+                    ),
+                ) to null
+            }
+            "W_BOOK" -> {
+                val f = body.split('|', limit = 3)
+                val i = f.getOrNull(0)?.toIntOrNull() ?: return seen to null
+                val count = f.getOrNull(1)?.toIntOrNull() ?: return seen to null
+                if (count == 0) {
+                    books.clear()
+                    return seen.copy(books = emptyList()) to null
+                }
+                if (i == 0) books.clear()
+                f.getOrNull(2)?.let { books.add(it) }
+                if (i == count - 1) {
+                    val all = books.toList()
+                    books.clear()
+                    seen.copy(books = all) to null
+                } else seen to null
+            }
+            "W_PAGE" -> {
+                val f = body.split('|', limit = 2)
+                pageHead = (f.getOrNull(0)?.toIntOrNull() ?: 0) to f.getOrElse(1) { "" }
+                pageText.setLength(0)
+                seen to null
+            }
+            "W_TXT" -> {
+                if (pageHead != null) pageText.append(body)
+                seen to null
+            }
+            "W_PEND" -> {
+                val head = pageHead ?: return seen to null
+                pageHead = null
+                seen.copy(page = BookPage(head.second, head.first, pageText.toString().trim())) to null
             }
             "W_INFO" -> seen to GlyphEvent.Info(body.trim())
             "W_LOCK" -> seen.copy(locked = true, ready = true) to null

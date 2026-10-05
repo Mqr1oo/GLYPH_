@@ -18,7 +18,13 @@ with the phone off or in the pack.
 - **Who hears me?**: a range ping. Each answer says how well it was heard,
   and moves that teammate on the radar.
 - **Status**: GLYPH's battery, GPS, team and mode, the route left and how far
-  off it, the recording.
+  off it, the recording, temperature and humidity, health, card and uptime.
+- **Controls**: what the phone app changes, from the wrist: power mode
+  (Normal, Eco, Stealth, Repeater), team encryption, track recording,
+  GLYPH's A/B/C buttons (tap or hold) and its pages (map, messenger, clock,
+  team, power, books).
+- **Books**: the books on GLYPH's card. Pick one and it opens on GLYPH; the
+  watch shows the same page and turns it with GLYPH.
 - Keeps the link in the background (an ongoing activity on the watch face)
   and notifies new messages.
 

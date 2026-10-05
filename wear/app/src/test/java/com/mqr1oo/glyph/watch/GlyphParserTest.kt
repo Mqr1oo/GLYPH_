@@ -105,6 +105,35 @@ class GlyphParserTest {
         assertEquals(-90, s.pongs.single().rssi)
     }
 
+    @Test fun sensors() {
+        feed("W_ENV:21.5|48|LOW BAT|0|3725")
+        val e = s.env!!
+        assertEquals(21.5f, e.tempC, 0.01f)
+        assertEquals(48, e.humidity)
+        assertEquals("LOW BAT", e.health)
+        assertFalse(e.sd)
+        assertEquals(3725L, e.uptimeS)
+        feed("W_ENV:broken")
+        assertEquals(e, s.env)
+    }
+
+    @Test fun bookList() {
+        assertNull(s.books)
+        feed("W_BOOK:0|3|Field Notes", "W_BOOK:1|3|Knots")
+        assertNull(s.books)                       // not complete yet
+        feed("W_BOOK:2|3|Stars | Planets")
+        assertEquals(listOf("Field Notes", "Knots", "Stars | Planets"), s.books)
+        feed("W_BOOK:0|0")
+        assertEquals(emptyList<String>(), s.books)
+    }
+
+    @Test fun readerPage() {
+        feed("W_PAGE:42|Field Notes", "W_TXT:Day one. The path ", "W_TXT:climbs.\nBy noon", "W_PEND")
+        assertEquals(BookPage("Field Notes", 42, "Day one. The path climbs.\nBy noon"), s.page)
+        feed("W_TXT:stray", "W_PEND")             // no W_PAGE first: ignored
+        assertEquals(42, s.page!!.percent)
+    }
+
     @Test fun formatting() {
         assertEquals("320 m", formatDistance(320))
         assertEquals("1.2 km", formatDistance(1200))

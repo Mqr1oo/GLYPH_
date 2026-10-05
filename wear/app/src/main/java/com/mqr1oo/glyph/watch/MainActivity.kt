@@ -17,7 +17,9 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import com.mqr1oo.glyph.watch.ui.BooksScreen
 import com.mqr1oo.glyph.watch.ui.ConnectScreen
+import com.mqr1oo.glyph.watch.ui.ControlsScreen
 import com.mqr1oo.glyph.watch.ui.FindScreen
 import com.mqr1oo.glyph.watch.ui.GlyphScreen
 import com.mqr1oo.glyph.watch.ui.GlyphTheme
@@ -25,6 +27,7 @@ import com.mqr1oo.glyph.watch.ui.HomeScreen
 import com.mqr1oo.glyph.watch.ui.MessagesScreen
 import com.mqr1oo.glyph.watch.ui.NoticeHost
 import com.mqr1oo.glyph.watch.ui.PingScreen
+import com.mqr1oo.glyph.watch.ui.ReaderScreen
 import com.mqr1oo.glyph.watch.ui.ReplyScreen
 import com.mqr1oo.glyph.watch.ui.SosAlertScreen
 import com.mqr1oo.glyph.watch.ui.SosScreen
@@ -88,6 +91,9 @@ fun GlyphApp(requested: String?, onShown: () -> Unit) {
                 composable("sos-alert") { SosAlertScreen(nav) }
                 composable("ping") { PingScreen() }
                 composable("glyph") { GlyphScreen(nav) }
+                composable("controls") { ControlsScreen() }
+                composable("books") { BooksScreen(nav) }
+                composable("reader") { ReaderScreen() }
             }
             NoticeHost()
 
