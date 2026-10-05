@@ -35,10 +35,16 @@
   --r:14px;
   --r-lg:22px;
 
+  /* The status bar and the gesture bar. In the app the native view already
+     sits between them, and Android's WebView still reports them, which put
+     a second, empty status bar's height above the header. */
+  --safe-top:env(safe-area-inset-top, 0px);
+  --safe-bottom:env(safe-area-inset-bottom, 0px);
+
   --header-h:54px;
   --nav-h:62px;
   /* Room the floating tab bar takes at the bottom, safe area included. */
-  --nav-space:calc(var(--nav-h) + 12px + env(safe-area-inset-bottom));
+  --nav-space:calc(var(--nav-h) + 12px + var(--safe-bottom));
 
   /* The glass of the floating layer. Opaque enough to read over bright map tiles. */
   --glass:rgba(30,30,32,.78);
@@ -51,6 +57,8 @@
   --rounded:ui-rounded,"SF Pro Rounded",-apple-system,"Inter",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,monospace;
 }
+
+html.in-app{--safe-top:0px;--safe-bottom:0px}
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
@@ -66,8 +74,8 @@ a{color:var(--accent);text-decoration:none}
 
 /* ---------- top bar ---------- */
 header{
-  height:calc(var(--header-h) + env(safe-area-inset-top));
-  padding:env(safe-area-inset-top) 14px 0;
+  height:calc(var(--header-h) + var(--safe-top));
+  padding:var(--safe-top) 14px 0;
   background:rgba(0,0,0,.72);
   -webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);
   border-bottom:.5px solid var(--line-soft);
@@ -634,7 +642,7 @@ body.is-recording #link-text{display:none}
 /* ---------- floating tab bar ---------- */
 .bottom-nav{
   position:fixed;z-index:700;
-  left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
+  left:12px;right:12px;bottom:calc(10px + var(--safe-bottom));
   max-width:500px;margin:0 auto;height:var(--nav-h);
   display:flex;padding:4px;border-radius:999px;
   background:var(--glass);border:.5px solid var(--glass-edge);
@@ -787,7 +795,7 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 
 /* ---------- toasts ---------- */
 #toasts{
-  position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 8px);
+  position:fixed;left:0;right:0;top:calc(var(--safe-top) + 8px);
   z-index:950;display:flex;flex-direction:column;align-items:center;gap:7px;
   pointer-events:none;padding:0 16px;
 }
@@ -844,7 +852,7 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .setup{
   position:fixed;inset:0;z-index:880;background:var(--bg);
   display:flex;flex-direction:column;
-  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  padding:var(--safe-top) 0 var(--safe-bottom);
   opacity:0;pointer-events:none;transform:translateY(16px);
   transition:opacity .25s,transform .3s cubic-bezier(.3,.7,.3,1);
 }
@@ -934,7 +942,7 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 
 /* ---------- pairing banner ---------- */
 .pair-banner{
-  position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);max-width:500px;margin:0 auto;
+  position:fixed;left:12px;right:12px;top:calc(var(--safe-top) + 10px);max-width:500px;margin:0 auto;
   z-index:960;display:flex;align-items:center;gap:12px;padding:13px 16px;border-radius:20px;
   background:rgba(10,40,80,.95);border:.5px solid rgba(10,132,255,.55);
   -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 10px 30px rgba(0,0,0,.6);

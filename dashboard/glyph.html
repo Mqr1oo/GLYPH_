@@ -17,6 +17,9 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <title>GLYPH</title>
 <link rel="stylesheet" href="glyph.css">
+<!-- Set before the first paint: in the app the native view handles the
+     status and gesture bars (glyph.css, --safe-top). -->
+<script>if (window.GlyphNative && window.GlyphNative.isApp) document.documentElement.classList.add('in-app');</script>
 </head>
 <body>
 
