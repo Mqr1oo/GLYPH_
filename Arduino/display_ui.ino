@@ -967,6 +967,7 @@ void renderMenuPhone() {
     if (!blePairRequired) status = tr_open_link[currentLang];
     else if (bleBondCount() == 0) status = tr_no_phone[currentLang];
     else status = String(tr_paired[currentLang]) + (deviceConnected && bleLinkTrusted ? " - BLE OK" : "");
+    if (watchLinkReady()) status += " + WATCH";
     u8g2Fonts.setCursor(8, startY + 2 * spacing + 14);
     u8g2Fonts.print(status);
 

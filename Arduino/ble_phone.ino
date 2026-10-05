@@ -5,6 +5,14 @@
 #define CHARACTERISTIC_UUID_RX "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 #define CHARACTERISTIC_UUID_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
+// The watch (GLYPH Watch, Wear OS) has a service of its own: the phone's
+// stream never reaches it and its few lines never reach the phone, because a
+// notification goes only to the links subscribed to that characteristic.
+// glyph_watch.ino speaks its protocol.
+#define WATCH_SERVICE_UUID     "6E400010-B5A3-F393-E0A9-E50E24DCCA9E"
+#define WATCH_UUID_RX          "6E400011-B5A3-F393-E0A9-E50E24DCCA9E"
+#define WATCH_UUID_TX          "6E400012-B5A3-F393-E0A9-E50E24DCCA9E"
+
 // The MTU the phone actually agreed to. We ASK for BLE_REQUESTED_MTU, but the
 // phone decides: Android usually grants it, iOS settles at 185, and a phone
 // that never negotiates stays at the 23-byte default. 0 means "not told yet".
@@ -17,6 +25,55 @@ static volatile uint16_t negotiatedMTU = 0;
 static const uint16_t NO_CONN = 0xFFFF;
 static volatile uint16_t phoneConn = NO_CONN;
 
+// The second link: one watch, next to the phone. A link takes the watch's
+// place when it is the paired watch, or when the phone's place is taken.
+// Until it is paired it can read and write nothing (with pairing on), and it
+// has WATCH_CLAIM_MS to subscribe to the watch characteristic, or its place
+// goes back: a stranger's phone does not sit on it.
+static volatile uint16_t watchConn = NO_CONN;
+static volatile bool watchSubscribed = false;   // listening on the watch characteristic
+static volatile bool watchTrusted = false;      // its link is encrypted and authenticated
+static volatile unsigned long watchLinkAt = 0;
+static ble_addr_t watchPeer;                    // the paired watch (pref "watch")
+static bool watchPeerKnown = false;
+static const unsigned long WATCH_CLAIM_MS = 120000;
+BLECharacteristic *pWatchTx = NULL;
+
+// A link came or went: the stack stopped advertising, serviceLinks() starts
+// it again while a place is free.
+static volatile bool bleSlotsChanged = false;
+
+// A watch that came while no phone was linked sat in the phone's place. Using
+// a watch characteristic says what it is: it moves over and the phone's place
+// is free again. Only a link that may use the characteristic gets this far,
+// with pairing on a paired one. Runs in the NimBLE host task.
+static volatile bool watchClaimEvent = false;
+static ble_addr_t watchClaimPeer;
+extern bool blePairRequired;   // below, with pairing
+
+static bool claimWatch(uint16_t h, bool secure, const ble_addr_t &peer) {
+    if (h == watchConn) return true;
+    if (h != phoneConn || watchConn != NO_CONN) return false;
+    if (blePairRequired && !secure) return false;
+    phoneConn = NO_CONN;
+    deviceConnected = false;
+    negotiatedMTU = 0;
+    watchConn = h;
+    watchTrusted = secure;
+    watchSubscribed = false;
+    watchLinkAt = millis();
+    watchClaimPeer = peer;
+    watchClaimEvent = true;
+    if (pServer) pServer->requestConnParams(h, 80, 160, 4, 600);
+    bleSlotsChanged = true;
+    return true;
+}
+
+// The watch's link is up and listening, and may be told things.
+bool watchLinkReady() {
+    return watchConn != NO_CONN && watchSubscribed && (!blePairRequired || watchTrusted);
+}
+
 class MyServerCallbacks: public BLEServerCallbacks {
 #if defined(CONFIG_NIMBLE_ENABLED)
     // The NimBLE forms, with the connection's descriptor. The plain
@@ -24,11 +81,25 @@ class MyServerCallbacks: public BLEServerCallbacks {
     // never called in this build, so the MTU and the link timing were never
     // set, and SYS_BUF stayed at its fallback.
     void onConnect(BLEServer* srv, ble_gap_conn_desc *desc) {
-        // getConnectedCount() does not include this one yet.
-        if (phoneConn != NO_CONN || srv->getConnectedCount() > 0) {
-            srv->disconnect(desc->conn_handle);
+        uint16_t h = desc->conn_handle;
+        bool knownWatch = watchPeerKnown && ble_addr_cmp(&desc->peer_id_addr, &watchPeer) == 0;
+        if (watchConn == NO_CONN && (knownWatch || phoneConn != NO_CONN)) {
+            watchConn = h;
+            watchSubscribed = false;
+            watchTrusted = false;
+            watchLinkAt = millis();
+            // Unhurried: a few lines a minute, and the watch's battery.
+            // 100-200 ms apart, four events may be skipped, six seconds of
+            // silence before either side gives up.
+            srv->requestConnParams(h, 80, 160, 4, 600);
+            bleSlotsChanged = true;
             return;
         }
+        if (phoneConn != NO_CONN) {
+            srv->disconnect(h);
+            return;
+        }
+        bleSlotsChanged = true;
         phoneConn = desc->conn_handle;
         negotiatedMTU = 0;
         deviceConnected = true;
@@ -45,6 +116,14 @@ class MyServerCallbacks: public BLEServerCallbacks {
     }
 
     void onDisconnect(BLEServer* srv, ble_gap_conn_desc *desc) {
+        if (desc->conn_handle == watchConn) {
+            watchConn = NO_CONN;
+            watchSubscribed = false;
+            watchTrusted = false;
+            bleSlotsChanged = true;
+            return;
+        }
+        bleSlotsChanged = true;
         if (desc->conn_handle != phoneConn) return;   // the phone that was turned away
         phoneConn = NO_CONN;
         deviceConnected = false;
@@ -87,6 +166,11 @@ static volatile bool bleAuthEvent = false; // onAuthenticationComplete fired
 static volatile bool bleAuthOk = false;
 static volatile bool bleAuthBonded = false;
 static ble_addr_t bleAuthPeer;
+// The same, for the watch's link.
+static volatile bool watchAuthEvent = false;
+static volatile bool watchAuthOk = false;
+static volatile bool watchAuthBonded = false;
+static ble_addr_t watchAuthPeer;
 static unsigned long blePasskeyAt = 0;
 // A short notice after pairing: 1 paired, -1 failed, 0 none.
 int blePairNotice = 0;
@@ -109,6 +193,13 @@ class GlyphSecurityCallbacks : public BLESecurityCallbacks {
 #if defined(CONFIG_NIMBLE_ENABLED)
     // Fires on success AND on failure: the descriptor says which.
     void onAuthenticationComplete(ble_gap_conn_desc *desc) {
+        if (desc->conn_handle == watchConn) {
+            watchAuthOk = desc->sec_state.encrypted && desc->sec_state.authenticated;
+            watchAuthBonded = desc->sec_state.bonded;
+            watchAuthPeer = desc->peer_id_addr;
+            watchAuthEvent = true;
+            return;
+        }
         if (desc->conn_handle != phoneConn) return;
         bleAuthOk = desc->sec_state.encrypted && desc->sec_state.authenticated;
         bleAuthBonded = desc->sec_state.bonded;
@@ -131,15 +222,35 @@ void sendPairState() {
     notifyPhone(buf);
 }
 
-// Every phone but this one forgets: one paired phone at a time.
+// One paired phone and one paired watch. A phone that pairs replaces the
+// phone before it: everyone but this phone and the watch forgets.
 static void keepOnlyBond(const ble_addr_t &peer) {
     ble_addr_t peers[8];
     int num = 0;
     if (ble_store_util_bonded_peers(peers, &num, 8) != 0) return;
     for (int i = 0; i < num; i++) {
-        if (ble_addr_cmp(&peers[i], &peer) != 0) ble_store_util_delete_peer(&peers[i]);
+        if (ble_addr_cmp(&peers[i], &peer) == 0) continue;
+        if (watchPeerKnown && ble_addr_cmp(&peers[i], &watchPeer) == 0) continue;
+        ble_store_util_delete_peer(&peers[i]);
     }
 }
+
+// A watch that pairs replaces the watch before it; the phone stays.
+static void keepWatchBond(const ble_addr_t &peer) {
+    if (watchPeerKnown && ble_addr_cmp(&watchPeer, &peer) == 0) return;
+    if (watchPeerKnown) ble_store_util_delete_peer(&watchPeer);
+    watchPeer = peer;
+    watchPeerKnown = true;
+    prefs.putBytes("watch", &watchPeer, sizeof(watchPeer));
+}
+
+// A pairing in the phone's place can still turn out to be a watch's (it
+// claims the watch characteristic a moment later), so the phone's bonds are
+// settled a few seconds after it, not at once.
+static bool bondPending = false;
+static ble_addr_t bondPendingPeer;
+static unsigned long bondPendingAt = 0;
+static const unsigned long BOND_SETTLE_MS = 8000;
 
 // What a phone sees before it connects (manufacturer data, Espressif's
 // company id E5 02, then "GL" and flags): bit 0 pairing is on, bit 1 a
@@ -189,6 +300,7 @@ void setPairRequired(bool on) {
     bleActionAt = millis();
 }
 
+// The phone and the watch both forget, and both pair again.
 void forgetPhones() {
     bleForgetPending = true;
     bleActionAt = millis();
@@ -218,11 +330,27 @@ bool handlePairCommand(const String &cmd) {
 
 // Advertising: fast for the first 30 s (a phone that is looking finds GLYPH
 // at once), then every 0.5-1 s, about a milliamp less for as long as no
-// phone is linked. Units of 0.625 ms.
+// phone is linked. With the phone linked and the watch's place free, slow
+// from the start: only the watch is still to come. Units of 0.625 ms.
 static unsigned long bleAdvStartedAt = 0;
 static bool bleAdvSlow = false;
 
+static bool bleSlotFree() {
+    return phoneConn == NO_CONN || watchConn == NO_CONN;
+}
+
+static void startSlowAdvertising() {
+    BLEAdvertising *adv = BLEDevice::getAdvertising();
+    if (!adv) return;
+    adv->stop();
+    adv->setMinInterval(0x320);      // 500 ms
+    adv->setMaxInterval(0x640);      // 1 s
+    adv->start();
+    bleAdvSlow = true;
+}
+
 static void startFastAdvertising() {
+    if (phoneConn != NO_CONN) { startSlowAdvertising(); return; }
     BLEAdvertising *adv = BLEDevice::getAdvertising();
     if (!adv) return;
     adv->setMinInterval(0x30);       // 30 ms
@@ -233,28 +361,63 @@ static void startFastAdvertising() {
 }
 
 static void serviceAdvertising() {
-    if (deviceConnected || bleAdvSlow || !pServer) return;
+    if (bleAdvSlow || !pServer || !bleSlotFree()) return;
     if (millis() - bleAdvStartedAt < 30000UL) return;
-    BLEAdvertising *adv = BLEDevice::getAdvertising();
-    if (!adv) return;
-    adv->stop();
-    adv->setMinInterval(0x320);      // 500 ms
-    adv->setMaxInterval(0x640);      // 1 s
-    adv->start();
-    bleAdvSlow = true;
+    startSlowAdvertising();
 }
 
-// Ends the link to the phone, if there is one (standby, a BLE restart).
-void dropPhoneLink() {
-    uint16_t h = phoneConn;
-    if (pServer && h != NO_CONN) {
-        pServer->disconnect(h);
-        delay(50);
+// After a link came or went the stack is not advertising: while a place is
+// free, it advertises again. And a second link that never became a watch (a
+// phone that is not ours, a pairing nobody finished) gives its place back.
+static void serviceLinks() {
+    if (!pServer) return;
+    uint16_t w = watchConn;
+    if (w != NO_CONN && !watchLinkReady() && millis() - watchLinkAt > WATCH_CLAIM_MS) {
+        watchLinkAt = millis();           // once a period, until the stack says it is gone
+        pServer->disconnect(w);
+    }
+    if (!bleSlotsChanged) return;
+    bleSlotsChanged = false;
+    if (!bleSlotFree()) return;
+    BLEAdvertising *adv = BLEDevice::getAdvertising();
+    if (adv) adv->stop();                 // the data changes only while stopped
+    updateAdvertising();
+    startFastAdvertising();
+}
+
+// Ends the links to the phone and the watch, if there are (standby, a BLE
+// restart, Forget).
+void dropBleLinks() {
+    uint16_t links[2] = { phoneConn, watchConn };
+    for (int i = 0; i < 2; i++) {
+        if (pServer && links[i] != NO_CONN) {
+            pServer->disconnect(links[i]);
+            delay(50);
+        }
     }
 }
 
+// The BLE stack was shut down (standby): no link, and nothing to notify on.
+void bleStackReleased() {
+    deviceConnected = false;
+    pServer = NULL;
+    pTxCharacteristic = NULL;
+    pWatchTx = NULL;
+    phoneConn = NO_CONN;
+    watchConn = NO_CONN;
+    watchSubscribed = false;
+    watchTrusted = false;
+}
+
+// A second link that uses the phone's characteristics is the phone app
+// coming back before GLYPH noticed its old link was gone. It is turned away,
+// as before there was a watch, and it tries again.
+static void turnAwayFromPhonePlace(uint16_t h) {
+    if (h == watchConn && !watchSubscribed && pServer) pServer->disconnect(h);
+}
+
 class MyCallbacks: public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *pCharacteristic) {
+    void queueLine(BLECharacteristic *pCharacteristic) {
         // auto: getValue() returns std::string on core 2.x, String on core 3.x.
         auto rxValue = pCharacteristic->getValue();
         const char* src = rxValue.c_str();
@@ -274,18 +437,102 @@ class MyCallbacks: public BLECharacteristicCallbacks {
         }
         portEXIT_CRITICAL(&bleMux);
     }
+#if defined(CONFIG_NIMBLE_ENABLED)
+    // Only the phone's link writes here.
+    void onWrite(BLECharacteristic *pCharacteristic, ble_gap_conn_desc *desc) {
+        if (desc->conn_handle != phoneConn) { turnAwayFromPhonePlace(desc->conn_handle); return; }
+        queueLine(pCharacteristic);
+    }
+#else
+    void onWrite(BLECharacteristic *pCharacteristic) { queueLine(pCharacteristic); }
+#endif
 };
+
+// The watch's lines, apart from the phone's: a few short ones, drained by
+// serviceWatch() (glyph_watch.ino).
+#define WATCH_RX_SLOTS 3
+#define WATCH_RX_BUF   160
+
+#if defined(CONFIG_NIMBLE_ENABLED)
+class PhoneTxCallbacks: public BLECharacteristicCallbacks {
+    void onSubscribe(BLECharacteristic *c, ble_gap_conn_desc *desc, uint16_t subValue) {
+        if (subValue && desc->conn_handle != phoneConn) turnAwayFromPhonePlace(desc->conn_handle);
+    }
+};
+
+static volatile char watchRxQueue[WATCH_RX_SLOTS][WATCH_RX_BUF];
+static volatile uint8_t watchRxHead = 0, watchRxTail = 0, watchRxCount = 0;
+
+static bool linkSecure(const ble_gap_conn_desc *desc) {
+    return desc->sec_state.encrypted && desc->sec_state.authenticated;
+}
+
+class WatchRxCallbacks: public BLECharacteristicCallbacks {
+    void onWrite(BLECharacteristic *c, ble_gap_conn_desc *desc) {
+        if (!claimWatch(desc->conn_handle, linkSecure(desc), desc->peer_id_addr)) return;
+        auto v = c->getValue();
+        size_t n = v.length();
+        if (n == 0) return;
+        if (n >= WATCH_RX_BUF) n = WATCH_RX_BUF - 1;
+        portENTER_CRITICAL(&bleMux);
+        if (watchRxCount < WATCH_RX_SLOTS) {
+            memcpy((void*)watchRxQueue[watchRxHead], v.c_str(), n);
+            watchRxQueue[watchRxHead][n] = '\0';
+            watchRxHead = (watchRxHead + 1) % WATCH_RX_SLOTS;
+            watchRxCount = watchRxCount + 1;
+        }
+        portEXIT_CRITICAL(&bleMux);
+    }
+};
+
+class WatchTxCallbacks: public BLECharacteristicCallbacks {
+    void onSubscribe(BLECharacteristic *c, ble_gap_conn_desc *desc, uint16_t subValue) {
+        if (!subValue) {
+            if (desc->conn_handle == watchConn) watchSubscribed = false;
+            return;
+        }
+        if (claimWatch(desc->conn_handle, linkSecure(desc), desc->peer_id_addr)) watchSubscribed = true;
+    }
+};
+
+// One line from the watch, oldest first; false when there is none.
+bool takeWatchLine(char *out, size_t size) {
+    bool have = false;
+    portENTER_CRITICAL(&bleMux);
+    if (watchRxCount > 0) {
+        size_t n = size < WATCH_RX_BUF ? size : WATCH_RX_BUF;
+        memcpy(out, (const void*)watchRxQueue[watchRxTail], n);
+        out[n - 1] = '\0';
+        watchRxTail = (watchRxTail + 1) % WATCH_RX_SLOTS;
+        watchRxCount = watchRxCount - 1;
+        have = true;
+    }
+    portEXIT_CRITICAL(&bleMux);
+    return have;
+}
+#else
+bool takeWatchLine(char *out, size_t size) { return false; }   // the watch needs NimBLE
+#endif
 
 void initBLE() {
     // The library keeps a pointer to these, and never frees them: one of
     // each for the life of the program, not a new pair per BLE restart.
     static MyServerCallbacks serverCallbacks;
     static MyCallbacks rxCallbacks;
+#if defined(CONFIG_NIMBLE_ENABLED)
+    static PhoneTxCallbacks txCallbacks;
+    static WatchRxCallbacks watchRxCallbacks;
+    static WatchTxCallbacks watchTxCallbacks;
+#endif
 
     phoneConn = NO_CONN;
+    watchConn = NO_CONN;
+    watchSubscribed = false;
+    watchTrusted = false;
     bleLinkTrusted = false;
     blePasskeyShown = false;
     blePairRequired = prefs.getBool("pair", true);
+    watchPeerKnown = prefs.getBytes("watch", &watchPeer, sizeof(watchPeer)) == sizeof(watchPeer);
     BLEDevice::init("GLYPH");
     applyBleSecurity();
     // Without this only 20 bytes per notification are usable and a 40 KB track
@@ -313,6 +560,18 @@ void initBLE() {
                                             );
     pRxCharacteristic->setCallbacks(&rxCallbacks);
     pService->start();
+#if defined(CONFIG_NIMBLE_ENABLED)
+    pTxCharacteristic->setCallbacks(&txCallbacks);
+    // The watch's pair, under the same rules.
+    BLEService *pWatchService = pServer->createService(WATCH_SERVICE_UUID);
+    pWatchTx = pWatchService->createCharacteristic(WATCH_UUID_TX,
+                   BLECharacteristic::PROPERTY_NOTIFY | secureRead);
+    pWatchTx->setCallbacks(&watchTxCallbacks);
+    BLECharacteristic *pWatchRx = pWatchService->createCharacteristic(WATCH_UUID_RX,
+                   BLECharacteristic::PROPERTY_WRITE | secureWrite);
+    pWatchRx->setCallbacks(&watchRxCallbacks);
+    pWatchService->start();
+#endif
     updateAdvertising();
     startFastAdvertising();
 }
@@ -340,6 +599,7 @@ void notifyPhone(String msg) {
         pTxCharacteristic->setValue(msg.c_str());
         pTxCharacteristic->notify();
     }
+    watchHears(msg);   // what the watch wants of it (glyph_watch.ino)
 }
 
 void sendTelemetryBLE() {
@@ -436,18 +696,28 @@ static void sendTripTelemetry() {
         if (routeSent) { delay(BLE_NOTIFY_GAP_MS); notifyPhone("SYS_ROUTE:"); routeSent = false; }
         return;
     }
-    if (!(hasGpsFix || simActive)) return;
+    char route[80];
+    if (!routeStatus(route, sizeof(route))) return;
+    snprintf(buf, sizeof(buf), "SYS_ROUTE:%s", route);
+    delay(BLE_NOTIFY_GAP_MS); notifyPhone(buf);
+    routeSent = true;
+}
+
+// The route on the map as "name|total m|left m|off m". False with no route,
+// or no position to measure from.
+bool routeStatus(char *out, size_t size) {
+    if (currentKmlOverlay.length() == 0) return false;
+    if (!(hasGpsFix || simActive)) return false;
     if (kmlCacheFor != currentKmlOverlay) loadKMLCache();   // the map was not opened since boot
     double lat, lon, offKm, leftKm;
     getGpsPosition(lat, lon);
-    if (!routeProgress(lat, lon, offKm, leftKm)) return;
+    if (!routeProgress(lat, lon, offKm, leftKm)) return false;
     String name = routeDisplayName(currentKmlOverlay);
     name.replace("|", "_");
     if (name.length() > 40) name = name.substring(0, 40);
-    snprintf(buf, sizeof(buf), "SYS_ROUTE:%s|%ld|%ld|%ld", name.c_str(),
+    snprintf(out, size, "%s|%ld|%ld|%ld", name.c_str(),
              lround(routeTotalKm() * 1000.0), lround(leftKm * 1000.0), lround(offKm * 1000.0));
-    delay(BLE_NOTIFY_GAP_MS); notifyPhone(buf);
-    routeSent = true;
+    return true;
 }
 
 void sendInputPrompt(String msg) { 
@@ -506,17 +776,15 @@ static void handleBleLine(char *localBuf) {
     }
 }
 
-// Restarts Bluetooth (a pairing setting changed): the link drops and the
-// phone reconnects with the new rules.
+// Restarts Bluetooth (a pairing setting changed): the links drop and the
+// phone and the watch reconnect with the new rules.
 static void restartBLE() {
-    dropPhoneLink();
+    dropBleLinks();
     BLEDevice::deinit(false);
-    deviceConnected = false;
+    bleStackReleased();
     oldDeviceConnected = false;
     introMode = false;
     promptNeedsResend = false;
-    pServer = NULL;
-    pTxCharacteristic = NULL;
     initBLE();
 }
 
@@ -528,7 +796,11 @@ static void servicePairing() {
         blePasskeyShown = false;
         if (bleAuthOk) {
             bleLinkTrusted = true;
-            if (bleAuthBonded) keepOnlyBond(bleAuthPeer);
+            if (bleAuthBonded) {
+                bondPending = true;
+                bondPendingPeer = bleAuthPeer;
+                bondPendingAt = millis();
+            }
             if (wasShown) { blePairNotice = 1; blePairNoticeAt = millis(); }
         } else if (blePairRequired) {
             // A wrong code, a cancel on the phone, or a phone whose old
@@ -538,6 +810,32 @@ static void servicePairing() {
         }
         if (wasShown || !bleAuthOk) { requestUIUpdate = true; fullRefreshNeeded = false; }
     }
+    if (watchAuthEvent) {
+        watchAuthEvent = false;
+        bool wasShown = blePasskeyShown;
+        blePasskeyShown = false;
+        if (watchAuthOk) {
+            watchTrusted = true;
+            if (watchAuthBonded) keepWatchBond(watchAuthPeer);
+            if (wasShown) { blePairNotice = 1; blePairNoticeAt = millis(); }
+        } else if (blePairRequired) {
+            blePairNotice = -1;
+            blePairNoticeAt = millis();
+        }
+        if (wasShown || !watchAuthOk) { requestUIUpdate = true; fullRefreshNeeded = false; }
+    }
+    // The pairing made in the phone's place was the watch's.
+    if (watchClaimEvent) {
+        watchClaimEvent = false;
+        if (bondPending && ble_addr_cmp(&bondPendingPeer, &watchClaimPeer) == 0) {
+            bondPending = false;
+            keepWatchBond(watchClaimPeer);
+        }
+    }
+    if (bondPending && millis() - bondPendingAt > BOND_SETTLE_MS) {
+        bondPending = false;
+        keepOnlyBond(bondPendingPeer);
+    }
     if (blePasskeyShown) {
         if (blePasskeyAt == 0) {
             blePasskeyAt = millis();
@@ -545,7 +843,7 @@ static void servicePairing() {
             fullRefreshNeeded = false;
         }
         pingActivity();                       // no standby while someone types the code
-        if (millis() - blePasskeyAt > PASSKEY_TIMEOUT_MS || !deviceConnected) {
+        if (millis() - blePasskeyAt > PASSKEY_TIMEOUT_MS || (!deviceConnected && watchConn == NO_CONN)) {
             blePasskeyShown = false;
             requestUIUpdate = true;
             fullRefreshNeeded = false;
@@ -562,8 +860,11 @@ static void servicePairing() {
     if ((bleRestartPending || bleForgetPending) && millis() - bleActionAt > 200) {
         if (bleForgetPending) {
             bleForgetPending = false;
-            dropPhoneLink();
+            dropBleLinks();
             ble_store_clear();
+            bondPending = false;
+            watchPeerKnown = false;
+            prefs.remove("watch");
             updateAdvertising();
         }
         if (bleRestartPending) {
@@ -576,6 +877,7 @@ static void servicePairing() {
 
 void checkBLEInput() {
     servicePairing();
+    serviceLinks();
     serviceAdvertising();
     // The link counts as up once it can be used: with pairing on, after
     // encryption. Lines sent before that are dropped by the stack.
@@ -595,15 +897,13 @@ void checkBLEInput() {
     }
     
     // Any link that ends, even one that never got as far as encryption (a
-    // pairing that failed), stopped advertising: start it again.
+    // pairing that failed), stopped advertising: serviceLinks() starts it
+    // again, with the "already paired" flag as it is now.
     static bool hadLink = false;
     if (deviceConnected) hadLink = true;
     if (!deviceConnected && hadLink) {
         hadLink = false;
-        delay(500);
-        // The "already paired" flag may have changed with this link.
-        updateAdvertising();
-        if (pServer) startFastAdvertising();
+        bleSlotsChanged = true;
         oldDeviceConnected = false;
         introMode = false;
         promptNeedsResend = false;
@@ -631,4 +931,6 @@ void checkBLEInput() {
         if (!have) break;
         handleBleLine(localBuf);
     }
+
+    serviceWatch();
 }

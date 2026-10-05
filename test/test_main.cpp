@@ -239,6 +239,35 @@ static void testDistance() {
     // Peste antimeridian nu trebuie sa dea jumatate de planeta.
     double meridian = calculateDistance(0.0, 179.9, 0.0, -179.9);
     CHECK(meridian < 30.0, "traversarea antimeridianului nu explodeaza");
+
+    // Directia spre un coechipier, pentru sageata de pe ceas.
+    CHECK(std::fabs(calculateBearing(45.0, 25.0, 46.0, 25.0) - 0.0) < 0.01, "spre nord: 0 grade");
+    CHECK(std::fabs(calculateBearing(45.0, 25.0, 44.0, 25.0) - 180.0) < 0.01, "spre sud: 180 de grade");
+    CHECK(std::fabs(calculateBearing(0.0, 25.0, 0.0, 26.0) - 90.0) < 0.01, "spre est, pe ecuator: 90 de grade");
+    CHECK(std::fabs(calculateBearing(0.0, 26.0, 0.0, 25.0) - 270.0) < 0.01, "spre vest, pe ecuator: 270 de grade");
+    double ne = calculateBearing(45.0, 25.0, 45.01, 25.01);
+    CHECK(ne > 30.0 && ne < 60.0, "spre nord-est, aproape: intre 30 si 60 de grade");
+    double over = calculateBearing(0.0, 179.9, 0.0, -179.9);
+    CHECK(std::fabs(over - 90.0) < 0.01, "peste antimeridian, spre est ramane est");
+    double same = calculateBearing(45.0, 25.0, 45.0, 25.0);
+    CHECK(same >= 0.0 && same < 360.0, "acelasi punct: un unghi valid, nu NaN");
+}
+
+// ---------------------------------------------------------------------------
+// Mesajele pentru ceas: liniile din istoric, ca "tip|ora|text"
+// ---------------------------------------------------------------------------
+static void testWatchHistory() {
+    GROUP("Istoricul trimis ceasului");
+
+    CHECK_EQ_STR(watchHistoryLine("[12:05] LEO: ok"), "in|12:05|LEO: ok", "un mesaj primit");
+    CHECK_EQ_STR(watchHistoryLine(">> [12:06] ANA: on my way"), "out|12:06|ANA: on my way", "un mesaj trimis");
+    CHECK_EQ_STR(watchHistoryLine("!! [12:07] NOT SENT: hello"), "err|12:07|NOT SENT: hello", "un mesaj netrimis");
+    CHECK_EQ_STR(watchHistoryLine("[12:08] SOS LEO SOS! LAT:1.00000 LON:2.00000"),
+                 "sos|12:08|LEO SOS! LAT:1.00000 LON:2.00000", "un SOS primit");
+    CHECK_EQ_STR(watchHistoryLine(">> [12:09] ANA SOS! LAT:1 LON:2 (x40)"),
+                 "out|12:09|ANA SOS! LAT:1 LON:2 (x40)", "un SOS trimis ramane trimis");
+    CHECK_EQ_STR(watchHistoryLine("[--:--] LEO: a|b"), "in|--:--|LEO: a|b", "fara ora, cu bara in text");
+    CHECK_EQ_STR(watchHistoryLine("plain text"), "in||plain text", "o linie fara ora nu se pierde");
 }
 
 // ---------------------------------------------------------------------------
@@ -713,6 +742,7 @@ int main() {
 
     testLocalTime();
     testDistance();
+    testWatchHistory();
     testKeyDerivation();
     testCrypto();
     testPacketFormat();

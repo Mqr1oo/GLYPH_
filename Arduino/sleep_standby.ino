@@ -197,17 +197,15 @@ void evaluateSleep() {
             }
         }
         
-        dropPhoneLink();
+        dropBleLinks();
         // false: keep the controller's memory. deinit(true) released it for
         // good, so initBLE() on wake failed, createServer() returned NULL and
         // the first use of it rebooted GLYPH.
         BLEDevice::deinit(false);
-        // The server and the characteristic are gone with the stack: nothing
+        // The server and the characteristics are gone with the stack: nothing
         // may notify on them while in standby (the battery check below can
         // send a notice).
-        deviceConnected = false;
-        pServer = NULL;
-        pTxCharacteristic = NULL;
+        bleStackReleased();
         radio.sleep(); 
         setCpuFrequencyMhz(CPU_MHZ_STANDBY);
 
@@ -256,12 +254,10 @@ void evaluateSleep() {
         // pointer must be reset. Left on "connected", checkBLEInput() called
         // startAdvertising() on a stale pServer and the phone could not
         // reconnect after standby.
-        deviceConnected = false;
+        bleStackReleased();
         oldDeviceConnected = false;
         introMode = false;
         promptNeedsResend = false;
-        pServer = NULL;
-        pTxCharacteristic = NULL;
         initBLE();
         
         if(gps_ok) { 

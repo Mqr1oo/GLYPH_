@@ -427,6 +427,19 @@ bool sosArmed();
 int  sosRounds();
 void stopSosCompletely();
 void pushLoraHistory(String screenMsg);
+long sosSecondsToNext();
+// The watch's link and protocol (ble_phone.ino, glyph_watch.ino).
+bool watchLinkReady();
+void notifyWatch(const String &line);
+void watchHears(const String &msg);
+void watchHeard(bool sos, const String &body);
+void serviceWatch();
+bool takeWatchLine(char *out, size_t size);
+bool routeStatus(char *out, size_t size);
+void dropBleLinks();
+void bleStackReleased();
+double calculateBearing(double lat1, double lon1, double lat2, double lon2);
+String watchHistoryLine(const String &entry);
 void setTeamName(String name);
 void invalidateTeamKey();
 void setGpsPosition(double lat, double lon, float alt);
@@ -703,6 +716,7 @@ void loop() {
 
                 logLoraMessage(screenMsg, msg.authentic);
                 notifyPhone(screenMsg);
+                watchHeard(msg.type == MSG_SOS, msg.body);
                 requestUIUpdate = true;
                 fullRefreshNeeded = false;
             }

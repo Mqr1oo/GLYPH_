@@ -218,3 +218,26 @@ bool isReplay(const String &sender, uint32_t counter, bool authentic) {
     }
     return false;   // unknown sender: nothing to compare against
 }
+
+// A line of the messenger page (loraHistory) as the watch reads it,
+// "kind|time|text":
+//   ">> [12:05] ANA: on my way"    sent         out
+//   "!! [12:05] NOT SENT: hello"   not sent     err
+//   "[12:05] SOS LEO SOS! LAT:.."  an SOS       sos
+//   "[12:05] LEO: ok"              received     in
+String watchHistoryLine(const String &entry) {
+    String kind = "in";
+    String s = entry;
+    if (s.startsWith(">> "))      { kind = "out"; s = s.substring(3); }
+    else if (s.startsWith("!! ")) { kind = "err"; s = s.substring(3); }
+    String time = "";
+    if (s.startsWith("[")) {
+        int close = s.indexOf("] ");
+        if (close > 0) {
+            time = s.substring(1, close);
+            s = s.substring(close + 2);
+        }
+    }
+    if (kind == "in" && s.startsWith("SOS ")) { kind = "sos"; s = s.substring(4); }
+    return kind + "|" + time + "|" + s;
+}
