@@ -380,6 +380,16 @@ static void testPacketFormat() {
     CHECK(rm.counter == sm.counter, "contorul original e pastrat");
     CHECK_EQ_STR(rm.sender, "mario", "expeditorul original e pastrat");
 
+    // --- REPEATER: un pachet e recunoscut dupa amprenta, fara sa fie citit ---
+    // Amprenta ignora octetul de salturi: acelasi mesaj auzit direct si apoi
+    // retransmis e acelasi pachet; doua mesaje diferite nu sunt.
+    CHECK(packetRelayHash(sec) == packetRelayHash(relayed), "retransmis, acelasi pachet pentru repetor");
+    String other = buildPacket(MSG_TEXT, payload, true, 3);
+    CHECK(packetRelayHash(other) != packetRelayHash(sec), "acelasi text trimis de doua ori are amprente diferite");
+    String flipped = sec;
+    flipped.setCharAt(flipped.length() - 1, (char)(flipped[flipped.length() - 1] ^ 0x01));
+    CHECK(packetRelayHash(flipped) != packetRelayHash(sec), "un octet schimbat schimba amprenta");
+
     String last = buildPacket(MSG_TEXT, payload, false, 0);
     CHECK(!decrementHops(last), "fara salturi ramase nu se mai retransmite");
     String v2 = String((char)PKT_V2_PUBLIC) + String((char)MSG_TEXT) + payload;

@@ -12,6 +12,10 @@ static void sendPongNow();
 
 static DutyBudget duty;
 static MeshSeen   seen;
+static MeshSeen   rptSeen;          // REPEATER: packets by their hash
+static uint32_t   rptHeard   = 0;
+static uint32_t   rptRelayed = 0;
+static bool       relayIsRepeater = false;
 
 // One pending relay only; a device in a spot that busy is not the one that should relay.
 static bool     relayPending  = false;
@@ -36,6 +40,50 @@ static float    pongRssi      = 0.0f;
 void meshBegin() {
     duty.begin(DUTY_CYCLE_BUDGET_MS, millis());
     seen.begin();
+    rptSeen.begin();
+}
+
+void repeaterStats(uint32_t &heard, uint32_t &relayed) { heard = rptHeard; relayed = rptRelayed; }
+
+// REPEATER mode: every mesh packet goes on, whatever team it belongs to,
+// including the public channel and SOS. Packets it cannot read are relayed
+// as they came: the header (type, hops) is in the clear and the rest is
+// passed on untouched, so nothing is decrypted or exposed. The same rules as
+// a normal relay otherwise: one hop less, the fainter it was heard the
+// sooner it speaks, and a packet someone else relayed first is dropped. A
+// repeater sends nothing of its own, so it may use the whole airtime budget.
+void repeaterOnRaw(const String &raw, float snr) {
+    if (raw.length() < 4) return;
+    const uint8_t marker = (uint8_t)raw[0];
+    if (marker != PKT_V3_SECURE && marker != PKT_V3_PUBLIC) return;
+    const uint8_t type = (uint8_t)raw[1];
+    if (type == MSG_ACK || type == MSG_PING || type == MSG_PONG) return;
+
+    const uint32_t h = packetRelayHash(raw);
+    const uint16_t key = (uint16_t)(h >> 16);
+    if (rptSeen.seen(key, h)) {
+        if (relayPending && relayIsRepeater && relayKey == key && relayCounter == h) {
+            relayPending = false;
+            relayPacket = "";
+        }
+        return;
+    }
+    rptSeen.remember(key, h, millis());
+    rptHeard++;
+    if (currentState == PAGE_REPEATER) requestUIUpdate = true;
+
+    if ((uint8_t)raw[2] == 0 || relayPending) return;
+    duty.tick(millis());
+    if (!duty.canSend(airtimeFor(raw.length()))) return;
+
+    String out = raw;
+    if (!decrementHops(out)) return;
+    relayPacket     = out;
+    relayKey        = key;
+    relayCounter    = h;
+    relayIsRepeater = true;
+    relayDueAt      = millis() + relayDelayMs(snr, esp_random());
+    relayPending    = true;
 }
 
 int meshDutyPercent() { duty.tick(millis()); return duty.percentUsed(); }
@@ -75,6 +123,10 @@ void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float
 
     const bool mine = (msg.sender == myName);
 
+    // A repeater relays from repeaterOnRaw and sends no acks: it is not a
+    // teammate who read the message.
+    if (currentPowerMode == REPEATER_MODE) return;
+
     // Ack only messages that decrypted with the team key. A stranger gets no
     // reply, so no one can make this device transmit on command.
     if (msg.authentic && !mine && msg.type == MSG_TEXT && msg.counter != 0) {
@@ -96,11 +148,12 @@ void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float
     String out = raw;
     if (!decrementHops(out)) return;
 
-    relayPacket  = out;
-    relayKey     = key;
-    relayCounter = msg.counter;
-    relayDueAt   = millis() + relayDelayMs(snr, esp_random());
-    relayPending = true;
+    relayPacket     = out;
+    relayKey        = key;
+    relayCounter    = msg.counter;
+    relayIsRepeater = false;
+    relayDueAt      = millis() + relayDelayMs(snr, esp_random());
+    relayPending    = true;
 }
 
 // pkt is taken BY VALUE: RadioLib declares transmit(String&), a non-const
@@ -137,7 +190,13 @@ void serviceMesh() {
         relayPending = false;
         String pkt = relayPacket;
         relayPacket = "";
-        if (pkt.length()) transmitRaw(pkt);
+        if (pkt.length()) {
+            transmitRaw(pkt);
+            if (relayIsRepeater) {
+                rptRelayed++;
+                if (currentState == PAGE_REPEATER) requestUIUpdate = true;
+            }
+        }
     }
 }
 

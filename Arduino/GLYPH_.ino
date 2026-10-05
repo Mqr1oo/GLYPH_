@@ -43,7 +43,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "04.10.26.2"; 
+const String OS_VERSION = "05.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -404,6 +404,9 @@ bool decrementHops(String &raw);
 // Mesh network (glyph_mesh.ino)
 void meshBegin();
 void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float rssi);
+void repeaterOnRaw(const String &raw, float snr);
+void repeaterStats(uint32_t &heard, uint32_t &relayed);
+uint32_t packetRelayHash(const String &raw);
 void serviceMesh();
 bool meshCanSend(int payloadLen);
 void meshNoteTransmit(int payloadLen);
@@ -653,6 +656,8 @@ void loop() {
 
             // The mesh sees EVERY valid packet, including ones the mode filter
             // below hides: a unit in public mode must still relay a team SOS.
+            // A repeater also sees the ones it cannot read.
+            if (currentPowerMode == REPEATER_MODE) repeaterOnRaw(raw, rxSnr);
             meshOnReceived(raw, msg, rxSnr, rxRssi);
 
             // Acks and measurements are not conversation: phone and card only.

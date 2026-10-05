@@ -122,6 +122,12 @@ void evaluateSleep() {
     }
 
 
+    // A repeater must keep listening: standby puts the radio to sleep.
+    if (currentPowerMode == REPEATER_MODE) {
+        sessionActivityTime = millis();
+        return;
+    }
+
     // No sleep while SOS is armed.
     if (sosArmed()) {
         sessionActivityTime = millis();

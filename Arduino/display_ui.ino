@@ -772,11 +772,11 @@ void renderMenuPower() {
     int rightPanelW = 30, contentW = scrW - rightPanelW, cx = contentW + rightPanelW / 2;
 
     display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
-    const char* labels[] = {"NORMAL", "ECO", "STEALTH"}; 
-    const char* desc[] = {"BLE+GPS", "GPS 10s", "NO RADIO"}; 
-    int itemH = 26, startY = 30, spacing = 32;
+    const char* labels[] = {"NORMAL", "ECO", "STEALTH", "REPEATER"};
+    const char* desc[] = {"BLE+GPS", "GPS 10s", "NO RADIO", "RELAY ALL"};
+    int itemH = 21, startY = 25, spacing = 24;
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < POWER_MODE_COUNT; i++) {
         int cy = startY + (i * spacing);
         if (menuSelection == i) { 
             display.fillRoundRect(4, cy, contentW - 8, itemH, 4, GxEPD_BLACK); 
@@ -787,17 +787,49 @@ void renderMenuPower() {
             u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
             u8g2Fonts.setBackgroundColor(GxEPD_WHITE); 
         }
-        u8g2Fonts.setFont(u8g2_font_helvB10_tf); 
-        u8g2Fonts.setCursor(10, cy + 18); 
-        u8g2Fonts.print(labels[i]); 
-        u8g2Fonts.setFont(u8g2_font_5x7_tf); 
-        int dw = u8g2Fonts.getUTF8Width(desc[i]); 
-        u8g2Fonts.setCursor(contentW - 6 - dw, cy + 17); 
+        u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+        u8g2Fonts.setCursor(10, cy + 15);
+        u8g2Fonts.print(labels[i]);
+        u8g2Fonts.setFont(u8g2_font_5x7_tf);
+        int dw = u8g2Fonts.getUTF8Width(desc[i]);
+        u8g2Fonts.setCursor(contentW - 6 - dw, cy + 14);
         u8g2Fonts.print(desc[i]); 
     }
     drawSidebarBtn(cx, 40, "A", "UP");
     drawSidebarBtn(cx, 75, "C", "DWN");
     drawSidebarBtn(cx, 110, "B", "SEL");
+}
+
+// REPEATER at work: what it has heard and passed on, the airtime used, how
+// long it has been up. Updated when a packet comes or goes.
+void renderRepeater() {
+    drawHeader("REPEATER", false);
+    const int w = display.width(), h = GLASS_H;
+    uint32_t heard = 0, relayed = 0;
+    repeaterStats(heard, relayed);
+
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_helvB24_tf);
+    String big = String((unsigned long)relayed);
+    const int bigW = u8g2Fonts.getUTF8Width(big.c_str());
+    u8g2Fonts.setCursor(10, 58);
+    u8g2Fonts.print(big);
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    u8g2Fonts.setCursor(18 + bigW, 58);
+    u8g2Fonts.print("RELAYED");
+
+    display.drawLine(8, 68, w - 8, 68, GxEPD_BLACK);
+    const unsigned long up = millis() / 60000UL;
+    String line1 = "HEARD " + String((unsigned long)heard) + "   AIR " + String(meshDutyPercent()) + "%";
+    String line2 = "UP " + String(up / 60) + "h" + (up % 60 < 10 ? "0" : "") + String(up % 60)
+                 + "   ANY KEY: MENU";
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    u8g2Fonts.setCursor(10, 88);
+    u8g2Fonts.print(line1);
+    u8g2Fonts.setFont(u8g2_font_6x10_tf);
+    u8g2Fonts.setCursor(10, h - 10);
+    u8g2Fonts.print(line2);
 }
 
 // SOS, for as long as it is armed: black, so it reads as an alarm at a
@@ -1074,6 +1106,7 @@ void updateUI() {
         case PAGE_MENU_TEAM: renderMenuTeam(); break;
         case PAGE_TEAM_NAME_EDIT: renderTeamNameEdit(); break;
         case PAGE_MENU_POWER: renderMenuPower(); break;
+        case PAGE_REPEATER: renderRepeater(); break;
         case PAGE_MENU_LANG: renderMenuLang(false); break;
         case PAGE_MENU_TIME: renderMenuTime(false); break;
         case PAGE_BOOK_LIST: renderBookList(); break;

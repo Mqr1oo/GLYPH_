@@ -108,6 +108,21 @@ bool decrementHops(String &raw) {
     return true;
 }
 
+// What a repeater remembers a packet by. It must relay packets it cannot
+// read (another team's), so it cannot use the sender and counter inside:
+// FNV-1a over the whole packet except the hops byte, which every relay
+// changes. The cipher text carries a fresh nonce, so two messages never share
+// it, and the same message heard twice always does.
+uint32_t packetRelayHash(const String &raw) {
+    uint32_t h = 2166136261u;
+    for (unsigned int i = 0; i < raw.length(); i++) {
+        if (i == 2) continue;
+        h ^= (uint8_t)raw[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
 // Reports what a packet is and decides nothing. The replay check is separate because it needs sender state.
 GlyphMessage parsePacket(const String &raw) {
     GlyphMessage m;

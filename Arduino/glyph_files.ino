@@ -163,7 +163,7 @@ static String   upName     = "";
 // shows it; "|sd" puts it on the card and opens nothing. Old firmware reads
 // "1234|mem" as 1234 and does what it always did. A ".glc" file is the
 // relief for the route just sent (glyph_map_core.h) and always goes to flash.
-enum UploadTarget { UP_CARD_SHOW, UP_CARD_ONLY, UP_MEMORY, UP_TERRAIN };
+// (UploadTarget is in glyph_types.h.)
 static UploadTarget upTarget = UP_CARD_SHOW;
 static const char *MEM_ROUTE_TMP = "/route.tmp";   // beside MEM_ROUTE_PATH (sd_kml.ino)
 static const char *TERRAIN_TMP   = "/terrain.tmp"; // beside TERRAIN_PATH (sd_kml.ino)

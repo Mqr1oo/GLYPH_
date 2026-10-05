@@ -90,7 +90,7 @@ bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat
     bool any = false;
     auto plot = [&](int x, int y) { display.drawPixel(x, y, GxEPD_BLACK); };
     glcForEachLine(terrainBuf, terrainLen, [&](uint8_t flags, int16_t, const uint8_t *pts, int n) {
-        const int off = (flags & GLC_INDEX) ? 1 : 2;
+        const int off = (flags & GLC_INDEX) ? 1 : 3;   // one pixel in 2, or in 4
         int phase = 0;
         double lat, lon;
         glcPointLatLon(terrainBox, pts, 0, lat, lon);

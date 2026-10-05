@@ -13,9 +13,14 @@ const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'
 const TERRAIN_MAX_BYTES = 16384;      // TERRAIN_MAX_BYTES in glyph_config.h
 const TERRAIN_GRID = 180;             // height samples along the longer side
 const TERRAIN_NICE = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000];
+// GLYPH's map area: 220 x 122 pixels. The relief covers it whole, and its
+// lines must stay this many pixels apart or the dots run into grey noise.
+const TERRAIN_SCREEN_W = 220, TERRAIN_SCREEN_H = 122;
+const TERRAIN_MIN_GAP_PX = 4;
 
-// The route's box with room around it: GLYPH's own views show a margin, and
-// the position is often beside the route rather than on it.
+// The route's box with room around it, widened to the shape of GLYPH's map
+// area: GLYPH shows the whole route centred, and relief that stopped at the
+// route's own box left the sides of the screen empty.
 function terrainBox(points) {
     let s = 90, n = -90, w = 180, e = -180;
     for (const p of points) {
@@ -25,8 +30,12 @@ function terrainBox(points) {
         if (p.lng > e) e = p.lng;
     }
     const cos = Math.max(0.2, Math.cos((s + n) / 2 * Math.PI / 180));
-    const padLat = Math.max((n - s) * 0.25, 0.012);
-    const padLon = Math.max((e - w) * 0.25, 0.012 / cos);
+    let padLat = Math.max((n - s) * 0.25, 0.012);
+    let padLon = Math.max((e - w) * 0.25, 0.012 / cos);
+    const aspect = TERRAIN_SCREEN_W / TERRAIN_SCREEN_H;
+    const wide = (e - w + 2 * padLon) * cos, tall = n - s + 2 * padLat;
+    if (wide < aspect * tall) padLon += (aspect * tall - wide) / cos / 2;
+    else padLat += (wide / aspect - tall) / 2;
     return {
         s: Math.max(-85, s - padLat), n: Math.min(85, n + padLat),
         w: Math.max(-180, w - padLon), e: Math.min(180, e + padLon), cos,
@@ -223,14 +232,27 @@ function terrainLength(line) {
     return l;
 }
 
-// Contours at a round interval chosen so there are about a dozen levels,
-// every fifth one an index contour. Coarser until the file fits.
+// Contours at a round interval: about twenty levels at most, and never so
+// close that, on GLYPH's 220-pixel-wide map, two lines on a typical slope
+// (the median steepness) sit less than TERRAIN_MIN_GAP_PX apart.
+// Every fifth line is an index contour. Coarser until the file fits.
 function terrainContours(grid, gw, gh) {
     let lo = Infinity, hi = -Infinity;
     for (const v of grid) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
     if (!Number.isFinite(lo) || hi - lo < 15) return null;       // flat: nothing worth drawing
 
-    let ni = TERRAIN_NICE.findIndex((n) => n >= (hi - lo) / 12);
+    const slopes = [];
+    for (let j = 0; j + 1 < gh; j += 2) {
+        for (let i = 0; i + 1 < gw; i += 2) {
+            const a = grid[j * gw + i], b = grid[j * gw + i + 1], c = grid[(j + 1) * gw + i];
+            if (Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c)) slopes.push(Math.hypot(b - a, c - a));
+        }
+    }
+    slopes.sort((x, y) => x - y);
+    const perCell = slopes.length ? slopes[Math.floor(slopes.length * 0.5)] : 0;   // metres per grid cell
+    const pxPerCell = TERRAIN_SCREEN_W / (gw - 1);
+    const minStep = Math.max((hi - lo) / 20, TERRAIN_MIN_GAP_PX * perCell / pxPerCell);
+    let ni = TERRAIN_NICE.findIndex((n) => n >= minStep);
     if (ni < 0) ni = TERRAIN_NICE.length - 1;
     let tol = 0.6;
     for (let attempt = 0; attempt < 12; attempt++) {

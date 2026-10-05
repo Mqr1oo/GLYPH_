@@ -40,6 +40,9 @@ void applyPowerMode(PowerMode mode) {
     setCpuFrequencyMhz(CPU_MHZ_NORMAL);
     if (mode == NORMAL_MODE) {
         if (gps_ok) { myGNSS.powerSaveMode(false); myGNSS.setMeasurementRate(GPS_RATE_NORMAL_MS); }
+    } else if (mode == REPEATER_MODE) {
+        // A repeater stays put: the GPS only needs to keep the clock.
+        if (gps_ok) { myGNSS.powerSaveMode(true); myGNSS.setMeasurementRate(GPS_RATE_STANDBY_MS); }
     } else {
         if (gps_ok) { myGNSS.powerSaveMode(true); myGNSS.setMeasurementRate(GPS_RATE_SAVING_MS); }
     }
