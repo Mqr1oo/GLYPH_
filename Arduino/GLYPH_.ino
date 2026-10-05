@@ -267,6 +267,9 @@ int kbCursor = 0;
 
 String loraHistory[MAX_LORA_MSGS];
 int loraMsgCount = 0;
+// Messages that came in while another page was open: the header shows an
+// envelope until the messenger page is opened.
+uint8_t unreadMsgs = 0;
 bool loraListening = false;
 
 bool promptNeedsResend = false;
@@ -696,6 +699,7 @@ void loop() {
                 String prefix = (msg.type == MSG_SOS) ? "SOS " : "";
                 String screenMsg = "[" + formatLocalTime() + "] " + prefix + msg.body;
                 pushLoraHistory(screenMsg);
+                if (currentState != PAGE_LORA && unreadMsgs < 99) unreadMsgs++;
 
                 logLoraMessage(screenMsg, msg.authentic);
                 notifyPhone(screenMsg);

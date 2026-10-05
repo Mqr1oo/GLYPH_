@@ -25,6 +25,13 @@ void drawSidebarBtn(int cx, int y, String btn, String action) {
     }
 }
 
+// A small envelope, 13 x 9 px: messages are waiting.
+static void drawMailIcon(int x, int y, uint16_t color) {
+    display.drawRect(x, y, 13, 9, color);
+    display.drawLine(x, y, x + 6, y + 5, color);
+    display.drawLine(x + 12, y, x + 6, y + 5, color);
+}
+
 void drawHeader(String title, bool isMap = false) {
     if (!isMap) {
         display.fillScreen(GxEPD_WHITE); 
@@ -72,6 +79,12 @@ void drawHeader(String title, bool isMap = false) {
         display.fillRect(scrW - batW - 4, 2, batW + 4, 12, GxEPD_WHITE);
         u8g2Fonts.setCursor(scrW - batW - 2, 12);
         u8g2Fonts.print(batStr);
+
+        if (unreadMsgs > 0) {
+            int mx = timeW + dirW + 26;
+            display.fillRect(mx - 2, 2, 17, 13, GxEPD_WHITE);
+            drawMailIcon(mx, 4, GxEPD_BLACK);
+        }
     } else {
         display.fillRoundRect(0, 0, scrW, 20, 0, GxEPD_BLACK); 
         u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
@@ -101,6 +114,8 @@ void drawHeader(String title, bool isMap = false) {
         int dirW = u8g2Fonts.getUTF8Width(dirStr.c_str());
         u8g2Fonts.setCursor(scrW - batW - timeW - dirW - 22, 14);
         u8g2Fonts.print(dirStr.c_str());
+
+        if (unreadMsgs > 0) drawMailIcon(scrW - batW - timeW - dirW - 40, 6, GxEPD_WHITE);
     }
 }
 
@@ -499,6 +514,7 @@ void renderClock() {
 }
 
 void renderLoRa() {
+    unreadMsgs = 0;   // read now
     drawHeader(secureMode ? tr_secure_rx[currentLang] : tr_public_rx[currentLang], false);
     int scrW = display.width();
     int scrH = GLASS_H;
