@@ -100,6 +100,7 @@ internal object GlyphFlash {
         stage("connect")
         rom.enterBootloader()
         rom.checkChip()
+        rom.disableWatchdogs()
         rom.attachFlash()
         val total = regions.sumOf { it.data.size.toLong() }
         var before = 0L
@@ -255,6 +256,7 @@ internal object GlyphFlash {
 
     companion object {
       const val SYNC = 0x08
+      const val WRITE_REG = 0x09
       const val READ_REG = 0x0A
       const val SPI_SET_PARAMS = 0x0B
       const val SPI_ATTACH = 0x0D
@@ -265,6 +267,17 @@ internal object GlyphFlash {
       const val CHIP_MAGIC_REG = 0x40001000
       const val ESP32S3_MAGIC = 0x9
       const val FLASH_SIZE = 4 * 1024 * 1024
+
+      // The RTC watchdogs and the download-boot flag (esptool, targets/esp32s3.py).
+      const val RTC_CNTL_WDTCONFIG0_REG = 0x60008098
+      const val RTC_CNTL_WDTWPROTECT_REG = 0x600080B0
+      const val RTC_CNTL_WDT_WKEY = 0x50D83AA1
+      const val RTC_CNTL_SWD_CONF_REG = 0x600080B4
+      const val RTC_CNTL_SWD_WPROTECT_REG = 0x600080B8
+      const val RTC_CNTL_SWD_WKEY = 0x8F1D312A.toInt()
+      const val RTC_CNTL_SWD_AUTO_FEED_EN = 1 shl 31
+      const val RTC_CNTL_OPTION1_REG = 0x6000812C
+      const val FORCE_DOWNLOAD_BOOT = 0x1
     }
 
     class Reply(val value: Int, val data: ByteArray)
@@ -308,6 +321,23 @@ internal object GlyphFlash {
       if (magic != ESP32S3_MAGIC) throw Failure("CHIP", "This is not GLYPH's chip (an ESP32-S3)")
     }
 
+    // Over the chip's own USB the RTC watchdog and the super watchdog keep
+    // running in the bootloader: left alone they restart GLYPH a few seconds
+    // into the install, half written. esptool turns them off the same way.
+    fun disableWatchdogs() {
+      writeReg(RTC_CNTL_WDTWPROTECT_REG, RTC_CNTL_WDT_WKEY)
+      writeReg(RTC_CNTL_WDTCONFIG0_REG, 0)
+      writeReg(RTC_CNTL_WDTWPROTECT_REG, 0)
+      writeReg(RTC_CNTL_SWD_WPROTECT_REG, RTC_CNTL_SWD_WKEY)
+      val swd = command(READ_REG, le(RTC_CNTL_SWD_CONF_REG), timeoutMs = 1000).value
+      writeReg(RTC_CNTL_SWD_CONF_REG, swd or RTC_CNTL_SWD_AUTO_FEED_EN)
+      writeReg(RTC_CNTL_SWD_WPROTECT_REG, 0)
+    }
+
+    private fun writeReg(addr: Int, value: Int, mask: Int = -1) {
+      command(WRITE_REG, le(addr, value, mask, 0), timeoutMs = 1000)
+    }
+
     fun attachFlash() {
       command(SPI_ATTACH, ByteArray(8), timeoutMs = 3000)
       command(SPI_SET_PARAMS, le(0, FLASH_SIZE, 64 * 1024, 4 * 1024, 256, 0xFFFF), timeoutMs = 3000)
@@ -335,8 +365,12 @@ internal object GlyphFlash {
       if (got != want) throw Failure("VERIFY", "What GLYPH wrote does not match the firmware. Install again.")
     }
 
-    // Out of the bootloader into the new firmware.
+    // Out of the bootloader into the new firmware. The USB reset into the
+    // bootloader leaves a "download mode" flag set that survives a reset:
+    // cleared first, or GLYPH starts its bootloader again instead of the
+    // firmware (arduino-esp32 issue 6762, esptool does the same).
     fun hardReset() {
+      try { writeReg(RTC_CNTL_OPTION1_REG, 0, FORCE_DOWNLOAD_BOOT) } catch (e: IOException) { /* reset anyway */ }
       port.lines(dtr = false, rts = true); SystemClock.sleep(200)
       port.lines(dtr = false, rts = false); SystemClock.sleep(200)
     }
