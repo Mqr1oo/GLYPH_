@@ -101,6 +101,12 @@ static const int   LORA_CODING_RATE      = 8;
 static const uint8_t LORA_SYNC_WORD      = 0x12;
 static const int   LORA_OUTPUT_POWER_DBM = 22;
 
+// The "868" band is Europe's, and GLYPH sends on 869.525 MHz: the one sub-band
+// (869.40-869.65 MHz, ERC 70-03 h1.6) that allows 500 mW ERP and a 10% duty
+// cycle. At 868.0 MHz the limit is 25 mW and 1%, which 22 dBm and an SOS burst
+// both exceed. The 125 kHz channel sits inside the sub-band.
+static const float EU868_CHANNEL_MHZ     = 869.525f;
+
 // --- Mesh network ---
 // Relays a message may pass through. Three covers a realistic team without
 // becoming a retransmission storm.
@@ -115,9 +121,9 @@ static const unsigned long ACK_DELAY_MIN_MS    = 250;
 static const unsigned long ACK_DELAY_SPREAD_MS = 900;
 
 // --- Legal transmit budget ---
-// In Europe on 868 MHz most sub-bands allow a 1% duty cycle: 36 seconds of
-// airtime per hour. 30 is kept as margin. At SF11 one message occupies nearly a
-// second of air, so the limit is reached far sooner than it looks.
+// Relays stay within 30 s of airtime per hour (under 1%), well inside the 10%
+// of the 869.525 MHz channel, so a busy mesh still leaves room for the team's
+// own messages and SOS. At SF11 one message occupies nearly a second of air.
 static const uint32_t DUTY_CYCLE_BUDGET_MS = 30000;
 
 // --- SOS ---

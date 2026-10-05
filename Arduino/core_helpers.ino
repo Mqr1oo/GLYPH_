@@ -20,10 +20,15 @@ void applyRadioProfile() {
     radio.setOutputPower(LORA_OUTPUT_POWER_DBM);
 }
 
+// The channel a band sends on: 868 means EU868_CHANNEL_MHZ (glyph_config.h).
+float bandChannelMHz(float band) {
+    return band < 900.0f ? EU868_CHANNEL_MHZ : band;
+}
+
 // Returns the RadioLib code: a failed radio.begin() is otherwise invisible, the
 // device looks normal and transmits nothing.
 int beginRadio(float freq) {
-    int state = radio.begin(freq);
+    int state = radio.begin(bandChannelMHz(freq));
     health.radioOk = (state == RADIOLIB_ERR_NONE);
     health.radioError = state;
     if (health.radioOk) applyRadioProfile();
