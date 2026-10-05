@@ -20,12 +20,21 @@
 //   W_INFO:<text>                what GLYPH said about a command from the watch
 //   W_LOCK                       not activated: the phone app activates it
 //   W_END                        the answer to W_STATE is complete
+//   W_ENV:<temp>|<hum>|<health>|<sd 0/1>|<uptime s>   with every W_ST
+//   W_BOOK:<i>|<count>|<title>   the books on the card (count 0: none)
+//   W_PAGE:<percent>|<title>, W_TXT:<text>..., W_PEND
+//                                the page on GLYPH's reader, while the watch reads along
 //
 // From the watch:
 //   W_STATE        everything above, once
 //   W_RATE:<s>     how often W_ST and the team come (3-120 s; screen on/off)
 //   W_SEND:<text>  a message to the team
 //   W_SOS:1 / W_SOS:0, W_PING
+//   W_KEY:<A|B|C|AL|BL|CL>   GLYPH's buttons, pressed or held
+//   W_GO:<1-7>     a page on GLYPH (map, messenger, clock, team, power, language, books)
+//   W_PWR:<0-3>    power mode;  W_SEC:<0|1> team encryption;  W_REC:<0|1> track recording
+//   W_BOOKS        the list of books;  W_OPEN:<i> opens one on GLYPH
+//   W_READ:<0|1>   send the reader's page to the watch at every turn
 
 static const int WATCH_PROTO = 1;
 static unsigned long watchRateMs = 15000;
@@ -33,6 +42,7 @@ static unsigned long watchLastTick = 0;
 static unsigned long watchCmdAt = 0;      // the last command, to route GLYPH's answer
 static bool watchWasReady = false;
 static bool watchRouteSent = false;
+static bool watchReading = false;         // the watch shows the reader's pages
 
 void notifyWatch(const String &line) {
     if (!watchLinkReady() || !pWatchTx) return;
@@ -99,6 +109,10 @@ static void sendWatchTick() {
              lat, lon, clock.c_str(), watchSosState(), watchSosInfo(),
              isRecording ? 1 : 0, recM, recS);
     watchSend(buf);
+    String bad = healthBadge();
+    snprintf(buf, sizeof(buf), "W_ENV:%.1f|%.0f|%s|%d|%lu", currentTemp, currentHum,
+             bad.length() ? bad.c_str() : "OK", sdDetected ? 1 : 0, (unsigned long)(millis() / 1000UL));
+    watchSend(buf);
     sendWatchMates(lat, lon, fix);
 
     char route[80];
@@ -111,9 +125,13 @@ static void sendWatchTick() {
     }
 }
 
-static void sendWatchState() {
+static void sendWatchHello() {
     watchSend("W_HI:" + String(WATCH_PROTO) + "|" + watchField(myName) + "|" + watchField(myTeam)
               + "|" + OS_VERSION + "|" + (secureMode ? "1" : "0") + "|" + String((int)currentPowerMode));
+}
+
+static void sendWatchState() {
+    sendWatchHello();
     watchRouteSent = true;          // a watch that knew a route hears that it ended
     sendWatchTick();
     for (int i = loraMsgCount - 1; i >= 0; i--) {
@@ -138,6 +156,62 @@ static void watchSendMessage(String text) {
     msgDraft = draft;
 }
 
+// The books on the card, by title, in GLYPH's own order.
+static void sendWatchBooks() {
+    scanBooks();
+    int count = bookFileCount - 1;           // slot 0 is "back to the menu"
+    if (count <= 0) { watchSend("W_BOOK:0|0"); return; }
+    for (int i = 0; i < count; i++) {
+        watchSend("W_BOOK:" + String(i) + "|" + String(count) + "|" + watchField(bookDisplayName(bookFiles[i + 1])));
+    }
+}
+
+// The page on GLYPH's reader, in pieces that fit a notification. A cut
+// never falls inside a UTF-8 character.
+static void sendWatchPage() {
+    String title, text;
+    int pct = 0;
+    if (!readerPageText(title, pct, text)) return;
+    watchSend("W_PAGE:" + String(pct) + "|" + watchField(title));
+    const int CHUNK = 180;
+    unsigned int at = 0;
+    while (at < text.length()) {
+        unsigned int end = at + CHUNK;
+        if (end >= text.length()) end = text.length();
+        else while (end > at + 1 && ((uint8_t)text[end] & 0xC0) == 0x80) end--;
+        watchSend("W_TXT:" + text.substring(at, end));
+        at = end;
+    }
+    watchSend("W_PEND");
+}
+
+// From renderReader(): a page was drawn.
+void watchReaderPage() {
+    if (watchReading && watchLinkReady()) sendWatchPage();
+}
+
+// What the phone app's own commands do, asked by the watch.
+static void watchControl(const String &line) {
+    if (line.startsWith("W_KEY:")) {
+        String k = line.substring(6);
+        if (k == "A" || k == "B" || k == "C" || k == "AL" || k == "BL" || k == "CL") {
+            processVirtualCommand(k + "@");
+        }
+    } else if (line.startsWith("W_GO:")) {
+        long page = line.substring(5).toInt();
+        if (page >= 1 && page <= 7) processVirtualCommand(String(page) + "@");
+    } else if (line.startsWith("W_PWR:")) {
+        processVirtualCommand("CMD_PWR:" + String(line.substring(6).toInt()));
+        sendWatchHello();
+    } else if (line.startsWith("W_SEC:")) {
+        processVirtualCommand(line.substring(6) == "1" ? "CMD_SEC:ON" : "CMD_SEC:OFF");
+        sendWatchHello();
+    } else if (line.startsWith("W_REC:")) {
+        bool want = line.substring(6) == "1";
+        if (want != isRecording) virt_comboAB = true;   // the A+B hold, as on GLYPH
+    }
+}
+
 static void handleWatchLine(String line) {
     line.trim();
     if (line.length() == 0) return;
@@ -156,6 +230,14 @@ static void handleWatchLine(String line) {
     else if (line == "W_SOS:1")        startSosBroadcast();
     else if (line == "W_SOS:0")        stopSosCompletely();
     else if (line == "W_PING")         sendRangePing();
+    else if (line == "W_BOOKS")        sendWatchBooks();
+    else if (line.startsWith("W_OPEN:")) { watchReading = true; openBookFromWatch(line.substring(7).toInt()); }
+    else if (line.startsWith("W_READ:")) {
+        watchReading = line.substring(7) == "1";
+        if (watchReading && currentState == PAGE_READER) sendWatchPage();
+    }
+    else if (line.startsWith("W_KEY:") || line.startsWith("W_GO:") || line.startsWith("W_PWR:")
+             || line.startsWith("W_SEC:") || line.startsWith("W_REC:")) watchControl(line);
     else                               watchSend("W_INFO:Update GLYPH to use this");
 }
 
@@ -166,7 +248,7 @@ void serviceWatch() {
     while (takeWatchLine(line, sizeof(line))) {
         if (ready) handleWatchLine(String(line));
     }
-    if (!ready) { watchWasReady = false; return; }
+    if (!ready) { watchWasReady = false; watchReading = false; return; }
     if (!watchWasReady) {
         watchWasReady = true;
         watchRateMs = 15000;
