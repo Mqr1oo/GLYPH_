@@ -1321,6 +1321,9 @@ function detailPaintRules() {
     return rules;
 }
 
+// OSM tags of the places a hiker sleeps or shelters (OpenMapTiles poi.subclass).
+const MAP_HUTS = ['alpine_hut', 'wilderness_hut', 'shelter'];
+
 function detailLabelRules() {
     const P = protomapsL, D = GLYPH_DARK;
     const NAME = ['name:' + MAP_LANG, 'name:latin', 'name'];
@@ -1335,6 +1338,17 @@ function detailLabelRules() {
         place(['village'], '500 12px sans-serif', 11),
         place(['suburb', 'quarter'], '400 12px sans-serif', 12),
         place(['hamlet', 'isolated_dwelling', 'locality', 'neighbourhood'], '400 11px sans-serif', 13),
+        // Mountain huts and shelters: "⌂ Rifugio Auronzo", close up. Before the
+        // peaks, so a hut on a saddle keeps its name when the two collide.
+        { dataLayer: 'poi', minzoom: 13,
+          symbolizer: new P.CenteredTextSymbolizer({ labelProps: ['_label'], fill: '#f2c27a', stroke: '#101114', width: 2,
+                                                     font: '600 11px sans-serif', maxLineChars: 40 }),
+          filter: (z, f) => {
+              const p = f.props;
+              if (!MAP_HUTS.includes(p.subclass)) return false;
+              if (p._label === undefined) p._label = '⌂ ' + (p['name:' + MAP_LANG] || p['name:latin'] || p.name || '');
+              return true;
+          } },
         // A peak: "▲ Omu 2505 m". The text is made once, in the filter.
         // Peaks from zoom 11, saddles and the rest only close up.
         { dataLayer: 'mountain_peak', minzoom: 11,
