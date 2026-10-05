@@ -24,6 +24,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~57.0.2",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -35,7 +37,8 @@
     "build:apk": "eas build -p android --profile preview",
     "build:play": "eas build -p android --profile production",
     "postinstall": "node scripts/pack-web.js",
-    "pack-web": "node scripts/pack-web.js"
+    "pack-web": "node scripts/pack-web.js",
+    "lint": "expo lint"
   },
   "private": true
 }
