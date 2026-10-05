@@ -41,9 +41,10 @@ MORE
   Wi-Fi. No computer needed.
 
 PRIVACY
-No account. Nothing is sent to us. The app talks to your GLYPH over Bluetooth;
-maps, place search, automatic routes and app updates use public services,
-listed in the privacy policy.
+No account. Your messages and tracks never leave your phone and your GLYPH.
+The app talks to your GLYPH over Bluetooth. Activating a GLYPH sends its code
+and chip ID to us, once; maps, place search, automatic routes and app updates
+use public services. All of it is in the privacy policy.
 
 Requires a GLYPH device. Build your own: the case prints on any 3D printer
 and the electronics plug together with no soldering.

@@ -128,14 +128,14 @@ requests to public services, even when nothing reaches you.
 | --- | --- |
 | Does the app collect or share user data? | Yes |
 | Is all data encrypted in transit? | Yes (every service is HTTPS) |
-| Can users request deletion? | No (nothing is stored by you; clearing the app's data removes everything on the phone) |
+| Can users request deletion? | Yes: by writing to the contact address (you free the code: `UPDATE codes SET chip = NULL, activated_at = NULL WHERE label = '…'`) |
 
 Data types:
 
 | Type | Collected | Shared | Processed ephemerally | Required | Purpose |
 | --- | --- | --- | --- | --- | --- |
 | Location → Precise location | Yes | No | Yes | Optional | App functionality |
-| Device or other IDs | Yes | No | No | Required | App functionality |
+| Device or other IDs | Yes | No | No | Required | App functionality, Fraud prevention, security, and compliance |
 
 Why:
 - **Location**: map tiles for the area on screen (OpenFreeMap, Google
@@ -143,9 +143,14 @@ Why:
   search or the terrain contours (OSRM, Nominatim, Terrain Tiles). These
   services answer and keep nothing for the app. The user starts each of
   them, so it is not "sharing" in Google's sense.
-- **Device or other IDs**: the update check (Expo) sends a random ID made at
-  install, with the app version and Android. Expo works for you as a service
-  provider, so it is not "sharing".
+- **Device or other IDs**, two of them:
+  - Activation: the app sends the activation code and GLYPH's chip ID (12 hex
+    digits, from the ESP32) to your Worker, which stores the chip ID and the
+    date next to the code's hash in D1. You can link a code to the person you
+    gave it to, so treat it as linked to the user. Stored, not ephemeral.
+  - The update check (Expo) sends a random ID made at install, with the app
+    version and Android. Expo works for you as a service provider, so it is
+    not "sharing".
 - Not collected: messages, tracks, names and settings stay on the phone and
   on GLYPH (Bluetooth to the user's own device is not collection); the
   phone's own location is never read; no analytics, crash reporting or ads.
