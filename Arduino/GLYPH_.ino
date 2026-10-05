@@ -639,6 +639,14 @@ void setup() {
     updateUI();
 }
 
+// Pings and their answers carry the sender's position too: the team list
+// and the watch's radar move with them, so a ping finds the team.
+static void noteTeammateFromPing(const GlyphMessage &msg) {
+    if (!msg.hasCoords || msg.sender.length() == 0) return;
+    if (isReplay(msg.sender, msg.counter, msg.authentic)) return;
+    upsertTeammate(msg.sender, msg.lat, msg.lon, msg.counter);
+}
+
 void loop() {
     if (!licenseValid) { serviceLocked(); return; }
     checkSerialInput(); 
@@ -683,11 +691,13 @@ void loop() {
                 return;
             }
             if (msg.valid && msg.authentic && msg.type == MSG_PING) {
+                noteTeammateFromPing(msg);
                 replyToPing(msg, rxSnr, rxRssi);
                 radio.startReceive();
                 return;
             }
             if (msg.valid && msg.authentic && msg.type == MSG_PONG) {
+                noteTeammateFromPing(msg);
                 logRangeSample(msg.sender, rxRssi, rxSnr,
                                msg.hasCoords ? msg.lat : 0.0,
                                msg.hasCoords ? msg.lon : 0.0);
