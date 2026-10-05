@@ -78,6 +78,7 @@ struct GlyphMessage {
 #include "../Arduino/glyph_protocol.ino"
 #include "../Arduino/glyph_kml_parser.h"
 #include "../Arduino/glyph_license_core.h"
+#include "../Arduino/glyph_map_core.h"
 #include "mbedtls/base64.h"
 
 // ---------------------------------------------------------------------------
@@ -607,6 +608,96 @@ static void testLicense() {
 }
 
 // ---------------------------------------------------------------------------
+// Harta: fisierul cu relief (curbe de nivel) si liniile punctate/intrerupte.
+//
+// Fisierul il face aplicatia; aici construim unul la fel, octet cu octet, si
+// verificam ca aparatul il citeste si ca refuza unul stricat in loc sa
+// citeasca dincolo de buffer.
+// ---------------------------------------------------------------------------
+static void putU16(std::vector<uint8_t> &b, uint16_t v) { b.push_back(v & 0xFF); b.push_back(v >> 8); }
+static void putF32(std::vector<uint8_t> &b, float f) {
+    uint32_t u; memcpy(&u, &f, 4);
+    for (int i = 0; i < 4; i++) b.push_back((u >> (8 * i)) & 0xFF);
+}
+
+static std::vector<uint8_t> makeGlc() {
+    std::vector<uint8_t> b = { 'G', 'L', 'C', '1' };
+    putF32(b, 46.50f); putF32(b, 12.20f); putF32(b, 46.70f); putF32(b, 12.40f);
+    putU16(b, 2);
+    // linia 1: curba index la 2100 m, 3 puncte
+    b.push_back(GLC_INDEX); putU16(b, (uint16_t)2100); putU16(b, 3);
+    putU16(b, 0);     putU16(b, 0);
+    putU16(b, 32768); putU16(b, 65535);
+    putU16(b, 65535); putU16(b, 32768);
+    // linia 2: curba simpla la 2050 m, 2 puncte
+    b.push_back(0); putU16(b, (uint16_t)2050); putU16(b, 2);
+    putU16(b, 100); putU16(b, 200);
+    putU16(b, 300); putU16(b, 400);
+    return b;
+}
+
+static void testMapCore() {
+    GROUP("Harta: relief si linii");
+
+    std::vector<uint8_t> b = makeGlc();
+    GlcBox box; int lines = 0, points = 0;
+    CHECK(glcValidate(b.data(), b.size(), box, lines, points), "un fisier corect e acceptat");
+    CHECK(lines == 2 && points == 5, "doua linii, cinci puncte");
+    CHECK(std::fabs(box.south - 46.50f) < 1e-6 && std::fabs(box.east - 12.40f) < 1e-6, "cutia citita corect");
+
+    int seen = 0, idx = 0, firstElev = 0;
+    double lat = 0, lon = 0, lat2 = 0, lon2 = 0;
+    glcForEachLine(b.data(), b.size(), [&](uint8_t flags, int16_t elev, const uint8_t *pts, int n) {
+        if (seen == 0) {
+            firstElev = elev;
+            if (flags & GLC_INDEX) idx++;
+            glcPointLatLon(box, pts, 0, lat, lon);
+            glcPointLatLon(box, pts, 1, lat2, lon2);
+        }
+        seen++;
+    });
+    CHECK(seen == 2, "ambele linii parcurse");
+    CHECK(idx == 1 && firstElev == 2100, "prima linie e curba index la 2100 m");
+    CHECK(std::fabs(lat - 46.50) < 1e-6 && std::fabs(lon - 12.20) < 1e-6, "punctul (0,0) e coltul sud-vest");
+    CHECK(std::fabs(lat2 - 46.70) < 1e-5 && std::fabs(lon2 - 12.30) < 1e-4, "punctul de sus din mijloc");
+
+    // Fisiere stricate: refuzate, nimic citit dincolo de capat.
+    std::vector<uint8_t> bad = b; bad[3] = '2';
+    CHECK(!glcValidate(bad.data(), bad.size(), box, lines, points), "alta versiune e refuzata");
+    bad = b; bad.pop_back();
+    CHECK(!glcValidate(bad.data(), bad.size(), box, lines, points), "un fisier taiat e refuzat");
+    bad = b; bad.push_back(0);
+    CHECK(!glcValidate(bad.data(), bad.size(), box, lines, points), "octeti in plus sunt refuzati");
+    bad = b; bad[GLC_HEADER_BYTES + 3] = 0xFF;   // prima linie pretinde 255+ puncte
+    CHECK(!glcValidate(bad.data(), bad.size(), box, lines, points), "o linie mai lunga decat fisierul e refuzata");
+    bad = b; { std::vector<uint8_t> nb = { 'G','L','C','1' }; putF32(nb, 46.7f); putF32(nb, 12.2f); putF32(nb, 46.5f); putF32(nb, 12.4f); putU16(nb, 0); bad = nb; }
+    CHECK(!glcValidate(bad.data(), bad.size(), box, lines, points), "o cutie intoarsa e refuzata");
+    CHECK(!glcValidate(b.data(), 10, box, lines, points), "un antet incomplet e refuzat");
+
+    // Linii punctate: 1 aprins, 2 stinse => un pixel din trei.
+    int lit = 0;
+    int phase = glyphPatternLine(0, 0, 30, 0, 1, 2, 0, [&](int, int) { lit++; });
+    CHECK(lit == 10, "punctat 1/2 pe 30 de pixeli aprinde 10");
+    // Faza continua pe segmentul urmator: ritmul nu se rupe la colt.
+    int lit2 = 0;
+    glyphPatternLine(30, 0, 30, 3, 1, 2, phase, [&](int, int) { lit2++; });
+    CHECK(lit2 == 1, "faza trece de la un segment la altul");
+    // Linie plina, diagonala: fiecare pas un pixel, fara ultimul.
+    std::vector<std::pair<int,int>> px;
+    glyphPatternLine(0, 0, 4, 4, 1, 0, 0, [&](int x, int y) { px.push_back({x, y}); });
+    CHECK(px.size() == 4 && px[3].first == 3 && px[3].second == 3, "diagonala: 4 pixeli, ultimul lasat urmatorului segment");
+
+    // Taierea la marginea ecranului.
+    float x0 = -100, y0 = 50, x1 = 300, y1 = 50;
+    CHECK(glyphClipSegment(x0, y0, x1, y1, 0, 0, 219, 121), "o linie peste ecran ramane");
+    CHECK(std::fabs(x0) < 1e-3 && std::fabs(x1 - 219) < 1e-3 && std::fabs(y0 - 50) < 1e-3, "taiata exact la margini");
+    x0 = -100; y0 = -10; x1 = 300; y1 = -5;
+    CHECK(!glyphClipSegment(x0, y0, x1, y1, 0, 0, 219, 121), "o linie deasupra ecranului dispare");
+    x0 = 10; y0 = 10; x1 = 20; y1 = 20;
+    CHECK(glyphClipSegment(x0, y0, x1, y1, 0, 0, 219, 121) && std::fabs(x0 - 10) < 1e-4 && std::fabs(y1 - 20) < 1e-4, "o linie inauntru ramane neatinsa");
+}
+
+// ---------------------------------------------------------------------------
 int main() {
     std::cout << "GLYPH - teste native\n";
 
@@ -619,6 +710,7 @@ int main() {
     testReplayProtection();
     testKmlParser();
     testLicense();
+    testMapCore();
 
     std::cout << "\n----------------------------------------\n";
     if (g_failures == 0) {

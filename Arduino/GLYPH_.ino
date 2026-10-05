@@ -12,6 +12,7 @@
 #include "mbedtls/md.h"    
 #include "mbedtls/base64.h"
 #include "glyph_license_core.h"
+#include "glyph_map_core.h"
 
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -372,6 +373,12 @@ void scanBooks();
 bool handleBookButtons(bool pA, bool pB, bool pC);
 void forgetBookmark(const String &name);
 bool routeProgress(double lat, double lon, double &offKm, double &leftKm);
+int routeNearestIndex(double lat, double lon, double &distKm);
+void forgetTerrain(bool removeFile);
+bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat,
+                 int cx, int cy, int w, int h);
+void drawKMLOverlay(double centerLat, double centerLon, float scale,
+                    float cosLat, int cx, int cy, int walkedTo, int w, int h);
 void loadKMLCache();
 bool routeFlashReady();
 bool isMemRoute(const String &overlay);

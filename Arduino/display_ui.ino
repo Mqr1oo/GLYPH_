@@ -154,11 +154,11 @@ void renderMap() {
     display.drawLine(contentW, 0, contentW, scrH, GxEPD_BLACK);
     display.drawLine(contentW, 20, scrW, 20, GxEPD_BLACK);
 
-    for(int i=10; i<contentW; i+=40) {
-        for(int j=10; j<scrH; j+=40) {
-            display.drawPixel(i,j, GxEPD_BLACK);
-        }
-    }
+    // A sparse dot grid when there is no relief to give the map a texture.
+    auto drawGrid = [&]() {
+        for (int i = 10; i < contentW; i += 40)
+            for (int j = 10; j < scrH; j += 40) display.drawPixel(i, j, GxEPD_BLACK);
+    };
 
     int mapCX = contentW / 2;
     int mapCY = scrH / 2;
@@ -247,27 +247,59 @@ void renderMap() {
         mapDrawnScale = scale;
         mapDrawnAt = millis();
 
+        // Relief from the app, dotted, under everything else.
+        if (!drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH)) drawGrid();
+
         // Drawn from RAM: the route stays on the map even if the card comes out.
+        // On the route, the part behind you is solid and the part ahead dashed.
         if (hasRoute) {
-            drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY);
+            int walkedTo = -1;
+            if (hasFix) {
+                double offKm;
+                const int near = routeNearestIndex(posLat, posLon, offKm);
+                if (near >= 0 && offKm <= ROUTE_OFF_KM) walkedTo = near;
+            }
+            drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY, walkedTo, contentW, scrH);
         }
 
-        if (breadcrumbIdx > 1) {
-            for(int i=0; i < breadcrumbIdx - 1; i++){
-                int x1 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
-                int y1 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
-                int x2 = mapCX + (breadcrumbs[i+1].lon - centerLon) * scale * cosLat;
-                int y2 = mapCY - (breadcrumbs[i+1].lat - centerLat) * scale;
-                display.drawLine(x1, y1, x2, y2, GxEPD_BLACK);
-            }
+        // The track walked this session: solid, two pixels wide.
+        for (int i = 0; i + 1 < breadcrumbIdx; i++) {
+            float x0 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
+            float y0 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
+            float x1 = mapCX + (breadcrumbs[i + 1].lon - centerLon) * scale * cosLat;
+            float y1 = mapCY - (breadcrumbs[i + 1].lat - centerLat) * scale;
+            if (!glyphClipSegment(x0, y0, x1, y1, -2, -2, contentW + 1, scrH + 1)) continue;
+            glyphPatternLine(lroundf(x0), lroundf(y0), lroundf(x1), lroundf(y1), 1, 0, 0,
+                             [&](int x, int y) { display.fillRect(x, y, 2, 2, GxEPD_BLACK); });
         }
 
         if (hasFix) {
             int userX = mapCX + (posLon - centerLon) * scale * cosLat;
             int userY = mapCY - (posLat - centerLat) * scale;
-            display.fillCircle(userX, userY, 4, GxEPD_BLACK);
-            display.fillCircle(userX, userY, 2, GxEPD_WHITE);
+            if (currentSpeed >= MAP_ARROW_MIN_KMH) {
+                // Moving: an arrow the way you are heading, white-edged so it
+                // stays readable on top of the route.
+                const float a = currentHeading * PI / 180.0f;
+                const float fx = sinf(a), fy = -cosf(a);       // forward on screen
+                const float rx = -fy, ry = fx;                   // to the right
+                auto arrow = [&](float s, uint16_t color) {
+                    const int tx = userX + lroundf(fx * 8 * s),  ty = userY + lroundf(fy * 8 * s);
+                    const int lx = userX + lroundf((-fx * 5 - rx * 6) * s), ly = userY + lroundf((-fy * 5 - ry * 6) * s);
+                    const int qx = userX + lroundf((-fx * 5 + rx * 6) * s), qy = userY + lroundf((-fy * 5 + ry * 6) * s);
+                    const int nx = userX + lroundf(-fx * 2 * s), ny = userY + lroundf(-fy * 2 * s);
+                    display.fillTriangle(tx, ty, lx, ly, nx, ny, color);
+                    display.fillTriangle(tx, ty, nx, ny, qx, qy, color);
+                };
+                arrow(1.45f, GxEPD_WHITE);
+                arrow(1.0f, GxEPD_BLACK);
+            } else {
+                display.fillCircle(userX, userY, 6, GxEPD_WHITE);
+                display.fillCircle(userX, userY, 4, GxEPD_BLACK);
+                display.fillCircle(userX, userY, 2, GxEPD_WHITE);
+            }
         }
+    } else {
+        drawGrid();
     }
 
     if(isRecording) {

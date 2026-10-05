@@ -3594,6 +3594,9 @@ function thinRoute(points, max) {
 // target 'mem': into GLYPH's memory, shown whole on its map at once (no card
 // needed). 'sd': onto its card only, for later; nothing opens. Firmware
 // before 04.10.26 (no "routemem") keeps every route on the card and shows it.
+// The route whose relief goes to GLYPH once the route itself is there.
+let terrainPending = null;
+
 async function sendRouteToDevice(target) {
     if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
     if (legacyBlocked('Sending routes to the card')) return;
@@ -3630,6 +3633,7 @@ async function sendRouteToDevice(target) {
         return;
     }
 
+    terrainPending = mode === 'sd' ? null : forDevice;
     startFileUpload(name, bytes, name + ' · ' + forDevice.length + ' points · '
         + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route', mode);
 }
@@ -3712,6 +3716,17 @@ function finishUploadUI(name) {
     if (u) clearTimeout(u.timer);
     up = null;
     hideUploadBar(u);
+    if (name === 'terrain.glc') {
+        showToast('Relief is on GLYPH\'s map', 'success');
+        logEvent('file', 'uploaded the relief for the route');
+        return;
+    }
+    // A route GLYPH now shows: its relief follows (glyph-terrain.js).
+    const reliefFor = terrainPending;
+    terrainPending = null;
+    if (reliefFor && !(u && u.mode === 'sd') && typeof sendTerrainForRoute === 'function') {
+        setTimeout(() => sendTerrainForRoute(reliefFor), 800);
+    }
     const isBook = /^books\//.test(name);
     const onCard = u && u.mode === 'sd';
     const msg = isBook ? 'Book is on GLYPH — open it under Books'

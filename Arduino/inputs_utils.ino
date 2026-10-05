@@ -135,7 +135,9 @@ bool processVirtualCommand(String cmd) {
         // trip: SYS_TRIP / SYS_ROUTE in the telemetry; hold: CMD_HOLD.
         // routemem: CMD_PUT takes "|mem" (the route into GLYPH's own flash,
         // shown at once) and "|sd" (onto the card only, nothing opens).
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic"); delay(BLE_NOTIFY_GAP_MS);
+        // terrain: CMD_PUT takes "terrain.glc", the relief drawn under the
+        // route on the map (glyph_map_core.h).
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own

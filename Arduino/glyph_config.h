@@ -190,6 +190,11 @@ static const uint32_t SD_UPLOAD_MAX_BYTES = 262144;
 // copy is written beside the old one before replacing it, so each may take
 // at most a third of it. The app sends at most 600 points, about 15 KB.
 static const uint32_t ROUTE_MEM_MAX_BYTES = 40960;
+// The relief for the route's area (contour lines, glyph_map_core.h), in the
+// same flash: 4 bytes a point, so about 4,000 points. It is removed when a new
+// route arrives, before its own relief is written, so with the route and its
+// copy in progress the partition never holds more than 2 x 40 + 16 KB.
+static const uint32_t TERRAIN_MAX_BYTES = 16384;
 
 // Track points kept in RTC memory, so they survive sleep.
 static const int MAX_BREADCRUMBS = 350;
@@ -218,6 +223,9 @@ static const double MAP_SPAN_NEAR_DEG = 0.0018;
 static const double MAP_SPAN_MID_DEG  = 0.009;
 // Further than this from every point of the loaded route counts as off route.
 static const double ROUTE_OFF_KM = 0.15;
+// Faster than this (km/h) the position shows as an arrow the way you are
+// heading; slower, the GPS heading is noise and it shows as a dot.
+static const float MAP_ARROW_MIN_KMH = 2.0f;
 
 // --- Books (glyph_books.ino) ---
 #define BOOKS_DIR "/books"

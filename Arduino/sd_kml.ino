@@ -32,6 +32,86 @@ bool routeFlashReady() {
 
 bool isMemRoute(const String &overlay) { return overlay.startsWith("mem:"); }
 
+// ---------------------------------------------------------------------------
+// Relief: the contour lines the app makes for a route's area and sends right
+// after the route (format in glyph_map_core.h). One area at a time, in flash
+// beside the route, held in RAM only while it can be drawn. A new route
+// removes it: the old relief belongs to somewhere else.
+// ---------------------------------------------------------------------------
+#include "glyph_map_core.h"
+
+static const char *TERRAIN_PATH = "/terrain.glc";
+static uint8_t *terrainBuf = nullptr;
+static size_t   terrainLen = 0;
+static GlcBox   terrainBox;
+static bool     terrainTried = false;   // read once per boot or per new file
+
+void forgetTerrain(bool removeFile) {
+    if (terrainBuf) free(terrainBuf);
+    terrainBuf = nullptr;
+    terrainLen = 0;
+    terrainTried = false;
+    if (removeFile && routeFlashReady()) LittleFS.remove(TERRAIN_PATH);
+}
+
+static void loadTerrain() {
+    terrainTried = true;
+    if (!routeFlashReady() || !LittleFS.exists(TERRAIN_PATH)) return;
+    File f = LittleFS.open(TERRAIN_PATH, "r");
+    if (!f) return;
+    const size_t n = f.size();
+    uint8_t *buf = (n > 0 && n <= TERRAIN_MAX_BYTES) ? (uint8_t *)malloc(n) : nullptr;
+    const size_t got = buf ? f.read(buf, n) : 0;
+    f.close();
+    int lines = 0, points = 0;
+    if (!buf || got != n || !glcValidate(buf, n, terrainBox, lines, points)) {
+        if (buf) free(buf);
+        return;
+    }
+    terrainBuf = buf;
+    terrainLen = n;
+}
+
+// Dotted contours, index contours denser so they read darker. Returns true
+// when any of it landed inside the w x h map area.
+bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat,
+                 int cx, int cy, int w, int h) {
+    if (!terrainTried) loadTerrain();
+    if (!terrainBuf) return false;
+
+    const double kx = scale * cosLat;
+    // The whole area off screen: nothing to walk through.
+    const double left   = cx + (terrainBox.west  - centerLon) * kx;
+    const double right  = cx + (terrainBox.east  - centerLon) * kx;
+    const double top    = cy - (terrainBox.north - centerLat) * scale;
+    const double bottom = cy - (terrainBox.south - centerLat) * scale;
+    if (right < 0 || left >= w || bottom < 0 || top >= h) return false;
+
+    bool any = false;
+    auto plot = [&](int x, int y) { display.drawPixel(x, y, GxEPD_BLACK); };
+    glcForEachLine(terrainBuf, terrainLen, [&](uint8_t flags, int16_t, const uint8_t *pts, int n) {
+        const int off = (flags & GLC_INDEX) ? 1 : 2;
+        int phase = 0;
+        double lat, lon;
+        glcPointLatLon(terrainBox, pts, 0, lat, lon);
+        float px = (float)(cx + (lon - centerLon) * kx);
+        float py = (float)(cy - (lat - centerLat) * scale);
+        for (int i = 1; i < n; i++) {
+            glcPointLatLon(terrainBox, pts, i, lat, lon);
+            const float qx = (float)(cx + (lon - centerLon) * kx);
+            const float qy = (float)(cy - (lat - centerLat) * scale);
+            float x0 = px, y0 = py, x1 = qx, y1 = qy;
+            if (glyphClipSegment(x0, y0, x1, y1, 0, 0, (float)(w - 1), (float)(h - 1))) {
+                phase = glyphPatternLine(lroundf(x0), lroundf(y0), lroundf(x1), lroundf(y1),
+                                         1, off, phase, plot);
+                any = true;
+            }
+            px = qx; py = qy;
+        }
+    });
+    return any;
+}
+
 // "Ridge.kml" for "/Ridge.kml" and for "mem:Ridge.kml", without ".kml".
 String routeDisplayName(String overlay) {
     if (isMemRoute(overlay)) overlay = overlay.substring(4);
@@ -214,35 +294,40 @@ void loadKMLCache() {
     }
 }
 
+// The route in three passes over the map area (w x h): a white edge first, so
+// the contour dots stand clear of it, then the part already walked solid and
+// thick (points up to walkedTo; -1 for none) and the part ahead dashed.
 void drawKMLOverlay(double centerLat, double centerLon, float scale,
-                    float cosLat, int cx, int cy) {
+                    float cosLat, int cx, int cy, int walkedTo, int w, int h) {
     if (!kmlCacheValid || kmlCachePointCount == 0) return;
 
-    bool isFirstPoint = true;
-    int prevX = 0, prevY = 0;
+    for (int pass = 0; pass < 3; pass++) {
+        // pass 0: the white edge, 1: walked, 2: ahead
+        const int size = pass == 0 ? 4 : pass == 1 ? 3 : 2;
+        const uint16_t color = pass == 0 ? GxEPD_WHITE : GxEPD_BLACK;
+        const int on = pass == 2 ? 6 : 1, off = pass == 2 ? 4 : 0;
+        const int lo = -(size - 1) / 2;
+        auto plot = [&](int x, int y) { display.fillRect(x + lo, y + lo, size, size, color); };
 
-    for (int i = 0; i < kmlCachePointCount; i++) {
-        if (kmlCachePoints[i].newSegment) isFirstPoint = true;
-
-        long px_raw = cx + (kmlCachePoints[i].lon - centerLon) * scale * cosLat;
-        long py_raw = cy - (kmlCachePoints[i].lat - centerLat) * scale;
-
-        // Coordinates far off screen would overflow int.
-        if (px_raw >  30000) px_raw =  30000;
-        if (px_raw < -30000) px_raw = -30000;
-        if (py_raw >  30000) py_raw =  30000;
-        if (py_raw < -30000) py_raw = -30000;
-
-        int px = (int)px_raw;
-        int py = (int)py_raw;
-
-        if (!isFirstPoint && px == prevX && py == prevY) continue;
-
-        if (!isFirstPoint) display.drawLine(prevX, prevY, px, py, GxEPD_BLACK);
-        else isFirstPoint = false;
-
-        prevX = px;
-        prevY = py;
+        int phase = 0;
+        float px = 0, py = 0;
+        for (int i = 0; i < kmlCachePointCount; i++) {
+            const float qx = (float)(cx + (kmlCachePoints[i].lon - centerLon) * scale * cosLat);
+            const float qy = (float)(cy - (kmlCachePoints[i].lat - centerLat) * scale);
+            const bool walked = i <= walkedTo;
+            const bool mine = pass == 0 || (pass == 1 ? walked : !walked);
+            if (i > 0 && !kmlCachePoints[i].newSegment && mine) {
+                float x0 = px, y0 = py, x1 = qx, y1 = qy;
+                if (glyphClipSegment(x0, y0, x1, y1, -4, -4, (float)(w + 3), (float)(h + 3))) {
+                    phase = glyphPatternLine(lroundf(x0), lroundf(y0), lroundf(x1), lroundf(y1),
+                                             on, off, phase, plot);
+                    // the last pixel of a segment is the next one's first
+                    if (i == kmlCachePointCount - 1 || kmlCachePoints[i + 1].newSegment)
+                        plot(lroundf(x1), lroundf(y1));
+                }
+            }
+            px = qx; py = qy;
+        }
     }
 
     // Start and finish: a ring where the route begins, a block where it ends,
@@ -264,14 +349,21 @@ void drawKMLOverlay(double centerLat, double centerLon, float scale,
 
 // Where a position stands against the loaded route: distance to the nearest
 // route point, and how much route is left from there to the end.
-bool routeProgress(double lat, double lon, double &offKm, double &leftKm) {
-    if (!kmlCacheValid || kmlCachePointCount < 2) return false;
+// The route point nearest to a position, and how far it is; -1 with no route.
+int routeNearestIndex(double lat, double lon, double &distKm) {
+    distKm = 1e9;
+    if (!kmlCacheValid || kmlCachePointCount < 2) return -1;
     int best = -1;
-    double bestD = 1e9;
     for (int i = 0; i < kmlCachePointCount; i++) {
         double dd = calculateDistance(lat, lon, kmlCachePoints[i].lat, kmlCachePoints[i].lon);
-        if (dd < bestD) { bestD = dd; best = i; }
+        if (dd < distKm) { distKm = dd; best = i; }
     }
+    return best;
+}
+
+bool routeProgress(double lat, double lon, double &offKm, double &leftKm) {
+    double bestD;
+    const int best = routeNearestIndex(lat, lon, bestD);
     if (best < 0) return false;
     double left = 0;
     for (int i = best + 1; i < kmlCachePointCount; i++) {
