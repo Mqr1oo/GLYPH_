@@ -498,7 +498,7 @@ def inventory():
     groups = [
         ('Electronics', [('lilygo', 1), ('gps', 1), ('imu', 1), ('sht', 1), ('buttons', 1), ('sd', 1)]),
         ('Power and cables', [('cell', 1), ('holder', 1), ('terminal', 1), ('batcable', 1), ('qwiic', 5)]),
-        ('Antennas (with the LilyGO)', [('lora', 1), ('flex', 1)]),
+        ('Antennas', [('lora', 1), ('flex', 1)]),
         ('Printed', [('case', 1), ('lid', 1), ('cover', 1)]),
     ]
     out = ['<header class="sh"><div class="num sm">&#9776;</div><div class="tt"><h2>Parts</h2></div></header><div class="inv">']
@@ -507,8 +507,9 @@ def inventory():
         for k, q in items:
             out.append(f'<div class="it"><div class="ph">{part_img(k)}</div><b>{q}x</b><span>{PARTS[k][1]}</span></div>')
         out.append('</div></section>')
-    out.append('</div><p class="foot-note">Battery cable: the one that came with your LilyGO. '
-               'Printed parts: case and lid in PETG-CF, button cover in TPU.</p>')
+    out.append('</div><p class="foot-note">Often in the LilyGO box: the antennas and the battery cable. '
+               'Missing one? Any 2-pin cable for its battery socket, or 2.4 GHz flex antenna with a U.FL plug, fits. '
+               'Printed: PETG-CF case and lid, TPU button cover.</p>')
     return ''.join(out)
 
 

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>GLYPH MakerWorld images</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=League+Gothic&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg:#06080d; --bg2:#0d1320; --fg:#eef2f8; --muted:#8b97ad; --accent:#0A84FF; --ok:#30D158; --sos:#FF453A; --line:#1c2638; }
+* { box-sizing:border-box; }
+body { margin:0; background:#222; font-family:'JetBrains Mono', monospace; color:var(--fg); }
+.card { width:1600px; height:1200px; position:relative; overflow:hidden; background:var(--bg); margin:0 0 40px; }
+.card::before { content:''; position:absolute; inset:0; background:radial-gradient(900px 700px at var(--gx,70%) var(--gy,55%), rgba(10,132,255,.20), rgba(10,132,255,0) 70%); }
+.hud { position:absolute; font-size:22px; letter-spacing:.08em; color:var(--muted); z-index:5; }
+.hud.tl { top:46px; left:64px; } .hud.br { bottom:42px; right:64px; } .hud.br i { display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--ok); margin-right:12px; }
+.eyebrow { font-size:24px; letter-spacing:.12em; color:var(--accent); font-weight:700; text-transform:uppercase; }
+h1, h2 { font-family:'League Gothic', sans-serif; font-weight:400; margin:0; line-height:.9; letter-spacing:-.005em; text-transform:uppercase; }
+.z { position:relative; z-index:2; }
+
+/* 1 cover */
+.c1 { --gx:74%; --gy:52%; }
+.c1 .hero { position:absolute; right:-150px; top:120px; width:980px; height:980px; background:url(assets/hero.jpg) center/cover;
+  -webkit-mask-image:radial-gradient(closest-side, #000 60%, transparent 98%); mask-image:radial-gradient(closest-side, #000 60%, transparent 98%); }
+.c1 .txt { position:absolute; left:84px; top:180px; width:700px; z-index:3; }
+.c1 .logo { display:flex; align-items:center; gap:28px; }
+.c1 .logo img { width:118px; height:118px; border-radius:28px; box-shadow:0 0 50px rgba(10,132,255,.35); }
+.c1 h1 { font-size:300px; }
+.c1 .sub { font-size:27px; color:#c9d3e4; margin:28px 0 34px; }
+.c1 h2 { font-size:92px; line-height:1; }
+.c1 .lede { font-size:28px; line-height:1.5; color:var(--muted); margin-top:30px; max-width:640px; }
+.pill { display:inline-flex; align-items:center; gap:14px; margin-top:44px; padding:18px 30px; border-radius:99px; background:var(--accent); color:#fff;
+  font-family:'League Gothic'; font-size:46px; letter-spacing:.02em; text-transform:uppercase; box-shadow:0 0 40px rgba(10,132,255,.45); }
+.pill b { width:14px; height:14px; border-radius:50%; background:#fff; }
+
+/* shared header */
+.head { position:absolute; left:84px; top:110px; z-index:3; }
+.head h2 { font-size:128px; margin-top:12px; }
+.head p { font-size:28px; color:var(--muted); margin:18px 0 0; max-width:1300px; line-height:1.45; }
+
+/* 2 features */
+.c2 { --gx:50%; --gy:60%; }
+.tiles { position:absolute; left:84px; right:84px; top:330px; bottom:110px; display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:1fr 1fr; gap:28px; z-index:2; }
+.tile { background:var(--bg2); border:1px solid var(--line); border-radius:26px; overflow:hidden; display:flex; flex-direction:column; }
+.tile .im { flex:1; min-height:0; background-size:cover; background-position:center; }
+.tile .tx { padding:20px 24px 24px; }
+.tile h3 { font-family:'League Gothic'; font-weight:400; font-size:48px; text-transform:uppercase; margin:0 0 6px; letter-spacing:.01em; }
+.tile p { margin:0; font-size:19px; line-height:1.45; color:#b5c0d3; }
+.tile.sos h3 { color:var(--sos); }
+
+/* 3 inside */
+.c3 { --gx:34%; --gy:62%; }
+.c3 .photo { position:absolute; left:84px; top:370px; width:860px; height:645px; border-radius:26px; overflow:hidden; background:url(assets/qwiic.jpg) center/cover; z-index:2; box-shadow:0 30px 80px rgba(0,0,0,.5); }
+.c3 ul { position:absolute; left:1010px; right:84px; top:372px; list-style:none; padding:0; margin:0; z-index:2; display:grid; gap:20px; }
+.c3 li { border-left:4px solid var(--accent); padding:2px 0 2px 20px; }
+.c3 li b { display:block; font-size:25px; }
+.c3 li span { font-size:19px; color:var(--muted); }
+.c3 .note { position:absolute; left:84px; bottom:100px; font-size:22px; color:var(--muted); z-index:2; }
+
+/* 4 build */
+.c4 { --gx:50%; --gy:65%; }
+.pages { position:absolute; left:150px; right:150px; top:380px; bottom:120px; display:grid; grid-template-columns:repeat(3,1fr); gap:28px; z-index:2; }
+.pages img { width:100%; border-radius:16px; box-shadow:0 20px 50px rgba(0,0,0,.55); display:block; }
+.pages figure { margin:0; }
+.pages figcaption { font-size:20px; color:var(--muted); margin-top:10px; }
+
+/* 5 app */
+.c5 { --gx:50%; --gy:70%; }
+.phones { position:absolute; left:60px; right:60px; top:370px; bottom:90px; display:flex; justify-content:center; gap:34px; z-index:2; }
+.phone { width:330px; display:flex; flex-direction:column; align-items:center; }
+.phone .scr { width:330px; height:640px; border-radius:42px; border:8px solid #222a3a; background-size:cover; background-position:top center; box-shadow:0 30px 70px rgba(0,0,0,.6); }
+.phone span { margin-top:18px; font-size:22px; color:#c9d3e4; text-align:center; }
+
+/* 6 print */
+.c6 { --gx:32%; --gy:62%; }
+.plates { position:absolute; left:60px; top:330px; width:820px; height:760px; z-index:2; }
+.plates img { position:absolute; filter:drop-shadow(0 30px 40px rgba(0,0,0,.6)); }
+.flow { position:absolute; left:900px; right:84px; top:380px; z-index:2; display:grid; gap:18px; }
+.fs { background:var(--bg2); border:1px solid var(--line); border-radius:20px; padding:18px 22px; font-size:22px; line-height:1.4; }
+.fs b { color:var(--fg); } .fs { color:#b5c0d3; }
+.fs .k { display:inline-flex; width:38px; height:38px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700; align-items:center; justify-content:center; margin-right:12px; font-size:20px; }
+.spec { position:absolute; left:900px; right:84px; bottom:110px; z-index:2; font-size:21px; color:var(--muted); line-height:1.7; }
+.spec b { color:var(--fg); font-weight:700; }
+</style></head><body>
+
+<!-- 1 cover -->
+<section class="card c1" id="c1">
+  <div class="hud tl">OFF-GRID HANDHELD · LoRa · GPS · E-INK</div>
+  <div class="hero"></div>
+  <div class="txt">
+    <div class="logo"><img src="assets/icon.png" alt=""><h1>GLYPH</h1></div>
+    <div class="sub">Messenger · GPS navigator · Team radar</div>
+    <h2>No SIM. No signal.<br>No servers.</h2>
+    <div class="lede">An off-grid LoRa handheld you print and build yourself. No soldering.</div>
+    <div class="pill"><b></b>Print it. Build it. Take it off-grid.</div>
+  </div>
+  <div class="hud br"><i></i>LoRa · 868 / 915 MHz</div>
+</section>
+
+<!-- 2 features -->
+<section class="card c2" id="c2">
+  <div class="hud tl">GLYPH · 02 / 06</div>
+  <div class="head z"><div class="eyebrow">What it does</div><h2>Your team, without a network</h2></div>
+  <div class="tiles">
+    <div class="tile"><div class="im" style="background-image:url(assets/mesh.jpg)"></div><div class="tx"><h3>Messages that hop</h3><p>Text your team over LoRa. Every GLYPH relays for the others; repeater mode on a ridge carries everyone.</p></div></div>
+    <div class="tile"><div class="im" style="background-image:url(assets/radar.jpg)"></div><div class="tx"><h3>Team radar</h3><p>Where every teammate is, on GLYPH's screen and on the phone map.</p></div></div>
+    <div class="tile sos"><div class="im" style="background-image:url(assets/sos.jpg)"></div><div class="tx"><h3>SOS</h3><p>Your position goes to every GLYPH in range, again and again, until you cancel it.</p></div></div>
+    <div class="tile"><div class="im" style="background-image:url(assets/map.jpg)"></div><div class="tx"><h3>Routes on e-ink</h3><p>Plan on the phone. GLYPH shows the whole route with the terrain's contour lines.</p></div></div>
+    <div class="tile"><div class="im" style="background-image:url(assets/4-map.jpg); background-position:center 30%"></div><div class="tx"><h3>Offline maps</h3><p>Save an area, or a band along your route, before you lose signal.</p></div></div>
+    <div class="tile"><div class="im" style="background-image:url(assets/screen-book.png); background-color:#e3e0d7; background-size:contain; background-repeat:no-repeat"></div><div class="tx"><h3>Books on e-ink</h3><p>Classic adventure novels included, or send your own EPUB or TXT.</p></div></div>
+  </div>
+  <div class="hud br"><i></i>LoRa · 868 / 915 MHz</div>
+</section>
+
+<!-- 3 inside -->
+<section class="card c3" id="c3">
+  <div class="hud tl">GLYPH · 03 / 06</div>
+  <div class="head z"><div class="eyebrow">What's inside</div><h2>Off-the-shelf modules</h2>
+    <p>Everything plugs together with Qwiic cables.</p></div>
+  <div class="photo"></div>
+  <ul>
+    <li><b>LilyGO T3-S3 E-Paper</b><span>ESP32-S3 · LoRa SX1262 · 2.13" e-ink</span></li>
+    <li><b>SparkFun GNSS SAM-M8Q</b><span>GPS</span></li>
+    <li><b>Adafruit LSM6DSOX + LIS3MDL</b><span>9-axis motion sensor and compass</span></li>
+    <li><b>Adafruit SHT40</b><span>Temperature and humidity</span></li>
+    <li><b>Arduino Modulino Buttons</b><span>Three buttons, A · B · C</span></li>
+    <li><b>18650 cell, 3400 mAh</b><span>In a holder, with a screw terminal</span></li>
+  </ul>
+  <div class="note">Electronics bought separately · 868 MHz (EU) or 915 MHz (Americas, AU)</div>
+  <div class="hud br"><i></i>LoRa · 868 / 915 MHz</div>
+</section>
+
+<!-- 4 build -->
+<section class="card c4" id="c4">
+  <div class="hud tl">GLYPH · 04 / 06</div>
+  <div class="head z"><div class="eyebrow">Build it</div><h2>16 illustrated steps</h2>
+    <p>No soldering. A small screwdriver, cutters and tape. The build guide shows every step in photos.</p></div>
+  <div class="pages">
+    <figure><img src="assets/guide-07.jpg" alt=""><figcaption>Battery into the LilyGO</figcaption></figure>
+    <figure><img src="assets/guide-08.jpg" alt=""><figcaption>GPS and sensor, the right way up</figcaption></figure>
+    <figure><img src="assets/guide-11.jpg" alt=""><figcaption>Board into the case</figcaption></figure>
+    <figure><img src="assets/guide-16.jpg" alt=""><figcaption>Buttons and TPU cover</figcaption></figure>
+    <figure><img src="assets/guide-19.jpg" alt=""><figcaption>Battery holder clicks in</figcaption></figure>
+    <figure><img src="assets/guide-23.jpg" alt=""><figcaption>Antenna on. Done.</figcaption></figure>
+  </div>
+  <div class="hud br"><i></i>LoRa · 868 / 915 MHz</div>
+</section>
+
+<!-- 5 app -->
+<section class="card c5" id="c5">
+  <div class="hud tl">GLYPH · 05 / 06</div>
+  <div class="head z"><div class="eyebrow">The app</div><h2>One app. Every setting.</h2>
+    <p>Free for Android. Talks to GLYPH over Bluetooth, works offline.</p></div>
+  <div class="phones">
+    <div class="phone"><div class="scr" style="background-image:url(assets/2-comms.jpg)"></div><span>Team chat</span></div>
+    <div class="phone"><div class="scr" style="background-image:url(assets/3-route.jpg)"></div><span>Routes to GLYPH</span></div>
+    <div class="phone"><div class="scr" style="background-image:url(assets/6-control.jpg)"></div><span>Power modes, repeater</span></div>
+    <div class="phone"><div class="scr" style="background-image:url(assets/7-install.jpg)"></div><span>Firmware over USB-C</span></div>
+  </div>
+  <div class="hud br"><i></i>LoRa · 868 / 915 MHz</div>
+</section>
+
+<!-- 6 print -->
+<section class="card c6" id="c6">
+  <div class="hud tl">GLYPH · 06 / 06</div>
+  <div class="head z"><div class="eyebrow">Print it</div><h2>Tested, ready to print</h2></div>
+  <div class="plates">
+    <img src="assets/plate_no_light_2_c.png" style="left:40px; top:30px; width:660px" alt="">
+    <img src="assets/plate_no_light_7_c.png" style="left:640px; top:380px; height:330px" alt="">
+  </div>
+  <div class="flow">
+    <div class="fs"><span class="k">1</span><b>Print the tester.</b> It checks how your LilyGO's antenna port fits the case.</div>
+    <div class="fs"><span class="k">2</span><b>Pick the case size it tells you:</b> 8.3, 8.48 or 8.66 mm.</div>
+    <div class="fs"><span class="k">3</span><b>Print the button cover</b> in TPU.</div>
+  </div>
+  <div class="spec"><b>Bambu Lab A1 profile</b>, 0.4 mm nozzle, 0.20 mm<br><b>PETG-CF</b> case and lid · <b>TPU for AMS</b> button cover<br>Build guide included</div>
+  <div class="hud br"><i></i>LoRa · 868 / 915 MHz</div>
+</section>
+</body></html>
