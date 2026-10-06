@@ -14,18 +14,19 @@
 |---|---|---|
 | Textul sună a reclamă: „redefines the synergy”, „game-changer”, „enterprise-grade”, „military-grade”, multe emoji | email, pagina modelului | Propoziții simple: ce e, pentru cine, ce face |
 | Cifre nemăsurate: 10 km+, sub 30 de minute, 18 h / 36 h / 7 zile, 32 h → 70 de zile | email, pagina modelului | Doar cifre măsurate. Până le măsori, „depinde de teren” |
-| Recompense greu de livrat sau care se bat cap în cap: cod sursă pentru toți (acum firmware-ul e închis), licență să „fabrici și să vinzi GLYPH” în regiunea ta | email | Fișiere + ghid + coduri de activare; licență comercială doar pentru carcasele printate |
+| Recompense greu de livrat sau care se bat cap în cap: cod sursă pentru toți (acum firmware-ul e închis), licență să „fabrici și să vinzi GLYPH” în regiunea ta | email | Fișiere + ghid; licență comercială doar pentru carcasele printate |
 | Identitate amestecată: „glyph labs”, semnat cu alt nume, emailul personal, profilul Mqr1o_, GitHub Mqr1oo | email | Un singur nume, același ca pe MakerWorld. **Fără emailul personal** |
 | Obiectiv mic pe timp lung: €680 în 60 de zile | email | 30 de zile, obiectiv justificat pe linii |
 | Pagina modelului trimite lumea pe Patreon, chiar sus („CLICK HERE: PATREON”) | pagina modelului | Le ceri lor să-ți găzduiască campania: nu le scoate oamenii de pe platformă. Scoate Patreon sau mută-l jos, discret |
 | Ton „tactical / military / operator” și etichete ca „military”, „Cyberpunk 2077” | pagina modelului | Outdoor, drumeții, grup, siguranță. Un aparat de comunicații criptate prezentat militar sperie o platformă de familie |
 | Link GitHub greșit: „Mqr1ooo/GLYPH” (trei de o) | pagina modelului | https://github.com/Mqr1oo/GLYPH |
 | Lucruri depășite: modul „TACTICAL”, combinațiile de butoane, „GLYPH PRO pe Patreon” | pagina modelului | Textul nou din `model-page.md` |
-| Profil subțire: practic un singur model | profil | 3–5 modele noi bune înainte să reaplici |
+| Codurile de activare ca recompensă. Regulile lor: campaniile sunt **doar pentru fișiere 3D digitale, profiluri și licențe**; produsele fizice și recompensele care nu țin de modele sunt interzise | email, `campaign.md` | Recompense doar fișiere: carcasa în 3 mărimi, testerul, profilurile, ghidul, licența comercială pentru carcase. Firmware-ul și aplicația rămân separate |
 
 ## Ce ai acum în plus față de aprilie (și spui în email)
 
-- **Interes real pe modelul gratuit:** 417 like-uri, 1.430 de salvări (collections) și 32 de recenzii. Asta e exact dovada pe care o cer. Actualizează cifrele în ziua în care trimiți.
+- **Interes real pe modelul gratuit:** 417 like-uri și 1.430 de salvări (collections).
+- **Profilul tău** (verificat pe 6 octombrie): 20 de modele publicate, 31 de profiluri de print, 113 urmăritori, cam 2.600 de descărcări și 2.100 de printuri. Nu e un profil subțire.
 - Videoclipul nou de 60 de secunde, fără afirmații inventate.
 - Ghidul de montaj de 24 de pagini (PDF).
 - Aplicația Android: hărți offline, rute, instalarea firmware-ului prin USB-C fără calculator.
@@ -53,7 +54,7 @@
    - **make-uri:** cere în comentarii 5–10 poze cu GLYPH-uri construite;
    - **Google Play:** pornește testul închis (12 testeri, 14 zile). Testerii îi găsești printre cei care au comentat.
 4. **Un loc unde oamenii spun „vreau”:** o postare pe MakerWorld și pe Reddit (r/BambuLab, r/LoRa, r/hiking) cu „Follow ca să afli când pornește campania”. Numără urmăritorii noi.
-5. **Reaplică după 4–6 săptămâni** cu emailul din `application-email.md`, cu cifrele de atunci.
+5. **Reaplică** cu emailul din `application-email.md`: e gata de trimis, după ce ai reparat pagina modelului (pasul 1). Pașii 2–4 fac a treia încercare mai puternică, dacă va fi nevoie.
 
 ## Ce oferă campania față de modelul gratuit
 
@@ -61,15 +62,16 @@ Modelul GLYPH de acum rămâne gratuit, și e bine: el aduce oamenii. Campania
 trebuie să dea ceva în plus. Ce e deja în `campaign.md`:
 - carcasa în 3 mărimi, cu testerul de potrivire;
 - ghidul de montaj;
-- câte un cod de activare a firmware-ului pentru fiecare GLYPH;
 - licența comercială pentru carcase printate (tier-ul Maker).
+
+`campaign.md` mai pune și câte un cod de activare a firmware-ului la fiecare tier. Regulile MakerWorld permit doar fișiere 3D, profiluri și licențe ca recompense, deci codurile nu pot fi recompense acolo. Emailul nou nu le mai pomenește.
 
 Ca obiective în plus („stretch goals”) poți pune accesorii noi: suporturi, capac de antenă.
 
 **De hotărât de tine:** cum ajunge acum un constructor la firmware?
 - Pagina spune „GLYPH PRO pe Patreon”.
 - Firmware-ul publicat (04.10.26) nu cere încă cod.
-- Planul e câte un cod de activare pentru fiecare GLYPH.
+- Planul e câte un cod de activare pentru fiecare GLYPH, dar nu ca recompensă pe MakerWorld.
 
 Alege o singură variantă și spune același lucru peste tot: pe pagina modelului, pe GitHub, în aplicație și în campanie. Altfel apar recenzii supărate.
 

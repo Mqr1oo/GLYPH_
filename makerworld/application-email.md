@@ -1,59 +1,72 @@
 # Application email to MakerWorld (second application)
 
-Send it yourself to **models@makerworld.com**, from the address you used in
-April, so they can see the first exchange. Do it once the steps in
-`REAPLICARE.md` are done, and put that day's numbers in the [brackets].
-Attach `images/01-cover.jpg` and `images/02-features.jpg`, and link the
-video (it is too big to attach: upload it unlisted to YouTube).
+What MakerWorld asks for (crowdfunding guidelines, last section): an email to
+**models@makerworld.com** with "[Crowdfunding project application]" in the
+subject, a brief introduction to the project, a link to your MakerWorld
+account, and visuals or renders.
 
-Sign with one name, the same as on MakerWorld. Do not put a personal email
-in it.
+Before you send it:
+1. Paste the new title, cover text, description and tags from
+   `model-page.md` into the GLYPH page. They will click the link: the page
+   must not open with Patreon, "military" or the wrong GitHub link.
+2. Send it from the GLYPH account, as a new email (not a reply).
+3. Attach `01-cover.jpg`, `02-features.jpg`, `04-build.jpg` and
+   `05-app.jpg` from `imagini/`.
+4. Attach `GLYPH-promo-web.mp4` from `video/`. It is 27.5 MB, over Gmail's
+   25 MB limit, so Gmail turns it into a Google Drive link by itself. Set
+   that link to "Anyone with the link can view".
+5. If you want, add your first name above "Mqr1o_" in the signature.
+   Numbers checked on 6 October 2026.
 
 ---
 
-**Subject:** [Crowdfunding project application] GLYPH, an off-grid messenger you print and build (second application)
+**To:** models@makerworld.com
+
+**Subject:** [Crowdfunding project application] GLYPH: an off-grid messenger you print and build
 
 Hello MakerWorld team,
 
-In April you replied to my application for GLYPH and suggested I grow my
-profile and show that the community would back it. Thank you, I took that
-advice. Here is where things stand now.
+I'm Mqr1o_ on MakerWorld (https://makerworld.com/en/@mqr1o_). You replied
+to my GLYPH application in April and suggested I look at how successful
+campaigns present themselves. I did, and I would like to apply again with a
+clearer, smaller proposal.
 
-**On MakerWorld**
-- GLYPH, free since 16 April: [417] likes, [1,430] collections and [32]
-  reviews. https://makerworld.com/en/models/2668799-glyph
-- [N] new models since then, including [a case for the LilyGO T3-S3 E-Paper
-  and a strap mount for GLYPH]: [link to your profile]
-- [N] makers have posted their builds.
+**The project.** GLYPH is a pocket messenger for places where phones lose
+signal: mountains, forests, long trails, group trips. A 3D-printed case
+holds a LoRa radio, GPS and an e-ink screen. GLYPHs send text messages,
+positions and SOS alerts straight to each other, with no SIM and no
+servers, and each one passes messages on for the others. There is no
+soldering: the modules plug together with Qwiic cables and the case snaps
+shut.
 
-**What GLYPH is.** A pocket messenger for places where phones lose signal.
-The printed case holds a LoRa radio, GPS and an e-ink screen. GLYPHs send
-messages, positions and SOS alerts straight to each other, with no SIM and
-no servers, and pass messages on for each other. It works on its own with
-three buttons; the phone app adds maps and routes. No soldering: the modules
-plug together with Qwiic cables.
+**On MakerWorld today**
+- The free GLYPH model: 417 likes and 1,430 collections.
+  https://makerworld.com/en/models/2668799-glyph
+- My profile: 20 published models, 31 print profiles, 113 followers,
+  about 2,600 downloads and 2,100 prints.
 
-**Since April**
-- Field tests: [range you measured, e.g. 4.2 km between two hilltops] and
-  [battery life you measured].
-- An Android app that installs GLYPH's firmware over USB-C, with no computer,
-  and works offline. [In closed testing on Google Play with N testers.]
-- A 24-page illustrated build guide.
-- A 60-second video: [link]
+**The campaign.** The free GLYPH model stays free. The campaign would fund
+GLYPH's next version, and every reward is a digital file:
+- the new case in three fit sizes, with a small tester print that tells
+  you which size fits your board, and tested Bambu Lab profiles;
+- a 24-page illustrated build guide, from the first print to the antenna;
+- a commercial licence for printed cases in a limited top tier;
+- as stretch goals, new accessories: a backpack strap mount, a belt clip
+  and an antenna cap.
 
-**The campaign.** The free GLYPH model stays free. The campaign would offer
-the new case in three sizes with a fit tester, the build guide, and a
-firmware activation code for each GLYPH. Higher tiers add more codes and a
-commercial licence for printed cases. Goal: $[1,500] in 30 days, for more
-test units in the field and the Google Play release.
+Backers buy the electronics themselves (about $150–190); the campaign page
+will say so clearly, with the parts list. GLYPH's firmware and Android app
+are separate from the rewards.
 
-**One question.** Each GLYPH needs its own firmware activation code, so
-every backer needs different codes. Can I send them to each backer myself
-after the campaign, for example by message on MakerWorld? If you prefer
-another way, I'll follow it.
+Goal: about $1,500 in 30 days, for filament and test units to prove the
+case sizes and the radio range in the field, and for the Google Play
+release of the app.
+
+I've attached the cover, the features, the build and the app images, and a
+60-second video.
 
 Thank you for your time.
 
 Best regards,
-[Your name]
-Mqr1o_ on MakerWorld
+Mqr1o_
+Designer of GLYPH on MakerWorld
