@@ -1,12 +1,17 @@
 package com.mqr1oo.glyph.watch.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,7 +23,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.wear.compose.material3.AlertDialog
@@ -72,22 +79,21 @@ fun PingScreen() {
         }
         if (s.pingAt == 0L) {
             item {
-                Text(
-                    if (s.stealth) "STEALTH mode: GLYPH's radio is silent."
-                    else "GLYPH asks the team to answer. Each answer says how well it was heard and where they are.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp).transformedHeight(this, spec),
-                )
+                InfoCard {
+                    Text(
+                        if (s.stealth) "STEALTH mode: GLYPH's radio is silent."
+                        else "Ask the team who hears you, and how well.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         if (waiting && s.pongs.isEmpty()) {
             item {
-                Column(
-                    Modifier.fillMaxWidth().transformedHeight(this, spec),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(28.dp))
                     Text("Listening…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
@@ -95,13 +101,15 @@ fun PingScreen() {
         }
         if (!waiting && s.pingAt > 0 && s.pongs.isEmpty()) {
             item {
-                Text(
-                    "Nobody answered. Out of range, or their GLYPH is asleep.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GlyphColors.Warn,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp).transformedHeight(this, spec),
-                )
+                InfoCard {
+                    Text(
+                        "Nobody answered. Out of range, or their GLYPH is asleep.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GlyphColors.Warn,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         items(s.pongs.size) { i ->
@@ -117,10 +125,10 @@ fun PingScreen() {
                     Text(
                         "${p.rssi} dBm · ${String.format(Locale.US, "%.0f", p.snr)} dB" +
                             (mate?.takeIf { it.located }?.let { " · " + formatDistance(it.distM) } ?: ""),
-                        maxLines = 1,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 },
-                label = { Text("${p.name} · ${signalWords(p.rssi, p.snr)}", maxLines = 1) },
+                label = { Text("${p.name} · ${signalWords(p.rssi, p.snr)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
     }
@@ -133,9 +141,7 @@ private fun signalColor(snr: Float) = when {
     else -> GlyphColors.Danger
 }
 
-private val POWER_NAMES = arrayOf("Normal", "Eco", "Stealth", "Repeater")
-
-/** GLYPH itself: what it is, how it is, and the link. */
+/** GLYPH itself: its readings, its team, the route, and the link. */
 @Composable
 fun GlyphScreen(nav: NavHostController) {
     val s = glyphState()
@@ -148,45 +154,96 @@ fun GlyphScreen(nav: NavHostController) {
             ListHeader(
                 modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
                 transformation = SurfaceTransformation(spec),
-            ) { Text(s.name.ifBlank { "GLYPH" }) }
+            ) { Text(s.name.ifBlank { "GLYPH" }, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        val rows = buildList {
-            if (s.battery >= 0) add("Battery" to "${s.battery}%" + if (s.charging) " · charging" else "")
-            add("GPS" to if (s.fix) "${s.sats} satellites" else "No fix · ${s.sats} sat.")
-            if (s.fix) add("Position" to String.format(Locale.US, "%.5f, %.5f", s.lat, s.lon))
-            if (s.team.isNotBlank()) add("Team" to s.team + if (s.secure) " · encrypted" else " · public")
-            add("Mode" to POWER_NAMES.getOrElse(s.powerMode) { "?" })
-            if (s.recording) add("Recording" to "${formatDistance(s.recM.toInt())} · ${formatDuration(s.recS)}")
-            s.route?.let { add("Route" to "${it.name}: ${formatDistance(it.leftM)} of ${formatDistance(it.totalM)} left") }
-            s.env?.let { e ->
-                add("Weather" to String.format(Locale.US, "%.1f °C · %d%% humidity", e.tempC, e.humidity))
-                add("Health" to if (e.health == "OK") "All good" else e.health)
-                add("Card" to if (e.sd) "In" else "None")
-                add("Running" to formatDuration(e.uptimeS))
-            }
-            if (s.version.isNotBlank()) add("Firmware" to s.version)
-            add("Link" to when (s.link) {
-                Link.ONLINE -> "Linked"
-                Link.WAITING -> "Waiting for GLYPH"
-                Link.CONNECTING -> "Linking…"
-                Link.PAIRING -> "Pairing"
-                Link.OUTDATED -> "Needs a firmware update"
-                Link.FORGOTTEN -> "GLYPH forgot this watch"
-                Link.PAIR_FAILED -> "Pairing failed"
-                Link.OFF -> "Off"
-            })
-        }
-        items(rows.size) { i ->
-            val (k, v) = rows[i]
-            // No morphing: two lines of text squeezed at the edges run into the next row.
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 3.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(k, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(v, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        if (Glyph.demo && Demo.badge) item { Pill("DEMO", GlyphColors.Warn, Modifier.padding(bottom = 4.dp)) }
+
+        // The readings, big
+        item {
+            TileRow {
+                StatTile(if (s.battery >= 0) "${s.battery}%" else "–", if (s.charging) "Charging" else "Battery", GlyphColors.Ok) {
+                    BatteryIcon(s.battery, s.charging, it.size(width = 22.dp, height = 12.dp))
+                }
+                StatTile(if (s.fix) "${s.sats}" else "–", if (s.fix) "Satellites" else "No fix", if (s.fix) GlyphColors.Ok else GlyphColors.Warn) {
+                    Icon(Icons.Filled.LocationOn, contentDescription = null, tint = if (s.fix) GlyphColors.Ok else GlyphColors.Warn, modifier = it)
+                }
             }
         }
+        s.env?.let { e ->
+            item {
+                TileRow(Modifier.padding(top = 6.dp)) {
+                    StatTile(String.format(Locale.US, "%.1f°", e.tempC), "Temp", GlyphColors.Warn) { ThermoIcon(GlyphColors.Warn, it) }
+                    StatTile("${e.humidity}%", "Humidity", GlyphColors.Teal) { DropIcon(GlyphColors.Teal, it) }
+                }
+            }
+        }
+
+        // The team
+        if (s.team.isNotBlank()) {
+            item {
+                InfoCard(Modifier.padding(top = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconDisc(if (s.secure) GlyphColors.Ok else GlyphColors.Warn, size = 28) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = if (s.secure) GlyphColors.Ok else GlyphColors.Warn, modifier = it)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(s.team, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                (if (s.secure) "Encrypted" else "Public") + if (s.powerMode != 0) " · " + modeName(s.powerMode) else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        s.route?.let { r -> item { RouteCard(r.name, r.leftM, r.totalM, r.offM) } }
+
+        if (s.recording) {
+            item {
+                InfoCard(Modifier.padding(top = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RecDot()
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text("Recording", style = MaterialTheme.typography.labelMedium, color = GlyphColors.Danger)
+                            Text(
+                                formatDistance(s.recM.toInt()),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                            )
+                            Text(
+                                formatDuration(s.recS),
+                                style = MaterialTheme.typography.bodyExtraSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // The device
+        item {
+            InfoCard(Modifier.padding(top = 6.dp)) {
+                if (s.fix) {
+                    InfoRow("Position", String.format(Locale.US, "%.5f, %.5f", s.lat, s.lon), stacked = true)
+                }
+                s.env?.let { e ->
+                    InfoRow("Health", if (e.health == "OK") "All good" else e.health, if (e.health == "OK") GlyphColors.Label2 else GlyphColors.Warn)
+                    InfoRow("Card", if (e.sd) "In" else "None")
+                    InfoRow("Running", formatDuration(e.uptimeS))
+                }
+                if (s.version.isNotBlank()) InfoRow("Firmware", s.version)
+                InfoRow("Link", linkWords(s.link), linkColor(s.link))
+            }
+        }
+
         if (Glyph.demo) {
             item {
                 Button(
@@ -194,41 +251,42 @@ fun GlyphScreen(nav: NavHostController) {
                         Demo.stop()
                         nav.navigate("connect") { popUpTo(0) }
                     },
-                    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).transformedHeight(this, spec),
                     transformation = SurfaceTransformation(spec),
                     colors = ButtonDefaults.filledTonalButtonColors(),
                     icon = { Icon(Icons.Filled.Close, contentDescription = null) },
-                    secondaryLabel = { Text("Find a real GLYPH", maxLines = 1) },
-                    label = { Text("Leave the demo") },
+                    label = { Text("Leave the demo", maxLines = 1) },
                 )
             }
-        } else item {
-            Button(
-                onClick = { Glyph.retry() },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                icon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
-                label = { Text("Link again") },
-            )
-        }
-        if (!Glyph.demo) item {
-            Button(
-                onClick = { confirmForget = true },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.outlinedButtonColors(),
-                border = ButtonDefaults.outlinedButtonBorder(enabled = true),
-                icon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = GlyphColors.Danger) },
-                label = { Text("Forget this GLYPH") },
-            )
+        } else {
+            item {
+                Button(
+                    onClick = { Glyph.retry() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).transformedHeight(this, spec),
+                    transformation = SurfaceTransformation(spec),
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    icon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                    label = { Text("Link again", maxLines = 1) },
+                )
+            }
+            item {
+                Button(
+                    onClick = { confirmForget = true },
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                    transformation = SurfaceTransformation(spec),
+                    colors = ButtonDefaults.outlinedButtonColors(),
+                    border = ButtonDefaults.outlinedButtonBorder(enabled = true),
+                    icon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = GlyphColors.Danger) },
+                    label = { Text("Forget GLYPH", maxLines = 1) },
+                )
+            }
         }
         item {
             Text(
                 "GLYPH Watch $appVersion",
                 style = MaterialTheme.typography.bodyExtraSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp).transformedHeight(this, spec),
+                modifier = Modifier.padding(top = 6.dp),
             )
         }
     }
@@ -251,4 +309,15 @@ fun GlyphScreen(nav: NavHostController) {
             }
         },
     )
+}
+
+fun linkWords(link: Link) = when (link) {
+    Link.ONLINE -> "Linked"
+    Link.WAITING -> "Waiting"
+    Link.CONNECTING -> "Linking…"
+    Link.PAIRING -> "Pairing"
+    Link.OUTDATED -> "Update GLYPH"
+    Link.FORGOTTEN -> "Forgotten"
+    Link.PAIR_FAILED -> "Pairing failed"
+    Link.OFF -> "Off"
 }

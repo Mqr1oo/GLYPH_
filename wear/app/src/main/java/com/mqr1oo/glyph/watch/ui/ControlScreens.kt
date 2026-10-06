@@ -4,6 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.wear.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,14 +38,28 @@ import com.mqr1oo.glyph.watch.formatDuration
 import kotlinx.coroutines.delay
 
 private val MODES = listOf(
-    "Normal" to "Everything on",
-    "Eco" to "Longer battery",
-    "Stealth" to "Radio silent",
-    "Repeater" to "Relays the team",
+    "Normal" to "All on",
+    "Eco" to "Saver",
+    "Stealth" to "Silent",
+    "Repeater" to "Relay",
 )
 
 // GLYPH's pages, by the number its own shortcuts use.
-private val PAGES = listOf(1 to "Map", 2 to "Messenger", 3 to "Clock", 4 to "Team", 5 to "Power", 7 to "Books")
+private val PAGES = listOf(
+    Triple(1, "Map", GlyphColors.Accent), Triple(2, "Messages", GlyphColors.Teal),
+    Triple(3, "Clock", GlyphColors.Warn), Triple(4, "Team", GlyphColors.Ok),
+    Triple(5, "Power", GlyphColors.Danger), Triple(7, "Books", Color(0xFFBF5AF2)),
+)
+
+@Composable
+private fun pageIcon(page: Int, tint: Color, modifier: Modifier) = when (page) {
+    1 -> Icon(Icons.Filled.Place, contentDescription = null, tint = tint, modifier = modifier)
+    2 -> Icon(Icons.Filled.Email, contentDescription = null, tint = tint, modifier = modifier)
+    3 -> Icon(Icons.Filled.DateRange, contentDescription = null, tint = tint, modifier = modifier)
+    4 -> RadarIcon(tint, modifier)
+    5 -> BatteryIcon(80, false, modifier)
+    else -> BookIcon(tint, modifier)
+}
 
 /** What the phone app can change on GLYPH, from the wrist. */
 @Composable
@@ -65,13 +86,15 @@ fun ControlsScreen() {
         }
         if (!online) {
             item {
-                Text(
-                    if (s.locked) "Activate GLYPH from the phone app first." else "GLYPH is not linked.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = GlyphColors.Warn,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp).transformedHeight(this, spec),
-                )
+                InfoCard {
+                    Text(
+                        if (s.locked) "Activate GLYPH from the phone app first." else "GLYPH is not linked.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GlyphColors.Warn,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
 
@@ -82,7 +105,7 @@ fun ControlsScreen() {
                 enabled = online,
                 modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
                 transformation = SurfaceTransformation(spec),
-                secondaryLabel = { Text(if (s.secure) "Only the team reads" else "Anyone can read", maxLines = 1) },
+                secondaryLabel = { Text(if (s.secure) "Team only" else "Public", maxLines = 1) },
                 label = { Text("Encryption") },
             )
         }
@@ -100,11 +123,11 @@ fun ControlsScreen() {
                 secondaryLabel = {
                     Text(
                         when {
-                            s.recording -> "${formatDistance(s.recM.toInt())} · ${formatDuration(s.recS)}"
+                            s.recording -> formatDistance(s.recM.toInt())
                             rec -> "Starting…"
-                            else -> "Track to the card"
+                            else -> "To the card"
                         },
-                        maxLines = 1,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 },
                 label = { Text("Record track") },
@@ -117,17 +140,17 @@ fun ControlsScreen() {
                 transformation = SurfaceTransformation(spec),
             ) { Text("Mode", style = MaterialTheme.typography.titleSmall) }
         }
-        items(MODES.size) { i ->
-            val (name, what) = MODES[i]
-            RadioButton(
-                selected = s.powerMode == i,
-                onSelect = { if (s.powerMode != i) Glyph.setPower(i) },
-                enabled = online,
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                secondaryLabel = { Text(what, maxLines = 1) },
-                label = { Text(name) },
-            )
+        for (row in 0..1) {
+            item {
+                TileRow(if (row == 1) Modifier.padding(top = 6.dp) else Modifier) {
+                    for (i in row * 2..row * 2 + 1) {
+                        val (name, what) = MODES[i]
+                        ChoiceTile(name, what, selected = s.powerMode == i, enabled = online) {
+                            if (s.powerMode != i) Glyph.setPower(i)
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -157,7 +180,8 @@ fun ControlsScreen() {
                 "Tap to press, hold to hold.",
                 style = MaterialTheme.typography.bodyExtraSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.transformedHeight(this, spec),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             )
         }
 
@@ -167,16 +191,15 @@ fun ControlsScreen() {
                 transformation = SurfaceTransformation(spec),
             ) { Text("Show on GLYPH", style = MaterialTheme.typography.titleSmall) }
         }
-        items(PAGES.size) { i ->
-            val (page, name) = PAGES[i]
-            Button(
-                onClick = { Glyph.goTo(page) },
-                enabled = online,
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                label = { Text(name) },
-            )
+        for (row in 0 until PAGES.size / 2) {
+            item {
+                TileRow(if (row > 0) Modifier.padding(top = 6.dp) else Modifier) {
+                    for (i in row * 2..row * 2 + 1) {
+                        val (page, name, tint) = PAGES[i]
+                        NavTile(name, null, tint, onClick = { Glyph.goTo(page) }, enabled = online) { pageIcon(page, tint, it) }
+                    }
+                }
+            }
         }
     }
 }

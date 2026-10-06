@@ -1,10 +1,13 @@
 package com.mqr1oo.glyph.watch.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -12,37 +15,35 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.Card
-import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.LinearProgressIndicator
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
+import com.mqr1oo.glyph.watch.Demo
 import com.mqr1oo.glyph.watch.Glyph
 import com.mqr1oo.glyph.watch.GlyphState
-import com.mqr1oo.glyph.watch.Kind
 import com.mqr1oo.glyph.watch.Link
 import com.mqr1oo.glyph.watch.formatDistance
 
@@ -78,31 +79,13 @@ fun HomeScreen(nav: NavHostController) {
             }
         }
 
-        if (Glyph.demo) {
-            item {
-                Text(
-                    "Demo: a sample team. Leave it in Status.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GlyphColors.Warn,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 18.dp).transformedHeight(this, spec),
-                )
-            }
-        }
+        if (Glyph.demo && Demo.badge) item { Pill("DEMO", GlyphColors.Warn, Modifier.padding(bottom = 4.dp)) }
 
-        if (!online) {
-            item {
-                LinkCard(s, Modifier.fillMaxWidth().transformedHeight(this, spec), SurfaceTransformation(spec), nav)
-            }
-        }
+        if (!online) item { LinkCard(s, nav) }
 
         if (s.locked) {
             item {
-                Card(
-                    onClick = {},
-                    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                    transformation = SurfaceTransformation(spec),
-                ) {
+                InfoCard {
                     Text("Not activated", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "Open the GLYPH app on your phone once to activate it.",
@@ -115,6 +98,7 @@ fun HomeScreen(nav: NavHostController) {
 
         if (lastSos != null) {
             item {
+                val mate = s.mates.firstOrNull { it.name == lastSos.sender }
                 Button(
                     onClick = { nav.navigate("sos-alert") },
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
@@ -127,120 +111,61 @@ fun HomeScreen(nav: NavHostController) {
                     ),
                     icon = { Icon(Icons.Filled.Warning, contentDescription = null) },
                     secondaryLabel = {
-                        val mate = s.mates.firstOrNull { it.name == lastSos.sender }
-                        Text(
-                            if (mate?.located == true) "${formatDistance(mate.distM)} away · ${lastSos.time}" else lastSos.time,
-                            maxLines = 1,
-                        )
+                        Text(if (mate?.located == true) "${formatDistance(mate.distM)} away" else lastSos.time, maxLines = 1)
                     },
-                    label = { Text("${lastSos.sender.ifBlank { "A teammate" }} SOS", maxLines = 1) },
+                    label = { Text("${lastSos.sender.ifBlank { "Teammate" }} SOS", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
         }
 
-        if (online && s.ready) {
-            item {
-                StatusCard(s, Modifier.fillMaxWidth().transformedHeight(this, spec), SurfaceTransformation(spec)) {
-                    nav.navigate("glyph")
+        if (online && s.ready) item { Glance(s) { nav.navigate("glyph") } }
+
+        s.route?.let { r -> item { RouteCard(r.name, r.leftM, r.totalM, r.offM) { nav.navigate("glyph") } } }
+
+        item {
+            val nearest = s.nearest
+            TileRow {
+                NavTile(
+                    "Team",
+                    when {
+                        nearest != null -> "${nearest.name} ${formatDistance(nearest.distM)}"
+                        s.mates.isNotEmpty() -> "${s.mates.size} heard"
+                        else -> "No one yet"
+                    },
+                    GlyphColors.Accent, onClick = { nav.navigate("team") },
+                ) { RadarIcon(GlyphColors.Accent, it) }
+                NavTile(
+                    "Messages",
+                    if (s.unread > 0) "${s.unread} new" else "${s.messages.size}",
+                    GlyphColors.Teal, onClick = { nav.navigate("messages") }, dot = s.unread > 0,
+                ) { Icon(Icons.Filled.Email, contentDescription = null, tint = GlyphColors.Teal, modifier = it) }
+            }
+        }
+        item {
+            TileRow(Modifier.padding(top = 6.dp)) {
+                NavTile("Ping", "Who hears me", GlyphColors.Ok, onClick = { nav.navigate("ping") }) {
+                    PingIcon(GlyphColors.Ok, it)
+                }
+                NavTile("Controls", modeName(s.powerMode), GlyphColors.Warn, onClick = { nav.navigate("controls") }) {
+                    KeysIcon(GlyphColors.Warn, it)
+                }
+            }
+        }
+        item {
+            TileRow(Modifier.padding(top = 6.dp)) {
+                NavTile("Books", "Read along", Color(0xFFBF5AF2), onClick = { nav.navigate("books") }) {
+                    BookIcon(Color(0xFFBF5AF2), it)
+                }
+                NavTile("Status", if (s.battery >= 0) "${s.battery}%" else "GLYPH", GlyphColors.Label2, onClick = { nav.navigate("glyph") }) {
+                    Icon(Icons.Filled.Info, contentDescription = null, tint = GlyphColors.Label2, modifier = it)
                 }
             }
         }
 
         item {
-            val nearest = s.nearest
-            Button(
-                onClick = { nav.navigate("team") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                icon = { RadarIcon(MaterialTheme.colorScheme.primary, Modifier.size(22.dp)) },
-                secondaryLabel = {
-                    Text(
-                        when {
-                            s.mates.isEmpty() -> "No one heard yet"
-                            nearest != null -> "${nearest.name} ${formatDistance(nearest.distM)}" +
-                                if (s.mates.size > 1) " · +${s.mates.size - 1}" else ""
-                            else -> "${s.mates.size} heard, no position"
-                        },
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                label = { Text("Team") },
-            )
-        }
-
-        item {
-            val last = s.messages.lastOrNull()
-            Button(
-                onClick = { nav.navigate("messages") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                icon = {
-                    Box {
-                        Icon(Icons.Filled.Email, contentDescription = null)
-                        if (s.unread > 0) {
-                            Box(
-                                Modifier.align(Alignment.TopEnd).size(9.dp).clip(CircleShape)
-                                    .background(GlyphColors.Danger),
-                            )
-                        }
-                    }
-                },
-                secondaryLabel = {
-                    Text(
-                        when {
-                            s.unread > 0 -> "${s.unread} new"
-                            last != null -> last.text
-                            else -> "Nothing yet"
-                        },
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                label = { Text("Messages") },
-            )
-        }
-
-        s.route?.let { r ->
-            item {
-                Button(
-                    onClick = { nav.navigate("glyph") },
-                    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                    transformation = SurfaceTransformation(spec),
-                    colors = ButtonDefaults.filledTonalButtonColors(),
-                    icon = {
-                        Icon(
-                            Icons.Filled.Place, contentDescription = null,
-                            tint = if (r.offM >= 50) GlyphColors.Warn else MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    secondaryLabel = {
-                        Text(
-                            if (r.offM >= 50) "${formatDistance(r.offM)} off route" else r.name,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    label = { Text("${formatDistance(r.leftM)} left") },
-                )
-            }
-        }
-
-        item {
-            Button(
-                onClick = { nav.navigate("ping") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                icon = { PingIcon(MaterialTheme.colorScheme.secondary, Modifier.size(22.dp)) },
-                secondaryLabel = { Text("Ping the team", maxLines = 1) },
-                label = { Text("Who hears me?") },
-            )
-        }
-
-        item {
             Button(
                 onClick = { nav.navigate("sos") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).transformedHeight(this, spec),
                 transformation = SurfaceTransformation(spec),
                 colors = if (s.sos != 0) ButtonDefaults.buttonColors(
                     containerColor = GlyphColors.Danger, contentColor = Color.White,
@@ -256,45 +181,11 @@ fun HomeScreen(nav: NavHostController) {
                 label = { Text("SOS") },
             )
         }
-
-        item {
-            Button(
-                onClick = { nav.navigate("controls") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                icon = { KeysIcon(MaterialTheme.colorScheme.primary, Modifier.size(22.dp)) },
-                secondaryLabel = { Text("Mode, buttons, pages", maxLines = 1) },
-                label = { Text("Controls") },
-            )
-        }
-
-        item {
-            Button(
-                onClick = { nav.navigate("books") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.filledTonalButtonColors(),
-                icon = { BookIcon(MaterialTheme.colorScheme.primary, Modifier.size(22.dp)) },
-                secondaryLabel = { Text("Read with GLYPH", maxLines = 1) },
-                label = { Text("Books") },
-            )
-        }
-
-        item {
-            Button(
-                onClick = { nav.navigate("glyph") },
-                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                transformation = SurfaceTransformation(spec),
-                colors = ButtonDefaults.outlinedButtonColors(),
-                border = ButtonDefaults.outlinedButtonBorder(enabled = true),
-                icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                label = { Text("Status") },
-                secondaryLabel = { Text("Sensors and link", maxLines = 1) },
-            )
-        }
     }
 }
+
+private val MODE_NAMES = arrayOf("Normal", "Eco", "Stealth", "Repeater")
+fun modeName(mode: Int) = MODE_NAMES.getOrElse(mode) { "?" }
 
 fun linkColor(link: Link): Color = when (link) {
     Link.ONLINE -> GlyphColors.Ok
@@ -303,38 +194,21 @@ fun linkColor(link: Link): Color = when (link) {
     Link.OFF -> Color(0xFF8E8E93)
 }
 
-/** Battery, satellites and the team's mode, in one glance. */
+/** Battery, satellites and the team, at a glance. */
 @Composable
-private fun StatusCard(
-    s: GlyphState,
-    modifier: Modifier,
-    transformation: SurfaceTransformation,
-    onClick: () -> Unit,
-) {
-    Card(
-        onClick = onClick,
-        modifier = modifier,
-        transformation = transformation,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BatteryIcon(s.battery, s.charging, Modifier.size(width = 20.dp, height = 12.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (s.battery >= 0) "${s.battery}%" else "–", style = MaterialTheme.typography.labelMedium)
+private fun Glance(s: GlyphState, onClick: () -> Unit) {
+    InfoCard(onClick = onClick) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            GlanceValue(if (s.battery >= 0) "${s.battery}%" else "–") {
+                BatteryIcon(s.battery, s.charging, Modifier.size(width = 20.dp, height = 11.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            GlanceValue(if (s.fix) "${s.sats}" else "–") {
                 Icon(
-                    Icons.Filled.LocationOn, contentDescription = null, modifier = Modifier.size(14.dp),
+                    Icons.Filled.LocationOn, contentDescription = "Satellites", modifier = Modifier.size(15.dp),
                     tint = if (s.fix) GlyphColors.Ok else GlyphColors.Warn,
                 )
-                Spacer(Modifier.width(2.dp))
-                Text(if (s.fix) "${s.sats}" else "No fix", style = MaterialTheme.typography.labelMedium)
             }
+            GlanceValue("${s.mates.size}") { RadarIcon(GlyphColors.Accent, Modifier.size(15.dp)) }
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -342,12 +216,12 @@ private fun StatusCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(12.dp),
+                Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(11.dp),
                 tint = if (s.secure) GlyphColors.Ok else GlyphColors.Warn,
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                (if (s.secure) "" else "Public · ") + s.team.ifBlank { "Team" } + when {
+                s.team.ifBlank { "Team" } + when {
                     s.stealth -> " · STEALTH"
                     s.repeater -> " · REPEATER"
                     s.recording -> " · REC"
@@ -361,9 +235,42 @@ private fun StatusCard(
     }
 }
 
+@Composable
+private fun GlanceValue(value: String, icon: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.height(16.dp), contentAlignment = Alignment.Center) { icon() }
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+    }
+}
+
+/** The route: what is left, as a bar, and a warning when off it. */
+@Composable
+fun RouteCard(name: String, leftM: Int, totalM: Int, offM: Int, onClick: (() -> Unit)? = null) {
+    InfoCard(modifier = Modifier.padding(top = 6.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(14.dp),
+                tint = if (offM >= 50) GlyphColors.Warn else GlyphColors.Accent,
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        LinearProgressIndicator(
+            progress = { if (totalM > 0) (1f - leftM.toFloat() / totalM).coerceIn(0f, 1f) else 0f },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        )
+        Text(
+            if (offM >= 50) "${formatDistance(offM)} off route" else "${formatDistance(leftM)} left",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (offM >= 50) GlyphColors.Warn else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** What the link is doing when it is not simply up, and what to do about it. */
 @Composable
-private fun LinkCard(s: GlyphState, modifier: Modifier, transformation: SurfaceTransformation, nav: NavHostController) {
+private fun LinkCard(s: GlyphState, nav: NavHostController) {
     val (title, text) = when (s.link) {
         Link.PAIRING -> "Pairing" to "Type the 6-digit code shown on GLYPH."
         Link.CONNECTING -> "Linking…" to "Keep GLYPH close."
@@ -373,16 +280,13 @@ private fun LinkCard(s: GlyphState, modifier: Modifier, transformation: SurfaceT
         Link.PAIR_FAILED -> "Pairing failed" to "Wrong code, or it took too long."
         else -> "Not linked" to "Tap to find your GLYPH."
     }
-    Card(
+    InfoCard(
         onClick = {
             when (s.link) {
                 Link.FORGOTTEN, Link.OFF -> nav.navigate("glyph")
                 else -> Glyph.retry()
             }
         },
-        modifier = modifier,
-        transformation = transformation,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = linkColor(s.link), modifier = Modifier.weight(1f))

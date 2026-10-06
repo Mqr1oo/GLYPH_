@@ -14,6 +14,9 @@ object Demo {
     private var secure = true
     private var page = 0
 
+    /** Home and Status say DEMO; screenshots for the store turn it off. */
+    var badge = true
+
     fun start() {
         if (Glyph.demo) return
         power = 0

@@ -137,7 +137,7 @@ fun ReaderScreen() {
                 Text(
                     paragraphs[i],
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 3.dp),
                 )
             }
         }

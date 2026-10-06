@@ -1,6 +1,7 @@
 package com.mqr1oo.glyph.watch.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -220,5 +221,46 @@ fun KeysIcon(color: Color, modifier: Modifier = Modifier) {
             val c = Offset(size.width * (0.2f + i * 0.3f), size.height * 0.5f)
             if (i == 1) drawCircle(color, r, c) else drawCircle(color, r, c, style = Stroke(r * 0.55f))
         }
+    }
+}
+
+/** A thermometer. */
+@Composable
+fun ThermoIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(size.minDimension * 0.11f, cap = StrokeCap.Round)
+        drawLine(color, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.5f, h * 0.62f), stroke.width * 2.2f, StrokeCap.Round)
+        drawLine(Color.Black, Offset(w * 0.5f, h * 0.12f), Offset(w * 0.5f, h * 0.62f), stroke.width, StrokeCap.Round)
+        drawCircle(color, size.minDimension * 0.2f, Offset(w * 0.5f, h * 0.74f))
+        drawLine(color, Offset(w * 0.5f, h * 0.4f), Offset(w * 0.5f, h * 0.74f), stroke.width, StrokeCap.Round)
+    }
+}
+
+/** A drop of water. */
+@Composable
+fun DropIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val drop = Path().apply {
+            moveTo(w * 0.5f, h * 0.08f)
+            cubicTo(w * 0.5f, h * 0.08f, w * 0.16f, h * 0.48f, w * 0.16f, h * 0.64f)
+            cubicTo(w * 0.16f, h * 0.84f, w * 0.32f, h * 0.94f, w * 0.5f, h * 0.94f)
+            cubicTo(w * 0.68f, h * 0.94f, w * 0.84f, h * 0.84f, w * 0.84f, h * 0.64f)
+            cubicTo(w * 0.84f, h * 0.48f, w * 0.5f, h * 0.08f, w * 0.5f, h * 0.08f)
+            close()
+        }
+        drawPath(drop, color)
+    }
+}
+
+/** The recording dot, with a ring. */
+@Composable
+fun RecDot(modifier: Modifier = Modifier.size(22.dp)) {
+    Canvas(modifier) {
+        drawCircle(GlyphColors.Danger.copy(alpha = 0.25f), size.minDimension / 2f)
+        drawCircle(GlyphColors.Danger, size.minDimension * 0.27f)
     }
 }

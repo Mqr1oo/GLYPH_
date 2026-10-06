@@ -9,6 +9,11 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.CompactButton
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
@@ -105,25 +111,23 @@ fun ConnectScreen(onLinked: () -> Unit) {
         if (chosen != null && s.link == Link.ONLINE) onLinked()
     }
 
-    GlyphList(
-        edgeButton = {
-            EdgeButton(
-                onClick = { search() },
-                buttonSize = EdgeButtonSize.Medium,
-                enabled = !scanning && (chosen == null || s.link in setOf(Link.PAIR_FAILED, Link.OUTDATED, Link.FORGOTTEN, Link.OFF)),
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(if (found.isEmpty()) " Find GLYPH" else " Search again")
-            }
-        },
-    ) { spec ->
+    val canSearch = !scanning && (chosen == null || s.link in setOf(Link.PAIR_FAILED, Link.OUTDATED, Link.FORGOTTEN, Link.OFF))
+
+    // The search is a plain button in the list rather than an edge button:
+    // on a small watch an edge button stays folded until the list is
+    // scrolled to its end, and this screen's main action must show at once.
+    GlyphList { spec ->
         item {
-            Column(
-                Modifier.fillMaxWidth().padding(top = 6.dp).transformedHeight(this, spec),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            // Plain text does not morph at the edges: squeezed, it would run
+            // into the next line.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(64.dp))
-                Text("GLYPH Watch", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("GLYPH Watch", style = MaterialTheme.typography.titleMedium, maxLines = 1)
             }
         }
 
@@ -139,7 +143,7 @@ fun ConnectScreen(onLinked: () -> Unit) {
                 else -> null
             }
             scanning && found.isEmpty() -> "Looking for GLYPH…"
-            !scanning && found.isEmpty() -> "Turn GLYPH on, keep it close, and search."
+            !scanning && found.isEmpty() -> "Turn GLYPH on and keep it close."
             else -> null
         }
         if (status != null) {
@@ -150,13 +154,25 @@ fun ConnectScreen(onLinked: () -> Unit) {
                     color = if (chosen != null && s.link in setOf(Link.OUTDATED, Link.PAIR_FAILED, Link.FORGOTTEN)) GlyphColors.Warn
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp).transformedHeight(this, spec),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
         }
         if ((scanning && found.isEmpty()) || (chosen != null && s.link in setOf(Link.CONNECTING, Link.PAIRING, Link.WAITING))) {
             item {
                 CircularProgressIndicator(Modifier.size(30.dp).transformedHeight(this, spec))
+            }
+        }
+        if (chosen == null || canSearch) {
+            item {
+                Button(
+                    onClick = { search() },
+                    enabled = canSearch,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp).transformedHeight(this, spec),
+                    transformation = SurfaceTransformation(spec),
+                    icon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    label = { Text(if (found.isEmpty()) "Find GLYPH" else "Search again", maxLines = 1) },
+                )
             }
         }
         if (chosen == null) {
@@ -182,20 +198,20 @@ fun ConnectScreen(onLinked: () -> Unit) {
                     label = { Text("GLYPH") },
                 )
             }
+            // A small, single-line way in without a GLYPH, under the search.
             item {
-                Button(
-                    onClick = {
-                        scanning = false
-                        Demo.start()
-                        onLinked()
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).transformedHeight(this, spec),
-                    transformation = SurfaceTransformation(spec),
-                    colors = ButtonDefaults.outlinedButtonColors(),
-                    border = ButtonDefaults.outlinedButtonBorder(enabled = true),
-                    secondaryLabel = { Text("A sample team, nothing is sent", maxLines = 2) },
-                    label = { Text("Try without GLYPH") },
-                )
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    CompactButton(
+                        onClick = {
+                            scanning = false
+                            Demo.start()
+                            onLinked()
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(),
+                        border = ButtonDefaults.outlinedButtonBorder(enabled = true),
+                        label = { Text("Try the demo", maxLines = 1) },
+                    )
+                }
             }
         }
     }
