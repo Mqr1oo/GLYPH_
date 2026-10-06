@@ -2597,6 +2597,22 @@ function creditRouters() {
         + ' · <a href="https://project-osrm.org/">OSRM</a>');
 }
 
+// A route found between two places is named after them, "Brasov - Sinaia":
+// that is the name GLYPH shows and keeps. A name the user typed stays.
+const DEFAULT_ROUTE_NAMES = ['', 'My_Route', 'My Route', 'GLYPH Route'];
+let autoRouteName = '';
+
+function nameRouteAfter(a, b) {
+    const field = document.getElementById('filename');
+    if (!field) return;
+    const now = field.value.trim();
+    if (!DEFAULT_ROUTE_NAMES.includes(now) && now !== autoRouteName) return;
+    const plain = t => t.split(',')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/['\u2019`]/g, ' ').replace(/\s+/g, ' ').trim();
+    autoRouteName = (plain(a) + ' - ' + plain(b)).slice(0, 36);
+    field.value = autoRouteName;
+}
+
 async function calculateRoute() {
     if (routing) return;
     const a = document.getElementById('start-location').value.trim();
@@ -2623,8 +2639,11 @@ async function calculateRoute() {
             return;
         }
         const from = L.latLng(sc.lat, sc.lng), to = L.latLng(ec.lat, ec.lng);
-        const summary = () => showRouteSummary(a.split(',')[0] + ' → ' + b.split(',')[0] + ' · '
-            + { foot: 'On foot', bike: 'Bike', car: 'Car' }[routeProfile]);
+        const summary = () => {
+            showRouteSummary(a.split(',')[0] + ' → ' + b.split(',')[0] + ' · '
+                + { foot: 'On foot', bike: 'Bike', car: 'Car' }[routeProfile]);
+            nameRouteAfter(a, b);
+        };
         const straight = why => {
             summary();
             showRoute([from, to]);
