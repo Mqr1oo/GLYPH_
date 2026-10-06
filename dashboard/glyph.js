@@ -379,6 +379,11 @@ function parseMessage(rawText) {
         }
     }
 
+    // An SOS heard on the radio: "SOS TOM SOS! LAT:.. LON:..". The name is
+    // the word after the first "SOS", not everything up to the first colon.
+    const sos = !isSys && messageText.match(/^SOS\s+(\S+)\s+(SOS!.*)$/);
+    if (sos) return { isSys: false, username: sos[1], messageText: sos[2], prefix, isSos: true };
+
     if (!isSys && messageText.includes(':')) {
         let firstColon = messageText.indexOf(':');
         username = messageText.substring(0, firstColon).trim();
@@ -639,7 +644,6 @@ function handleIncomingData(event) {
     appendMsg(val, 'rx');
     logEvent('rx', val);
     feedTrip('rx');
-    maybePinFromMessage(val);
 
     if (navigator.vibrate) navigator.vibrate(200);
     notifyIncoming(val);
@@ -673,8 +677,8 @@ function appendMsg(text, type, opts) {
             div.className = 'msg rx sys-alert';
             div.innerHTML = `<span class="msg-username">[SYS]</span>${escapeHtml(parsed.messageText)}`;
         } else {
-            div.className = 'msg rx';
-            let displayName = parsed.username;
+            div.className = 'msg rx' + (parsed.isSos ? ' sos' : '');
+            let displayName = parsed.isSos ? parsed.username + ' · SOS' : parsed.username;
             if (parsed.prefix) {
                 displayName = `[${parsed.prefix}] ${displayName}`;
             }
@@ -694,6 +698,18 @@ function appendMsg(text, type, opts) {
                          : opts.status === 'unknown' ? 'no confirmation'
                          : 'sending…';
             div.appendChild(st);
+        }
+    }
+
+    if (!div.classList.contains('sys-alert')) {
+        const place = notePlace(text, type, opts.ts, !opts.restored);
+        if (place) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'msg-place';
+            b.innerHTML = PLACE_ICON_SVG + '<span>Show on map</span>';
+            b.onclick = () => showPlace(place);
+            div.insertBefore(b, div.querySelector('.msg-status'));
         }
     }
 
@@ -1474,6 +1490,8 @@ function initMapIfNeeded() {
 
     map.getContainer().style.cursor = 'crosshair';
 
+    drawAllPlaces();
+
     // Daca aparatul are deja fix, pornim de acolo - e locul care te intereseaza.
     if (lastDeviceFix) {
         updateDeviceMarker(lastDeviceFix.lat, lastDeviceFix.lng);
@@ -2156,42 +2174,123 @@ function clearTeammates() {
     });
 }
 
-/* ---------- puncte trimise si primite prin radio ---------- */
+/* ---------- places in messages, on the map ---------- */
+// Every message that carries a position becomes a pin: one typed, the "Send
+// position" chip, a long press on the map, a teammate's SOS. The pins live in
+// msgPlaces, not only on the map: a position that arrived before the map was
+// first opened used to be dropped (the map did not exist yet). They are
+// rebuilt from the saved conversation when the app starts, and each message
+// with a position gets a "Show on map" button.
+const MAX_PLACES = 60;
+const msgPlaces = [];
+
+// The position written in a message, in the forms GLYPH and people use:
+// "46.92341,26.36122", "LAT:46.92341 LON:26.36122" (an SOS),
+// "46.9234N 26.3612E", geo:46.9,26.3 and map links (?q=46.9,26.3, @46.9,26.3).
+function findPosition(text) {
+    const t = String(text);
+    const forms = [
+        [/LAT\s*[:=]?\s*(-?\d{1,2}(?:\.\d+)?)[\s,;|]*LON\s*[:=]?\s*(-?\d{1,3}(?:\.\d+)?)/i, false],
+        [/(?:geo:|[?&](?:q|ll|query)=|@)(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/i, false],
+        [/(?<![\d.])(\d{1,2}\.\d{2,})\s*°?\s*([NS])[\s,;]+(\d{1,3}\.\d{2,})\s*°?\s*([EW])\b/i, true],
+        [/(?<![\d.])(-?\d{1,2}\.\d{3,})\s*[,;]\s*(-?\d{1,3}\.\d{3,})(?![\d.])/, false],
+    ];
+    for (const [re, hemi] of forms) {
+        const m = t.match(re);
+        if (!m) continue;
+        const lat = hemi ? parseFloat(m[1]) * (/s/i.test(m[2]) ? -1 : 1) : parseFloat(m[1]);
+        const lon = hemi ? parseFloat(m[3]) * (/w/i.test(m[4]) ? -1 : 1) : parseFloat(m[2]);
+        if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+        if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) continue;   // "no fix" sends 0,0
+        return { lat, lon };
+    }
+    return null;
+}
+
+// Remembers the position in a message, pins it, and returns it (or null).
+function notePlace(text, type, ts, live) {
+    const pos = findPosition(text);
+    if (!pos) return null;
+    let who = 'You', sos = false;
+    if (type === 'rx') {
+        const p = parseMessage(text);
+        if (p.isSys) return null;
+        who = p.username || 'Teammate';
+        sos = !!p.isSos;
+    }
+    const place = { lat: pos.lat, lon: pos.lon, who, sos, mine: type === 'tx',
+                    ts: ts || Date.now(), marker: null };
+    msgPlaces.push(place);
+    while (msgPlaces.length > MAX_PLACES) {
+        const old = msgPlaces.shift();
+        if (old.marker && pinLayer) pinLayer.removeLayer(old.marker);
+    }
+    drawPlace(place);
+    if (live && type === 'rx' && !sos) showToast(who + ' sent a position: it is on the map');
+    return place;
+}
+
 function ensurePinLayer() {
     if (!pinLayer && map) pinLayer = L.layerGroup().addTo(map);
     return pinLayer;
 }
 
-function addPin(lat, lon, label) {
-    if (!map || !ensurePinLayer()) return;
-    L.marker([lat, lon], {
-        icon: L.divIcon({
-            className: '',
-            html: '<div style="width:14px;height:14px;border-radius:50% 50% 50% 0;'
-                + 'transform:rotate(-45deg);background:#FF5A4D;border:2px solid #0B0C0E"></div>',
-            iconSize: [14, 14], iconAnchor: [7, 14]
-        })
-    }).addTo(pinLayer).bindPopup(escapeHtml(label || 'Pin'));
+function placeIcon(p) {
+    const color = p.sos ? '#FF453A' : p.mine ? '#0A84FF' : '#FFB020';
+    const html = '<div class="place-pin' + (p.sos ? ' sos' : '') + '" style="--c:' + color + '">'
+        + '<span class="place-dot"></span>'
+        + '<span class="place-name">' + escapeHtml(p.sos ? p.who + ' SOS' : p.who) + '</span></div>';
+    return L.divIcon({ className: '', html, iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -8] });
 }
 
-// Un mesaj primit care contine coordonate devine un punct pe harta. Asa
-// "sunt la 46.92, 26.36" nu mai e text pe care sa-l copiezi de mana.
-function maybePinFromMessage(text) {
-    const m = String(text).match(/(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/);
-    if (!m) return;
-    const lat = parseFloat(m[1]), lon = parseFloat(m[2]);
-    if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-    addPin(lat, lon, text.slice(0, 60));
-    showToast('Position received — pinned on the map');
+function placePopup(p) {
+    const at = new Date(p.ts);
+    const today = new Date().toDateString() === at.toDateString();
+    let when = (today ? '' : at.toLocaleDateString() + ' ')
+        + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (lastDeviceFix && typeof fmtDist === 'function') {
+        when += ' · ' + fmtDist(haversineKm([lastDeviceFix.lat, lastDeviceFix.lng], [p.lat, p.lon]) * 1000) + ' away';
+    }
+    return '<div class="place-pop"><b>' + escapeHtml(p.sos ? p.who + ' SOS' : p.who) + '</b>'
+        + '<span>' + escapeHtml(when) + '</span>'
+        + '<code>' + p.lat.toFixed(5) + ', ' + p.lon.toFixed(5) + '</code></div>';
 }
 
-// Tii apasat pe harta -> trimiti coordonatele alea echipei, pe LoRa.
+function drawPlace(p) {
+    if (!map || !ensurePinLayer() || p.marker) return;
+    p.marker = L.marker([p.lat, p.lon], { icon: placeIcon(p), zIndexOffset: p.sos ? 1000 : 400 })
+        .addTo(pinLayer).bindPopup(() => placePopup(p));
+}
+
+// The map exists only once its tab was opened: the places noted before
+// then are drawn now.
+function drawAllPlaces() {
+    msgPlaces.forEach(drawPlace);
+}
+
+// From a message's "Show on map": the map, at that place, its popup open.
+function showPlace(p) {
+    switchTab('tab-map');
+    setTimeout(() => {
+        if (!map) return;
+        followDevice = false;
+        updateFollowButton();
+        drawPlace(p);
+        map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15));
+        if (p.marker) p.marker.openPopup();
+    }, 350);
+}
+
+const PLACE_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" '
+    + 'd="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+
+// Tii apasat pe harta -> trimiti coordonatele alea echipei, pe LoRa. The
+// message itself puts the pin on the map (appendMsg -> notePlace).
 function sendPinOverLora(latlng) {
     const txt = latlng.lat.toFixed(5) + ',' + latlng.lng.toFixed(5);
     showConfirm('Send position', 'Broadcast <b>' + txt + '</b> to your team over LoRa?',
         async () => {
             if (await sendCmd(txt)) {
-                addPin(latlng.lat, latlng.lng, 'Sent: ' + txt);
                 appendMsg(txt, 'tx');
                 showToast('Position sent', 'success');
             } else {
@@ -3210,7 +3309,7 @@ async function restoreChat() {
     for (const m of all) {
         // Un mesaj ramas "in curs" dintr-o sesiune veche nu mai are cum sa
         // fie confirmat: il aratam ca neconfirmat, nu ca trimis.
-        appendMsg(m.text, m.type, { id: m.id, status: m.status === 'pending' ? 'unknown' : m.status, restored: true });
+        appendMsg(m.text, m.type, { id: m.id, status: m.status === 'pending' ? 'unknown' : m.status, restored: true, ts: m.ts });
     }
 }
 
