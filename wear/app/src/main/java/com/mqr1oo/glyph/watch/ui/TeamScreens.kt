@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.wear.compose.foundation.lazy.items
@@ -43,11 +42,29 @@ import com.mqr1oo.glyph.watch.compassPoint
 import com.mqr1oo.glyph.watch.formatAge
 import com.mqr1oo.glyph.watch.formatDistance
 import kotlin.math.abs
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.wear.compose.material3.CircularProgressIndicator
+import com.mqr1oo.glyph.watch.Glyph
+import com.mqr1oo.glyph.watch.Link
+import com.mqr1oo.glyph.watch.signalWords
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun TeamScreen(nav: NavHostController) {
     val s = glyphState()
     val heading by rememberHeading(s.lat, s.lon, s.fix)
+    // An answer can take a while: twenty seconds of listening after a ping.
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(s.pingAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val waiting = s.pingAt > 0 && now - s.pingAt < 20_000
+    val canPing = s.link == Link.ONLINE && !s.stealth
 
     GlyphList { spec ->
         item {
@@ -82,16 +99,6 @@ fun TeamScreen(nav: NavHostController) {
                     modifier = Modifier.padding(horizontal = 12.dp).transformedHeight(this, spec),
                 )
             }
-            item {
-                Button(
-                    onClick = { nav.navigate("ping") },
-                    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
-                    transformation = SurfaceTransformation(spec),
-                    colors = ButtonDefaults.filledTonalButtonColors(),
-                    icon = { PingIcon(MaterialTheme.colorScheme.secondary, Modifier.size(22.dp)) },
-                    label = { Text("Ping the team") },
-                )
-            }
         }
         items(s.mates, key = { it.name }) { m ->
             MateButton(
@@ -99,7 +106,68 @@ fun TeamScreen(nav: NavHostController) {
                 Modifier.fillMaxWidth().transformedHeight(this, spec), SurfaceTransformation(spec),
             ) { nav.navigate("find/" + Uri.encode(m.name)) }
         }
+
+        // Who hears me: a range ping, here with the team it is about.
+        item {
+            ListHeader(
+                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                transformation = SurfaceTransformation(spec),
+            ) { Text("Who hears me?", style = MaterialTheme.typography.titleSmall) }
+        }
+        item {
+            Button(
+                onClick = { Glyph.ping() },
+                enabled = canPing && !waiting,
+                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                transformation = SurfaceTransformation(spec),
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                icon = {
+                    if (waiting) CircularProgressIndicator(Modifier.size(22.dp))
+                    else PingIcon(MaterialTheme.colorScheme.secondary, Modifier.size(22.dp))
+                },
+                secondaryLabel = {
+                    Text(
+                        when {
+                            s.stealth -> "STEALTH: radio silent"
+                            waiting -> "Listening…"
+                            s.pingAt > 0 && s.pongs.isEmpty() -> "Nobody answered"
+                            s.pingAt > 0 -> "${s.pongs.size} answered"
+                            else -> "Signal of each one"
+                        },
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                label = { Text(if (s.pingAt == 0L) "Ping the team" else "Ping again") },
+            )
+        }
+        items(s.pongs.size) { i ->
+            val p = s.pongs[i]
+            val mate = s.mates.firstOrNull { it.name == p.name }
+            Button(
+                onClick = { if (mate?.located == true) nav.navigate("find/" + Uri.encode(p.name)) },
+                modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                transformation = SurfaceTransformation(spec),
+                colors = ButtonDefaults.outlinedButtonColors(),
+                border = ButtonDefaults.outlinedButtonBorder(enabled = true),
+                icon = { PingIcon(signalColor(p.snr), Modifier.size(22.dp)) },
+                secondaryLabel = {
+                    Text(
+                        "${p.rssi} dBm · ${String.format(Locale.US, "%.0f", p.snr)} dB" +
+                            (mate?.takeIf { it.located }?.let { " · " + formatDistance(it.distM) } ?: ""),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                label = { Text("${p.name} · ${signalWords(p.rssi, p.snr)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
     }
+}
+
+private fun signalColor(snr: Float) = when {
+    snr >= 5f -> GlyphColors.Ok
+    snr >= -5f -> GlyphColors.Teal
+    snr >= -12f -> GlyphColors.Warn
+    else -> GlyphColors.Danger
 }
 
 @Composable

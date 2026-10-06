@@ -88,14 +88,12 @@ data class GlyphState(
     val page: BookPage? = null,
 ) {
     val stealth: Boolean get() = powerMode == POWER_STEALTH
-    val repeater: Boolean get() = powerMode == POWER_REPEATER
     val nearest: Mate? get() = mates.filter { it.located }.minByOrNull { it.distM }
     /** A teammate's SOS not opened yet on the watch. */
     val newSos: Message? get() = messages.lastOrNull { it.kind == Kind.SOS }?.takeIf { it.time + it.text != sosSeen }
 
     companion object {
         const val POWER_STEALTH = 2
-        const val POWER_REPEATER = 3
     }
 }
 
