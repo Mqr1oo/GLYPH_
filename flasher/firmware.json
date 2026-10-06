@@ -7,10 +7,10 @@
     "app_sha256  checked by the device before it switches to a downloaded image",
     "built       publication date, YYYY-MM-DD"
   ],
-  "version": "04.10.26",
+  "version": "06.10.26",
   "size": 4194304,
-  "app_size": 1709248,
-  "app_sha256": "a9fc813f0706489c931611aaaa3eedd640ce26e7ef51ab128478fb2522970e27",
-  "built": "2026-10-04",
+  "app_size": 1736192,
+  "app_sha256": "087a08e56d81c82471d729f2f9f0aa5f0b21eb81a05f31855d6548d8bc8e5086",
+  "built": "2026-10-06",
   "notes": ""
 }
