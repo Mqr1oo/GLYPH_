@@ -18,7 +18,8 @@ Before you send it:
    4. `4-GLYPH-parts-no-soldering.jpg`: every part, before assembly
    5. `5-GLYPH-print-and-sizes.jpg`: the tester and the three case sizes
    6. `6-GLYPH-build-guide.jpg`: pages from the build guide
-   7. `7-GLYPH-video-60s.mp4`: the video. It is 27.6 MB, over Gmail's
+   7. `7-GLYPH-phone-app.jpg`: the Android app
+   8. `8-GLYPH-video-60s.mp4`: the video. It is 27.6 MB, over Gmail's
       25 MB limit, so Gmail turns it into a Google Drive link by itself.
       Set that link to "Anyone with the link can view".
 4. If you want, add your first name above "Mqr1o_" in the signature.
@@ -82,7 +83,8 @@ three sizes and the radio range in the field, and for the app's release on
 Google Play. The campaign text, images and video are ready.
 
 I've attached the cover, three photos of the real device and its parts,
-the print plan, pages from the build guide and a 60-second video.
+the print plan, pages from the build guide, the phone app and a 60-second
+video.
 
 Thank you for taking another look. I'm happy to answer any questions.
 
