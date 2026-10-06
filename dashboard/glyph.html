@@ -455,7 +455,7 @@
 
     <div class="page-head">
       <h1>Control</h1>
-      <p>Team, power, alerts and updates</p>
+      <p>Settings, actions and updates</p>
     </div>
 
     <!-- Until GLYPH answers, one line says so, not a label on every section. -->
@@ -514,28 +514,8 @@
       </div>
     </section>
 
-    <section class="group needs-link hidden" id="card-pair">
-      <div class="group-head"><span>Security</span></div>
-      <div class="card rows">
-        <label class="row switch-row hidden" id="row-pair">
-          <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5z"/></svg></i>
-            <span>Pairing code<span class="sub" id="dev-pair-sub"></span></span></span>
-          <span class="switch"><input type="checkbox" id="sw-pair" onchange="togglePairing(this)"><span></span></span>
-        </label>
-      </div>
-      <div class="card action-list" style="margin-top:10px">
-        <button class="action hidden" id="btn-dev-forget" onclick="forgetPhones()">
-          <span class="ico sq red">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M4 4l16 16"/></svg>
-          </span>
-          <span>Forget paired phones<span class="sub">GLYPH asks for a new code next time</span></span>
-        </button>
-      </div>
-      <div class="group-foot">With pairing on, the link is encrypted and only one phone can use GLYPH at a time.</div>
-    </section>
-
     <section class="group">
-      <div class="group-head"><span>Team channel</span></div>
+      <div class="group-head"><span>Team and power</span></div>
       <div class="card">
         <div class="field">
           <div class="field-row">
@@ -544,23 +524,18 @@
           </div>
         </div>
       </div>
-      <div class="group-foot">Only devices with the same team name can read your secure messages.</div>
-    </section>
-
-    <section class="group">
-      <div class="group-head"><span>Power mode</span></div>
-      <div class="seg seg-card">
+      <div class="group-foot">Team channel: only GLYPHs with the same team name read your secure messages.</div>
+      <div class="seg seg-card seg-gap">
         <button class="active" id="pwr-normal" onclick="confirmPwr('NORMAL')">Normal</button>
         <button id="pwr-eco" onclick="confirmPwr('ECO')">Eco</button>
         <button id="pwr-stealth" onclick="confirmPwr('STEALTH')">Stealth</button>
-        <button id="pwr-repeater" class="hidden" onclick="confirmPwr('REPEATER')">Repeater</button>
       </div>
       <div class="group-foot">Eco checks GPS every 10 s and turns Bluetooth off. Stealth stops the radio.
-        <span id="pwr-repeater-note" class="hidden">Repeater: leave GLYPH on a ridge or a roof and it passes every message on, for any team.</span></div>
+        In Normal and Eco, GLYPH passes on every message it hears, for any team.</div>
     </section>
 
     <section class="group needs-link" id="card-shortcuts">
-      <div class="group-head"><span>On the device</span></div>
+      <div class="group-head"><span>On GLYPH</span></div>
       <div class="card action-list">
         <button class="action" onclick="pressBtn('AB@')">
           <span class="ico sq red">
@@ -589,48 +564,24 @@
       </div>
     </section>
 
-    <section class="group">
-      <div class="group-head"><span>Notifications</span></div>
+    <section class="group needs-link hidden" id="card-pair">
+      <div class="group-head"><span>Security</span></div>
       <div class="card rows">
-        <label class="row switch-row">
-          <span class="row-label"><i class="sq red"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 0 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg></i>Allow notifications</span>
-          <span class="switch"><input type="checkbox" id="ntf-on" onchange="setNotifyEnabled(this.checked)"><span></span></span>
-        </label>
-        <label class="row switch-row ntf-sub">
-          <span class="row-label"><i class="sq blue"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2z"/></svg></i>New messages</span>
-          <span class="switch"><input type="checkbox" id="ntf-msg" checked onchange="saveNotifyPrefs()"><span></span></span>
-        </label>
-        <label class="row switch-row ntf-sub">
-          <span class="row-label"><i class="sq orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 8v5M12 17h.01"/></svg></i>SOS, battery, link</span>
-          <span class="switch"><input type="checkbox" id="ntf-alert" checked onchange="saveNotifyPrefs()"><span></span></span>
-        </label>
-        <label class="row switch-row ntf-sub">
-          <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"/></svg></i>Transfers finished</span>
-          <span class="switch"><input type="checkbox" id="ntf-done" checked onchange="saveNotifyPrefs()"><span></span></span>
+        <label class="row switch-row hidden" id="row-pair">
+          <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 5v6c0 5 3.4 9.6 8 11 4.6-1.4 8-6 8-11V5z"/></svg></i>
+            <span>Pairing code<span class="sub" id="dev-pair-sub"></span></span></span>
+          <span class="switch"><input type="checkbox" id="sw-pair" onchange="togglePairing(this)"><span></span></span>
         </label>
       </div>
-      <div class="group-foot" id="ntf-foot">Alerts arrive while the app is in the background and GLYPH is connected.</div>
-    </section>
-
-    <section class="group needs-link" id="card-range">
-      <div class="group-head"><span>Range check</span>
-        <button class="link-btn" onclick="sendRangePing()">Ping</button>
+      <div class="card action-list" style="margin-top:10px">
+        <button class="action hidden" id="btn-dev-forget" onclick="forgetPhones()">
+          <span class="ico sq red">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M4 4l16 16"/></svg>
+          </span>
+          <span>Forget paired phones<span class="sub">GLYPH asks for a new code next time</span></span>
+        </button>
       </div>
-      <div class="card list-body" id="range-list">
-        <div class="empty">No replies yet.<br>
-          Ping asks every GLYPH in range to answer with how well it heard you.</div>
-      </div>
-    </section>
-
-    <section class="group needs-link" id="card-diag">
-      <div class="group-head"><span>Diagnostics</span>
-        <button class="link-btn" onclick="requestDiag()">Run</button>
-        <button class="link-btn" onclick="copyDiag()">Copy</button>
-      </div>
-      <div class="card rows" id="diag-body">
-        <div class="empty">Asks the device what actually answers on its internal bus.<br>
-          Useful when a sensor seems dead: it tells you whether the chip replies at all.</div>
-      </div>
+      <div class="group-foot">With pairing on, the link is encrypted and only one phone can use GLYPH at a time.</div>
     </section>
 
     <section class="group needs-link" id="card-fw">
@@ -721,6 +672,65 @@
       </div>
       <div class="group-foot"><span id="offline-foot">Works offline once opened.</span> <a href="../privacy.html">Privacy</a></div>
     </section>
+
+    <!-- Notifications, Range check and Diagnostics: behind one row. -->
+    <section class="group" id="card-more">
+      <div class="group-head"><span>More</span></div>
+      <div class="card action-list">
+        <button class="action adv-toggle" id="btn-advanced" onclick="toggleAdvanced()" aria-expanded="false" aria-controls="advanced-body">
+          <span class="ico sq gray">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+          </span>
+          <span>Advanced<span class="sub">notifications, range check, diagnostics</span></span>
+        </button>
+      </div>
+    </section>
+
+    <div class="adv-body hidden" id="advanced-body">
+    <section class="group">
+      <div class="group-head"><span>Notifications</span></div>
+      <div class="card rows">
+        <label class="row switch-row">
+          <span class="row-label"><i class="sq red"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5-6.7V3.5a2 2 0 0 0-4 0v.8A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg></i>Allow notifications</span>
+          <span class="switch"><input type="checkbox" id="ntf-on" onchange="setNotifyEnabled(this.checked)"><span></span></span>
+        </label>
+        <label class="row switch-row ntf-sub">
+          <span class="row-label"><i class="sq blue"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2z"/></svg></i>New messages</span>
+          <span class="switch"><input type="checkbox" id="ntf-msg" checked onchange="saveNotifyPrefs()"><span></span></span>
+        </label>
+        <label class="row switch-row ntf-sub">
+          <span class="row-label"><i class="sq orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 8v5M12 17h.01"/></svg></i>SOS, battery, link</span>
+          <span class="switch"><input type="checkbox" id="ntf-alert" checked onchange="saveNotifyPrefs()"><span></span></span>
+        </label>
+        <label class="row switch-row ntf-sub">
+          <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"/></svg></i>Transfers finished</span>
+          <span class="switch"><input type="checkbox" id="ntf-done" checked onchange="saveNotifyPrefs()"><span></span></span>
+        </label>
+      </div>
+      <div class="group-foot" id="ntf-foot">Alerts arrive while the app is in the background and GLYPH is connected.</div>
+    </section>
+
+    <section class="group needs-link" id="card-range">
+      <div class="group-head"><span>Range check</span>
+        <button class="link-btn" onclick="sendRangePing()">Ping</button>
+      </div>
+      <div class="card list-body" id="range-list">
+        <div class="empty">No replies yet.<br>
+          Ping asks every GLYPH in range to answer with how well it heard you.</div>
+      </div>
+    </section>
+
+    <section class="group needs-link" id="card-diag">
+      <div class="group-head"><span>Diagnostics</span>
+        <button class="link-btn" onclick="requestDiag()">Run</button>
+        <button class="link-btn" onclick="copyDiag()">Copy</button>
+      </div>
+      <div class="card rows" id="diag-body">
+        <div class="empty">Asks the device what actually answers on its internal bus.<br>
+          Useful when a sensor seems dead: it tells you whether the chip replies at all.</div>
+      </div>
+    </section>
+    </div>
   </div>
 </div>
 

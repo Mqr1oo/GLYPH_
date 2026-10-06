@@ -522,11 +522,6 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_CAPS:")) {
         deviceCaps = new Set(val.substring(9).split('|').map(s => s.trim()).filter(Boolean));
         if (typeof renderBooks === 'function') renderBooks();
-        // REPEATER needs firmware that has it (CMD_PWR:3).
-        for (const id of ['pwr-repeater', 'pwr-repeater-note']) {
-            const el = document.getElementById(id);
-            if (el) el.classList.toggle('hidden', !deviceCaps.has('repeater'));
-        }
         return;
     }
     if (val.startsWith("SYS_RM_DONE:")) { noteRemoved(val.substring(12)); return; }
@@ -846,12 +841,6 @@ function confirmPwr(mode) {
     } else if (mode === 'ECO') {
         modeCode = 1;
         text = "Are you sure you want to switch to <b>ECO</b> mode?<br><br>Saves battery. GPS updates every 10s, lower CPU speed.<br><br><span style='color: var(--danger); font-weight: bold;'>Warning: Bluetooth connection will be disconnected!</span>";
-    } else if (mode === 'REPEATER') {
-        modeCode = 3;
-        text = "Switch to <b>REPEATER</b> mode?<br><br>GLYPH stays awake and passes on every message it hears, for any team, "
-            + "SOS included, so messages carry further. Leave it high up: a ridge, a roof, a window. "
-            + "It reads nothing it cannot decrypt and sends nothing of its own.<br><br>"
-            + "It never goes to standby, so plug it into a power bank for long use.";
     } else if (mode === 'STEALTH') {
         modeCode = 2;
         text = "Are you sure you want to switch to <b>STEALTH</b> mode?<br><br>ALL TRANSMISSIONS OFF. You will not receive or transmit messages.<br><br><span style='color: var(--danger); font-weight: bold;'>Warning: Bluetooth connection will be disconnected!</span>";
@@ -865,7 +854,6 @@ async function setPwr(modeName, modeCode) {
         document.getElementById('pwr-normal').classList.remove('active');
         document.getElementById('pwr-eco').classList.remove('active');
         document.getElementById('pwr-stealth').classList.remove('active');
-        document.getElementById('pwr-repeater').classList.remove('active');
         document.getElementById('pwr-' + modeName.toLowerCase()).classList.add('active');
 
         if (modeCode === 1 || modeCode === 2) {
@@ -913,8 +901,8 @@ function renderSecureBadge() {
 }
 
 function markPowerMode(mode) {
-    if (isNaN(mode) || mode < 0 || mode > 3) return;
-    const names = ['normal', 'eco', 'stealth', 'repeater'];
+    if (isNaN(mode) || mode < 0 || mode > 2) return;
+    const names = ['normal', 'eco', 'stealth'];
     names.forEach((n, i) => {
         const b = document.getElementById('pwr-' + n);
         if (b) b.classList.toggle('active', i === mode);
@@ -4794,6 +4782,7 @@ function adoptDeviceTrack(kmlText) {
     loadSiteFirmwareInfo();
     restoreChat().catch(() => {});
     maybeShowGuide();
+    setTimeout(() => askNotifyAfterLaunch(0), 4000);
 })();
 
 
@@ -4876,6 +4865,43 @@ function maybeAskNotifyOnConnect() {
     if (window.GlyphNative) { setNotifyEnabled(true); return; }
     if (!('Notification' in window) || Notification.permission === 'denied') return;
     setNotifyEnabled(true);
+}
+
+// In the app, asked once a few seconds after it opens, when nothing else is
+// on screen (the welcome, the guide, a dialog). Later: Control > Advanced.
+function anyOverlayOpen() {
+    if (document.querySelector('#custom-modal.show, [role="dialog"][aria-hidden="false"]')) return true;
+    const coach = document.querySelector('#coach.show');
+    if (coach) return true;
+    const lock = document.getElementById('glyph-security-overlay');
+    return !!(lock && getComputedStyle(lock).display !== 'none');
+}
+
+function askNotifyAfterLaunch(tries) {
+    if (!window.GlyphNative || notifyPrefs.asked) return;
+    if (anyOverlayOpen()) {
+        if (tries < 40) setTimeout(() => askNotifyAfterLaunch(tries + 1), 3000);
+        return;
+    }
+    showConfirm('Allow notifications?',
+        'GLYPH can tell you about new messages, an SOS and a low battery while the app is in the '
+      + 'background. You can change this later in Control &rarr; Advanced.',
+        () => setNotifyEnabled(true));
+    // "Cancel" is an answer too: it is not asked again.
+    notifyPrefs.asked = true;
+    storeNotifyPrefs();
+}
+
+// Control > Advanced: notifications, range check and diagnostics, out of the way.
+function toggleAdvanced(open) {
+    const body = document.getElementById('advanced-body');
+    const btn = document.getElementById('btn-advanced');
+    if (!body || !btn) return;
+    const show = typeof open === 'boolean' ? open : body.classList.contains('hidden');
+    body.classList.toggle('hidden', !show);
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    btn.classList.toggle('open', show);
+    if (show) setTimeout(() => body.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
 }
 
 // kind: 'msg' | 'alert' | 'done'. Shown only when the app is not in view,

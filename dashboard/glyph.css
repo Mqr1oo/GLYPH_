@@ -309,6 +309,12 @@ body.is-recording #link-text{display:none}
 .seg button.active.secure-on{background:var(--ok);color:#00230B}
 .seg button:disabled{opacity:.4}
 .seg-card{min-height:40px}
+.seg-gap{margin-top:14px}
+/* Control > Advanced: the row turns its chevron down while it is open. */
+.adv-toggle::after{transition:transform .2s}
+.adv-toggle.open::after{transform:rotate(135deg)}
+.adv-body{display:flex;flex-direction:column;gap:22px}
+.adv-body.hidden{display:none}
 .seg-card button{min-height:36px;font-size:15px}
 
 /* ---------- switches ---------- */
