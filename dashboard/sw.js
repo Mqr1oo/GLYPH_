@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v13';
+const CACHE_VERSION = 'v15';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -22,7 +22,9 @@ const ASSETS = [
   './logo.svg',      // logo-ul, scos din pagina intr-un fisier separat
   './icon-512.png',  // FIX: lipsea din lista, iconul mare nu era disponibil offline
   './glyph-books.js',
+  './glyph-terrain.js',
   './glyph-device.js',
+  './glyph-license.js',
   './books/index.json',   // the books it lists are added at install, see below
 
   // The map library and the fonts live next to the app now, not on a CDN, so

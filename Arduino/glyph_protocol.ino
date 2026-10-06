@@ -108,6 +108,21 @@ bool decrementHops(String &raw) {
     return true;
 }
 
+// What a repeater remembers a packet by. It must relay packets it cannot
+// read (another team's), so it cannot use the sender and counter inside:
+// FNV-1a over the whole packet except the hops byte, which every relay
+// changes. The cipher text carries a fresh nonce, so two messages never share
+// it, and the same message heard twice always does.
+uint32_t packetRelayHash(const String &raw) {
+    uint32_t h = 2166136261u;
+    for (unsigned int i = 0; i < raw.length(); i++) {
+        if (i == 2) continue;
+        h ^= (uint8_t)raw[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
 // Reports what a packet is and decides nothing. The replay check is separate because it needs sender state.
 GlyphMessage parsePacket(const String &raw) {
     GlyphMessage m;
@@ -202,4 +217,27 @@ bool isReplay(const String &sender, uint32_t counter, bool authentic) {
         return true;
     }
     return false;   // unknown sender: nothing to compare against
+}
+
+// A line of the messenger page (loraHistory) as the watch reads it,
+// "kind|time|text":
+//   ">> [12:05] ANA: on my way"    sent         out
+//   "!! [12:05] NOT SENT: hello"   not sent     err
+//   "[12:05] SOS LEO SOS! LAT:.."  an SOS       sos
+//   "[12:05] LEO: ok"              received     in
+String watchHistoryLine(const String &entry) {
+    String kind = "in";
+    String s = entry;
+    if (s.startsWith(">> "))      { kind = "out"; s = s.substring(3); }
+    else if (s.startsWith("!! ")) { kind = "err"; s = s.substring(3); }
+    String time = "";
+    if (s.startsWith("[")) {
+        int close = s.indexOf("] ");
+        if (close > 0) {
+            time = s.substring(1, close);
+            s = s.substring(close + 2);
+        }
+    }
+    if (kind == "in" && s.startsWith("SOS ")) { kind = "sos"; s = s.substring(4); }
+    return kind + "|" + time + "|" + s;
 }

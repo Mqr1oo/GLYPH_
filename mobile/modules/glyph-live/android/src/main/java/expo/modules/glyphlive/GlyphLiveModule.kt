@@ -66,10 +66,12 @@ class GlyphLiveModule : Module() {
           )
         }
       }
-      // A system broadcast: it reaches a receiver that other apps cannot.
+      // Sent by the Bluetooth process, not by the system itself, so a
+      // not-exported receiver may never hear it. It is a protected broadcast:
+      // no other app can send it, so exporting the receiver is safe.
       ContextCompat.registerReceiver(
         ctx, receiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
-        ContextCompat.RECEIVER_NOT_EXPORTED,
+        ContextCompat.RECEIVER_EXPORTED,
       )
       bondReceiver = receiver
     }

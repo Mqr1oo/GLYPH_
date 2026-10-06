@@ -309,17 +309,33 @@ export default function App() {
     event({ type: 'pairing', detail: { state: 'start' } });
     const result = await new Promise<'bonded' | 'failed' | 'timeout'>(resolve => {
       let timer: ReturnType<typeof setTimeout> | null = null;
+      let poll: ReturnType<typeof setInterval> | null = null;
+      let finished = false;
       const sub = native.addListener('onBond', b => {
         if (b.address.toLowerCase() !== dev.toLowerCase()) return;
         if (b.state === 'bonded') done('bonded');
         else if (b.state === 'none' && b.prev === 'bonding') done('failed');
       });
       function done(r: 'bonded' | 'failed' | 'timeout') {
+        if (finished) return;
+        finished = true;
         if (timer) clearTimeout(timer);
+        if (poll) clearInterval(poll);
         sub.remove();
         resolve(r);
       }
       timer = setTimeout(() => done('timeout'), PAIR_WAIT_MS);
+      // The bond broadcast comes from the Bluetooth process, and on some
+      // phones it never reaches the app: the code was typed, Android paired,
+      // and the app waited out the timeout with "Pairing" still on screen.
+      // Asking Android every half second does not depend on it.
+      let wasBonding = false;
+      poll = setInterval(() => {
+        const st = native.bondState(dev);
+        if (st === 'bonded') done('bonded');
+        else if (st === 'bonding') wasBonding = true;
+        else if (st === 'none' && wasBonding) done('failed');
+      }, 500);
       if (!native.createBond(dev) && native.bondState(dev) !== 'bonding') {
         // Android would not start it now; the first write will.
         done(native.bondState(dev) === 'bonded' ? 'bonded' : 'failed');

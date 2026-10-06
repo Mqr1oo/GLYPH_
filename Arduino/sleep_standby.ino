@@ -1,17 +1,5 @@
 //file name:sleep_standby.ino
 
-void showShutdownNotice(const char* line) {
-    display.setRotation(currentScreenRotation);
-    display.fillScreen(GxEPD_WHITE);
-    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-    u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-    int w = u8g2Fonts.getUTF8Width(line);
-    u8g2Fonts.setCursor((display.width() - w) / 2, GLASS_H / 2);
-    u8g2Fonts.print(line);
-    display.update();
-}
-
 // Close the running recording cleanly. Without this, a power loss during an SD
 // write can leave a truncated KML or a corrupt FAT table - losing the track that
 // was just recorded.
@@ -57,6 +45,11 @@ void enterDeepSleep8Min(bool showUI) {
             u8g2Fonts.setFont(u8g2_font_6x12_tf);
             u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(myName.c_str())) / 2, 40);
             u8g2Fonts.print(myName);
+        }
+        if (battEmptyOnScreen) {
+            // Asleep because the cell ran down: an empty battery, top right.
+            display.drawRect(w - 30, 16, 20, 11, GxEPD_WHITE);
+            display.fillRect(w - 10, 19, 2, 5, GxEPD_WHITE);
         }
         u8g2Fonts.setForegroundColor(GxEPD_BLACK);
         u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
@@ -121,6 +114,12 @@ void evaluateSleep() {
         return;
     }
 
+
+    // A repeater must keep listening: standby puts the radio to sleep.
+    if (currentPowerMode == REPEATER_MODE) {
+        sessionActivityTime = millis();
+        return;
+    }
 
     // No sleep while SOS is armed.
     if (sosArmed()) {
@@ -191,17 +190,15 @@ void evaluateSleep() {
             }
         }
         
-        dropPhoneLink();
+        dropBleLinks();
         // false: keep the controller's memory. deinit(true) released it for
         // good, so initBLE() on wake failed, createServer() returned NULL and
         // the first use of it rebooted GLYPH.
         BLEDevice::deinit(false);
-        // The server and the characteristic are gone with the stack: nothing
+        // The server and the characteristics are gone with the stack: nothing
         // may notify on them while in standby (the battery check below can
         // send a notice).
-        deviceConnected = false;
-        pServer = NULL;
-        pTxCharacteristic = NULL;
+        bleStackReleased();
         radio.sleep(); 
         setCpuFrequencyMhz(CPU_MHZ_STANDBY);
 
@@ -250,12 +247,10 @@ void evaluateSleep() {
         // pointer must be reset. Left on "connected", checkBLEInput() called
         // startAdvertising() on a stale pServer and the phone could not
         // reconnect after standby.
-        deviceConnected = false;
+        bleStackReleased();
         oldDeviceConnected = false;
         introMode = false;
         promptNeedsResend = false;
-        pServer = NULL;
-        pTxCharacteristic = NULL;
         initBLE();
         
         if(gps_ok) { 

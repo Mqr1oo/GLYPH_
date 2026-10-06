@@ -8,6 +8,11 @@ double getTraveledDistance() {
 }
 
 bool processVirtualCommand(String cmd) {
+    // Activation first; until then only what activating, pairing and
+    // updating need (glyph_license.ino).
+    if (handleLicenseCommand(cmd)) return true;
+    if (!licenseValid && !allowedWhileLocked(cmd)) { sendLicenseState(); return true; }
+
     if (cmd.equalsIgnoreCase("bypass")) {
         currentLang = 1; 
         prefs.putInt("lang", currentLang);
@@ -43,12 +48,15 @@ bool processVirtualCommand(String cmd) {
 
     if (cmd.startsWith("CMD_PWR:")) {
         int mode = cmd.substring(8).toInt();
-        if (mode >= 0 && mode <= 2) {
+        if (mode >= 0 && mode < POWER_MODE_COUNT) {
             currentPowerMode = (PowerMode)mode;
             menuSelection = mode;
-            
+
             applyPowerMode(currentPowerMode);
-            
+            // Switched to REPEATER from the phone: its screen says so at once.
+            if (currentPowerMode == REPEATER_MODE && currentState == PAGE_MENU_MAIN) currentState = PAGE_REPEATER;
+            if (currentPowerMode != REPEATER_MODE && currentState == PAGE_REPEATER) currentState = PAGE_MENU_MAIN;
+
             requestUIUpdate = true;
             fullRefreshNeeded = false;
             notifyPhone("[SYS] Power Mode Updated");
@@ -102,6 +110,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
 
     if (cmd == "CMD_STATE") {
+        sendLicenseState(); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0"); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_TEAMNAME:" + myTeam);            delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_PWR:" + String((int)currentPowerMode)); delay(BLE_NOTIFY_GAP_MS);
@@ -129,7 +138,9 @@ bool processVirtualCommand(String cmd) {
         // trip: SYS_TRIP / SYS_ROUTE in the telemetry; hold: CMD_HOLD.
         // routemem: CMD_PUT takes "|mem" (the route into GLYPH's own flash,
         // shown at once) and "|sd" (onto the card only, nothing opens).
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem"); delay(BLE_NOTIFY_GAP_MS);
+        // terrain: CMD_PUT takes "terrain.glc", the relief drawn under the
+        // route on the map (glyph_map_core.h). repeater: CMD_PWR:3.
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|repeater"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -142,8 +153,11 @@ bool processVirtualCommand(String cmd) {
         delay(BLE_NOTIFY_GAP_MS);
         // The wizard page, the settings and pairing; then the end marker, so
         // the app knows the whole answer arrived.
-        sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
-        sendCfg();             delay(BLE_NOTIFY_GAP_MS);
+        // Not activated: no wizard yet, the app activates it first.
+        if (licenseValid) {
+            sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
+            sendCfg();             delay(BLE_NOTIFY_GAP_MS);
+        }
         sendPairState();       delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_STATE_END");
         return true;
@@ -837,17 +851,21 @@ void handleButtons() {
         handleTextEditorButtons(pA, pB, pC, bLongPressed, teamDraft, MAX_TEAM_LEN);
     }
     else if (currentState == PAGE_MENU_POWER) {
-        if (pA) { if (menuSelection > 0) menuSelection--; else menuSelection = 2; requestUIUpdate = true; fullRefreshNeeded = false; } 
-        else if (pC) { if (menuSelection < 2) menuSelection++; else menuSelection = 0; requestUIUpdate = true; fullRefreshNeeded = false; }
-        else if (pB) { 
-            currentPowerMode = (PowerMode)menuSelection; 
-            
+        if (pA) { if (menuSelection > 0) menuSelection--; else menuSelection = POWER_MODE_COUNT - 1; requestUIUpdate = true; fullRefreshNeeded = false; }
+        else if (pC) { if (menuSelection < POWER_MODE_COUNT - 1) menuSelection++; else menuSelection = 0; requestUIUpdate = true; fullRefreshNeeded = false; }
+        else if (pB) {
+            currentPowerMode = (PowerMode)menuSelection;
+
             applyPowerMode(currentPowerMode);
-            
-            currentState = PAGE_MENU_MAIN; 
+
+            currentState = currentPowerMode == REPEATER_MODE ? PAGE_REPEATER : PAGE_MENU_MAIN; 
             fullRefreshNeeded = false; 
             requestUIUpdate = true; 
         }
+    }
+    else if (currentState == PAGE_REPEATER) {
+        // The repeater keeps working; any button only leaves its screen.
+        if (pA || pB || pC) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; }
     }
     else if (currentState == PAGE_MENU_PHONE) {
         if (pA) {

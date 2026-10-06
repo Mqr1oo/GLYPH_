@@ -18,6 +18,19 @@ double calculateDistance(double lat1, double lon1, double lat2, double lon2) {
     return R * c;
 }
 
+// Which way to walk from point 1 to reach point 2: the initial great-circle
+// bearing, 0-360 degrees clockwise from north. The watch points its arrow at
+// a teammate with it.
+double calculateBearing(double lat1, double lon1, double lat2, double lon2) {
+    double p1 = lat1 * M_PI / 180.0;
+    double p2 = lat2 * M_PI / 180.0;
+    double dLon = (lon2 - lon1) * M_PI / 180.0;
+    double y = sin(dLon) * cos(p2);
+    double x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dLon);
+    double deg = atan2(y, x) * 180.0 / M_PI;
+    return fmod(deg + 360.0, 360.0);
+}
+
 
 // ---------------------------------------------------------------------------
 // Local time.

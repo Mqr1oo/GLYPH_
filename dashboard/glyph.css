@@ -358,6 +358,36 @@ body.is-recording #link-text{display:none}
 }
 .msg.tx .msg-username{color:rgba(255,255,255,.75)}
 .msg-status{display:block;margin-top:3px;font-size:11px;color:rgba(255,255,255,.7);text-align:right}
+/* A message with a position: its button opens the map there. */
+.msg-place{
+  display:flex;align-items:center;gap:5px;margin-top:7px;
+  padding:6px 12px 6px 9px;border:0;border-radius:999px;
+  background:rgba(255,255,255,.16);color:inherit;font:600 13.5px/1 system-ui,sans-serif;cursor:pointer;
+}
+.msg-place svg{width:15px;height:15px;flex:none}
+.msg.rx .msg-place{background:rgba(255,176,32,.16);color:#FFB020}
+.msg.rx.sos{background:#4A1512}
+.msg.rx.sos .msg-username{color:#FF8A80}
+.msg.rx.sos .msg-place{background:rgba(255,69,58,.22);color:#FF8A80}
+/* The pin a message makes on the map: a dot and the sender's name. */
+.place-pin{position:relative;width:16px;height:16px}
+.place-dot{
+  position:absolute;inset:0;border-radius:50%;background:var(--c);
+  border:2.5px solid #0B0C0E;box-shadow:0 0 0 2px rgba(0,0,0,.45);
+}
+.place-pin.sos .place-dot{animation:placePulse 1.6s ease-out infinite}
+@keyframes placePulse{
+  0%{box-shadow:0 0 0 0 rgba(255,69,58,.75)}
+  100%{box-shadow:0 0 0 16px rgba(255,69,58,0)}
+}
+@media (prefers-reduced-motion:reduce){.place-pin.sos .place-dot{animation:none}}
+.place-name{
+  position:absolute;left:50%;top:19px;transform:translateX(-50%);white-space:nowrap;
+  font:700 11px system-ui,sans-serif;color:var(--c);text-shadow:0 1px 3px #000,0 0 2px #000;
+}
+.place-pop{display:flex;flex-direction:column;gap:2px;min-width:140px}
+.place-pop span{font-size:12px;opacity:.75}
+.place-pop code{font-size:12px;user-select:all}
 .msg-status.sent{color:rgba(255,255,255,.85)}
 .msg-status.failed{color:#FFE1DE;font-weight:700}
 .msg-status.unknown{color:rgba(255,255,255,.6)}
@@ -916,6 +946,17 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .usb-code{display:flex;flex-direction:column;gap:7px;margin:4px 0 18px}
 .usb-code label{font-size:13px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--ink-2)}
 .usb-code input{font-size:17px}
+.code-input{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}
+.code-input::placeholder{text-transform:none;letter-spacing:.02em}
+.usb-code-help{font-size:13px;color:var(--ink-3)}
+.lic-key{background:var(--accent)!important;width:64px!important;height:64px!important;margin:6px 0 16px!important}
+.lic-key svg{width:30px;height:30px}
+.lic-id{margin:-4px 0 14px;font-size:14px;color:var(--ink-2)}
+.lic-id b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:var(--ink);letter-spacing:.04em;margin-left:4px}
+.setup .lic-small{font-size:13.5px;margin:0}
+.sub.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.04em}
+.action-val.good{color:var(--ok)}
+.action-val.warn{color:var(--warn)}
 .usb-factory{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink-2)}
 .usb-factory input{width:18px;height:18px;accent-color:var(--danger)}
 #usb-note.ok{color:var(--ok)}

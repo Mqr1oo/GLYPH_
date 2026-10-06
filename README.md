@@ -15,6 +15,9 @@ No SIM card, no mobile signal, no servers.
 - **Messages over LoRa**: public, or AES-256-GCM encrypted to your team
   channel. Messages hop through other units (mesh, up to 3 relays), and a
   message is marked *heard* only once a teammate's unit acknowledges it.
+- **Repeater mode**: left on a ridge or a roof, a GLYPH passes on every
+  message it hears, for any team, SOS included. It relays packets it cannot
+  read untouched (the hop count is in the clear) and never goes to standby.
 - **Team radar**: every unit's position on the device screen and on the
   phone map. Only messages that decrypt with the team key can place a
   teammate.
@@ -22,7 +25,8 @@ No SIM card, no mobile signal, no servers.
   cancelled, from the device or from the phone.
 - **Tracks and routes**: records to the SD card as KML. Draw or calculate a
   route on the phone and send it to the device, where it is drawn over the
-  map.
+  map with the contour lines of the terrain (made by the app from Terrain
+  Tiles when the route is sent): dashed ahead, solid where already walked.
 - **Live telemetry**: battery, GPS fix and satellites, temperature,
   humidity, and a hardware health check.
 - **Updates over Wi-Fi**: the device downloads new firmware itself, checks

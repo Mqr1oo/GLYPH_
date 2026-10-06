@@ -10,6 +10,9 @@ static const unsigned long MOVEMENT_KEEPALIVE_MS = 30000;
 static const unsigned long STANDBY_WAKE_MOVEMENT_MS = 2000;
 
 static const uint32_t DEEP_SLEEP_INTERVAL_MS = 8UL * 60UL * 1000UL;
+// A GLYPH that is not activated and has no phone linked sleeps after this
+// (glyph_license.ino). A button wakes it, still on the activation screen.
+static const unsigned long LOCKED_IDLE_SLEEP_MS = 10UL * 60UL * 1000UL;
 
 // Long enough to catch a button held or the device picked up; every
 // millisecond of it repeats every 8 minutes of deep sleep.
@@ -54,9 +57,6 @@ static const int BATTERY_ADC_SAMPLES = 16;
 // A step up this large between two samples means a cable was just connected.
 static const float BATTERY_CHARGE_STEP_V   = 0.08f;
 
-// End-of-charge terminal voltage, used to work out how far a charge has got.
-static const float BATTERY_FULL_V          = 4.20f;
-
 // A slow rise of at least this much over the window below also means charging,
 // for the case where the cable was already in at power-on.
 static const float BATTERY_CHARGE_TREND_V  = 0.03f;
@@ -98,6 +98,12 @@ static const int   LORA_CODING_RATE      = 8;
 static const uint8_t LORA_SYNC_WORD      = 0x12;
 static const int   LORA_OUTPUT_POWER_DBM = 22;
 
+// The "868" band is Europe's, and GLYPH sends on 869.525 MHz: the one sub-band
+// (869.40-869.65 MHz, ERC 70-03 h1.6) that allows 500 mW ERP and a 10% duty
+// cycle. At 868.0 MHz the limit is 25 mW and 1%, which 22 dBm and an SOS burst
+// both exceed. The 125 kHz channel sits inside the sub-band.
+static const float EU868_CHANNEL_MHZ     = 869.525f;
+
 // --- Mesh network ---
 // Relays a message may pass through. Three covers a realistic team without
 // becoming a retransmission storm.
@@ -112,9 +118,9 @@ static const unsigned long ACK_DELAY_MIN_MS    = 250;
 static const unsigned long ACK_DELAY_SPREAD_MS = 900;
 
 // --- Legal transmit budget ---
-// In Europe on 868 MHz most sub-bands allow a 1% duty cycle: 36 seconds of
-// airtime per hour. 30 is kept as margin. At SF11 one message occupies nearly a
-// second of air, so the limit is reached far sooner than it looks.
+// Relays stay within 30 s of airtime per hour (under 1%), well inside the 10%
+// of the 869.525 MHz channel, so a busy mesh still leaves room for the team's
+// own messages and SOS. At SF11 one message occupies nearly a second of air.
 static const uint32_t DUTY_CYCLE_BUDGET_MS = 30000;
 
 // --- SOS ---
@@ -187,6 +193,11 @@ static const uint32_t SD_UPLOAD_MAX_BYTES = 262144;
 // copy is written beside the old one before replacing it, so each may take
 // at most a third of it. The app sends at most 600 points, about 15 KB.
 static const uint32_t ROUTE_MEM_MAX_BYTES = 40960;
+// The relief for the route's area (contour lines, glyph_map_core.h), in the
+// same flash: 4 bytes a point, so about 4,000 points. It is removed when a new
+// route arrives, before its own relief is written, so with the route and its
+// copy in progress the partition never holds more than 2 x 40 + 16 KB.
+static const uint32_t TERRAIN_MAX_BYTES = 16384;
 
 // Track points kept in RTC memory, so they survive sleep.
 static const int MAX_BREADCRUMBS = 350;
@@ -215,6 +226,9 @@ static const double MAP_SPAN_NEAR_DEG = 0.0018;
 static const double MAP_SPAN_MID_DEG  = 0.009;
 // Further than this from every point of the loaded route counts as off route.
 static const double ROUTE_OFF_KM = 0.15;
+// Faster than this (km/h) the position shows as an arrow the way you are
+// heading; slower, the GPS heading is noise and it shows as a dot.
+static const float MAP_ARROW_MIN_KMH = 2.0f;
 
 // --- Books (glyph_books.ino) ---
 #define BOOKS_DIR "/books"

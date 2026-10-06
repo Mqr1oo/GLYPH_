@@ -161,15 +161,20 @@ static String   upName     = "";
 // Where an upload goes. CMD_PUT:<name>|<size> (the app before 04.10.26) puts
 // a route on the card and shows it; "|mem" puts it in GLYPH's own flash and
 // shows it; "|sd" puts it on the card and opens nothing. Old firmware reads
-// "1234|mem" as 1234 and does what it always did.
-enum UploadTarget { UP_CARD_SHOW, UP_CARD_ONLY, UP_MEMORY };
+// "1234|mem" as 1234 and does what it always did. A ".glc" file is the
+// relief for the route just sent (glyph_map_core.h) and always goes to flash.
+// (UploadTarget is in glyph_types.h.)
 static UploadTarget upTarget = UP_CARD_SHOW;
 static const char *MEM_ROUTE_TMP = "/route.tmp";   // beside MEM_ROUTE_PATH (sd_kml.ino)
+static const char *TERRAIN_TMP   = "/terrain.tmp"; // beside TERRAIN_PATH (sd_kml.ino)
+
+static bool uploadToFlash(UploadTarget t) { return t == UP_MEMORY || t == UP_TERRAIN; }
+static const char *flashTmpPath(UploadTarget t) { return t == UP_TERRAIN ? TERRAIN_TMP : MEM_ROUTE_TMP; }
 
 void abortUpload(const char *reason) {
     if (upFile) upFile.close();
     // A half written file is worse than none: it lists as valid and opens empty.
-    if (upActive && upTarget == UP_MEMORY) LittleFS.remove(MEM_ROUTE_TMP);
+    if (upActive && uploadToFlash(upTarget)) LittleFS.remove(flashTmpPath(upTarget));
     else if (upActive && upName.length()) SD.remove("/" + upName);
     upActive = false;
     upName = "";
@@ -188,20 +193,23 @@ void startUpload(const String &arg) {
     String mode = bar2 >= 0 ? rest.substring(bar2 + 1) : "";
     String lower = name; lower.toLowerCase();
     const bool route = lower.endsWith(".kml") && !isBookPath(name);
-    UploadTarget target = (route && mode == "mem") ? UP_MEMORY
+    const bool relief = lower.endsWith(".glc") && !isBookPath(name);
+    UploadTarget target = relief ? UP_TERRAIN
+                        : (route && mode == "mem") ? UP_MEMORY
                         : (route && mode == "sd")  ? UP_CARD_ONLY : UP_CARD_SHOW;
 
     if (!isSafeFileName(name))    { notifyPhone("SYS_PUT_ERR:BAD NAME"); return; }
-    const uint32_t limit = target == UP_MEMORY ? ROUTE_MEM_MAX_BYTES
-                         : isBookPath(name)    ? SD_BOOK_MAX_BYTES : SD_UPLOAD_MAX_BYTES;
+    const uint32_t limit = target == UP_MEMORY  ? ROUTE_MEM_MAX_BYTES
+                         : target == UP_TERRAIN ? TERRAIN_MAX_BYTES
+                         : isBookPath(name)     ? SD_BOOK_MAX_BYTES : SD_UPLOAD_MAX_BYTES;
     if (size == 0 || size > limit) {
         notifyPhone("SYS_PUT_ERR:TOO BIG"); return;
     }
 
-    if (target == UP_MEMORY) {
-        // Written beside the route there now, which stays until this one is whole.
+    if (uploadToFlash(target)) {
+        // Written beside the file there now, which stays until this one is whole.
         if (!routeFlashReady()) { notifyPhone("SYS_PUT_ERR:NO MEMORY"); return; }
-        upFile = LittleFS.open(MEM_ROUTE_TMP, "w");
+        upFile = LittleFS.open(flashTmpPath(target), "w");
     } else {
         if (!sdDetected) { notifyPhone("SYS_PUT_ERR:NO CARD"); return; }
         acquireSD();
@@ -230,7 +238,7 @@ void uploadChunk(const String &b64) {
         return;
     }
 
-    if (upTarget != UP_MEMORY) acquireSD();
+    if (!uploadToFlash(upTarget)) acquireSD();
     if (upFile.write(raw, written) != written) { abortUpload("WRITE"); return; }
     upGot += written;
 
@@ -247,7 +255,7 @@ void finishUpload() {
 
     if (upGot != upExpected) {
         // Something was lost. No file is better than a truncated one.
-        if (upTarget == UP_MEMORY) LittleFS.remove(MEM_ROUTE_TMP);
+        if (uploadToFlash(upTarget)) LittleFS.remove(flashTmpPath(upTarget));
         else SD.remove("/" + upName);
         upActive = false;
         notifyPhone("SYS_PUT_ERR:SHORT");
@@ -258,11 +266,12 @@ void finishUpload() {
     upActive = false;
     upName = "";
 
-    if (upTarget == UP_MEMORY) {
-        // The whole new route is in; only now does it replace the old one.
-        LittleFS.remove("/route.kml");
-        if (!LittleFS.rename(MEM_ROUTE_TMP, "/route.kml")) {
-            LittleFS.remove(MEM_ROUTE_TMP);
+    if (uploadToFlash(upTarget)) {
+        // The whole new file is in; only now does it replace the old one.
+        const char *path = upTarget == UP_TERRAIN ? "/terrain.glc" : "/route.kml";
+        LittleFS.remove(path);
+        if (!LittleFS.rename(flashTmpPath(upTarget), path)) {
+            LittleFS.remove(flashTmpPath(upTarget));
             notifyPhone("SYS_PUT_ERR:CANNOT WRITE");
             return;
         }
@@ -273,7 +282,15 @@ void finishUpload() {
     // had arrived intact as a failed upload.
     notifyPhone("SYS_PUT_DONE:" + name);
 
+    if (upTarget == UP_TERRAIN) {
+        // Read again on the next map draw; the map redraws now if it is open.
+        forgetTerrain(false);
+        if (currentState == PAGE_MAP) { fullRefreshNeeded = true; requestUIUpdate = true; }
+        return;
+    }
+
     if (upTarget == UP_MEMORY) {
+        forgetTerrain(true);                 // the relief of the old route's area
         // Shown at once, whole, and it stays the route on the map after sleep
         // or a restart, with or without a card.
         prefs.putString("kmlmem", name);
@@ -309,6 +326,7 @@ void finishUpload() {
     if (lower.endsWith(".kml")) {
         // A route sent from the phone is shown at once, whole, and stays the
         // route on the map after sleep or a restart.
+        forgetTerrain(true);
         currentKmlOverlay = "/" + name;
         prefs.putString("kml", currentKmlOverlay);
         loadKMLCache();

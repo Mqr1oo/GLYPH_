@@ -25,6 +25,13 @@ void drawSidebarBtn(int cx, int y, String btn, String action) {
     }
 }
 
+// A small envelope, 13 x 9 px: messages are waiting.
+static void drawMailIcon(int x, int y, uint16_t color) {
+    display.drawRect(x, y, 13, 9, color);
+    display.drawLine(x, y, x + 6, y + 5, color);
+    display.drawLine(x + 12, y, x + 6, y + 5, color);
+}
+
 void drawHeader(String title, bool isMap = false) {
     if (!isMap) {
         display.fillScreen(GxEPD_WHITE); 
@@ -72,6 +79,12 @@ void drawHeader(String title, bool isMap = false) {
         display.fillRect(scrW - batW - 4, 2, batW + 4, 12, GxEPD_WHITE);
         u8g2Fonts.setCursor(scrW - batW - 2, 12);
         u8g2Fonts.print(batStr);
+
+        if (unreadMsgs > 0) {
+            int mx = timeW + dirW + 26;
+            display.fillRect(mx - 2, 2, 17, 13, GxEPD_WHITE);
+            drawMailIcon(mx, 4, GxEPD_BLACK);
+        }
     } else {
         display.fillRoundRect(0, 0, scrW, 20, 0, GxEPD_BLACK); 
         u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
@@ -101,6 +114,8 @@ void drawHeader(String title, bool isMap = false) {
         int dirW = u8g2Fonts.getUTF8Width(dirStr.c_str());
         u8g2Fonts.setCursor(scrW - batW - timeW - dirW - 22, 14);
         u8g2Fonts.print(dirStr.c_str());
+
+        if (unreadMsgs > 0) drawMailIcon(scrW - batW - timeW - dirW - 40, 6, GxEPD_WHITE);
     }
 }
 
@@ -154,11 +169,11 @@ void renderMap() {
     display.drawLine(contentW, 0, contentW, scrH, GxEPD_BLACK);
     display.drawLine(contentW, 20, scrW, 20, GxEPD_BLACK);
 
-    for(int i=10; i<contentW; i+=40) {
-        for(int j=10; j<scrH; j+=40) {
-            display.drawPixel(i,j, GxEPD_BLACK);
-        }
-    }
+    // A sparse dot grid when there is no relief to give the map a texture.
+    auto drawGrid = [&]() {
+        for (int i = 10; i < contentW; i += 40)
+            for (int j = 10; j < scrH; j += 40) display.drawPixel(i, j, GxEPD_BLACK);
+    };
 
     int mapCX = contentW / 2;
     int mapCY = scrH / 2;
@@ -247,27 +262,59 @@ void renderMap() {
         mapDrawnScale = scale;
         mapDrawnAt = millis();
 
+        // Relief from the app, dotted, under everything else.
+        if (!drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH)) drawGrid();
+
         // Drawn from RAM: the route stays on the map even if the card comes out.
+        // On the route, the part behind you is solid and the part ahead dashed.
         if (hasRoute) {
-            drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY);
+            int walkedTo = -1;
+            if (hasFix) {
+                double offKm;
+                const int near = routeNearestIndex(posLat, posLon, offKm);
+                if (near >= 0 && offKm <= ROUTE_OFF_KM) walkedTo = near;
+            }
+            drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY, walkedTo, contentW, scrH);
         }
 
-        if (breadcrumbIdx > 1) {
-            for(int i=0; i < breadcrumbIdx - 1; i++){
-                int x1 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
-                int y1 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
-                int x2 = mapCX + (breadcrumbs[i+1].lon - centerLon) * scale * cosLat;
-                int y2 = mapCY - (breadcrumbs[i+1].lat - centerLat) * scale;
-                display.drawLine(x1, y1, x2, y2, GxEPD_BLACK);
-            }
+        // The track walked this session: solid, two pixels wide.
+        for (int i = 0; i + 1 < breadcrumbIdx; i++) {
+            float x0 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
+            float y0 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
+            float x1 = mapCX + (breadcrumbs[i + 1].lon - centerLon) * scale * cosLat;
+            float y1 = mapCY - (breadcrumbs[i + 1].lat - centerLat) * scale;
+            if (!glyphClipSegment(x0, y0, x1, y1, -2, -2, contentW + 1, scrH + 1)) continue;
+            glyphPatternLine(lroundf(x0), lroundf(y0), lroundf(x1), lroundf(y1), 1, 0, 0,
+                             [&](int x, int y) { display.fillRect(x, y, 2, 2, GxEPD_BLACK); });
         }
 
         if (hasFix) {
             int userX = mapCX + (posLon - centerLon) * scale * cosLat;
             int userY = mapCY - (posLat - centerLat) * scale;
-            display.fillCircle(userX, userY, 4, GxEPD_BLACK);
-            display.fillCircle(userX, userY, 2, GxEPD_WHITE);
+            if (currentSpeed >= MAP_ARROW_MIN_KMH) {
+                // Moving: an arrow the way you are heading, white-edged so it
+                // stays readable on top of the route.
+                const float a = currentHeading * PI / 180.0f;
+                const float fx = sinf(a), fy = -cosf(a);       // forward on screen
+                const float rx = -fy, ry = fx;                   // to the right
+                auto arrow = [&](float s, uint16_t color) {
+                    const int tx = userX + lroundf(fx * 8 * s),  ty = userY + lroundf(fy * 8 * s);
+                    const int lx = userX + lroundf((-fx * 5 - rx * 6) * s), ly = userY + lroundf((-fy * 5 - ry * 6) * s);
+                    const int qx = userX + lroundf((-fx * 5 + rx * 6) * s), qy = userY + lroundf((-fy * 5 + ry * 6) * s);
+                    const int nx = userX + lroundf(-fx * 2 * s), ny = userY + lroundf(-fy * 2 * s);
+                    display.fillTriangle(tx, ty, lx, ly, nx, ny, color);
+                    display.fillTriangle(tx, ty, nx, ny, qx, qy, color);
+                };
+                arrow(1.45f, GxEPD_WHITE);
+                arrow(1.0f, GxEPD_BLACK);
+            } else {
+                display.fillCircle(userX, userY, 6, GxEPD_WHITE);
+                display.fillCircle(userX, userY, 4, GxEPD_BLACK);
+                display.fillCircle(userX, userY, 2, GxEPD_WHITE);
+            }
         }
+    } else {
+        drawGrid();
     }
 
     if(isRecording) {
@@ -467,6 +514,7 @@ void renderClock() {
 }
 
 void renderLoRa() {
+    unreadMsgs = 0;   // read now
     drawHeader(secureMode ? tr_secure_rx[currentLang] : tr_public_rx[currentLang], false);
     int scrW = display.width();
     int scrH = GLASS_H;
@@ -740,11 +788,11 @@ void renderMenuPower() {
     int rightPanelW = 30, contentW = scrW - rightPanelW, cx = contentW + rightPanelW / 2;
 
     display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
-    const char* labels[] = {"NORMAL", "ECO", "STEALTH"}; 
-    const char* desc[] = {"BLE+GPS", "GPS 10s", "NO RADIO"}; 
-    int itemH = 26, startY = 30, spacing = 32;
+    const char* labels[] = {"NORMAL", "ECO", "STEALTH", "REPEATER"};
+    const char* desc[] = {"BLE+GPS", "GPS 10s", "NO RADIO", "RELAY ALL"};
+    int itemH = 21, startY = 25, spacing = 24;
 
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < POWER_MODE_COUNT; i++) {
         int cy = startY + (i * spacing);
         if (menuSelection == i) { 
             display.fillRoundRect(4, cy, contentW - 8, itemH, 4, GxEPD_BLACK); 
@@ -755,17 +803,49 @@ void renderMenuPower() {
             u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
             u8g2Fonts.setBackgroundColor(GxEPD_WHITE); 
         }
-        u8g2Fonts.setFont(u8g2_font_helvB10_tf); 
-        u8g2Fonts.setCursor(10, cy + 18); 
-        u8g2Fonts.print(labels[i]); 
-        u8g2Fonts.setFont(u8g2_font_5x7_tf); 
-        int dw = u8g2Fonts.getUTF8Width(desc[i]); 
-        u8g2Fonts.setCursor(contentW - 6 - dw, cy + 17); 
+        u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+        u8g2Fonts.setCursor(10, cy + 15);
+        u8g2Fonts.print(labels[i]);
+        u8g2Fonts.setFont(u8g2_font_5x7_tf);
+        int dw = u8g2Fonts.getUTF8Width(desc[i]);
+        u8g2Fonts.setCursor(contentW - 6 - dw, cy + 14);
         u8g2Fonts.print(desc[i]); 
     }
     drawSidebarBtn(cx, 40, "A", "UP");
     drawSidebarBtn(cx, 75, "C", "DWN");
     drawSidebarBtn(cx, 110, "B", "SEL");
+}
+
+// REPEATER at work: what it has heard and passed on, the airtime used, how
+// long it has been up. Updated when a packet comes or goes.
+void renderRepeater() {
+    drawHeader("REPEATER", false);
+    const int w = display.width(), h = GLASS_H;
+    uint32_t heard = 0, relayed = 0;
+    repeaterStats(heard, relayed);
+
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_helvB24_tf);
+    String big = String((unsigned long)relayed);
+    const int bigW = u8g2Fonts.getUTF8Width(big.c_str());
+    u8g2Fonts.setCursor(10, 58);
+    u8g2Fonts.print(big);
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    u8g2Fonts.setCursor(18 + bigW, 58);
+    u8g2Fonts.print("RELAYED");
+
+    display.drawLine(8, 68, w - 8, 68, GxEPD_BLACK);
+    const unsigned long up = millis() / 60000UL;
+    String line1 = "HEARD " + String((unsigned long)heard) + "   AIR " + String(meshDutyPercent()) + "%";
+    String line2 = "UP " + String(up / 60) + "h" + (up % 60 < 10 ? "0" : "") + String(up % 60)
+                 + "   ANY KEY: MENU";
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    u8g2Fonts.setCursor(10, 88);
+    u8g2Fonts.print(line1);
+    u8g2Fonts.setFont(u8g2_font_6x10_tf);
+    u8g2Fonts.setCursor(10, h - 10);
+    u8g2Fonts.print(line2);
 }
 
 // SOS, for as long as it is armed: black, so it reads as an alarm at a
@@ -816,6 +896,35 @@ void renderSosScreen() {
     u8g2Fonts.print(stop);
 }
 
+// Not activated yet (glyph_license.ino): how to activate, and the chip ID
+// the app and the activation server know this GLYPH by.
+void renderLocked() {
+    const int w = display.width(), h = GLASS_H;
+    display.fillScreen(GxEPD_WHITE);
+    display.fillRect(0, 0, w, 34, GxEPD_BLACK);
+    u8g2Fonts.setForegroundColor(GxEPD_WHITE);
+    u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
+    u8g2Fonts.setFont(u8g2_font_helvB18_tf);
+    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width("GLYPH")) / 2, 26);
+    u8g2Fonts.print("GLYPH");
+
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    const char *lines[] = { "Not activated", "Open the GLYPH app, connect,", "and enter your code." };
+    u8g2Fonts.setFont(u8g2_font_helvB12_tf);
+    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(lines[0])) / 2, 58);
+    u8g2Fonts.print(lines[0]);
+    u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+    for (int i = 1; i < 3; i++) {
+        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(lines[i])) / 2, 64 + i * 14);
+        u8g2Fonts.print(lines[i]);
+    }
+    String id = "ID " + chipId();
+    u8g2Fonts.setFont(u8g2_font_6x12_tf);
+    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(id.c_str())) / 2, h - 8);
+    u8g2Fonts.print(id);
+}
+
 // PHONE: the pairing code on/off, Forget phone, and who is paired.
 int phoneMenuRow = 0;
 bool phoneForgetArmed = false;
@@ -858,6 +967,7 @@ void renderMenuPhone() {
     if (!blePairRequired) status = tr_open_link[currentLang];
     else if (bleBondCount() == 0) status = tr_no_phone[currentLang];
     else status = String(tr_paired[currentLang]) + (deviceConnected && bleLinkTrusted ? " - BLE OK" : "");
+    if (watchLinkReady()) status += " + WATCH";
     u8g2Fonts.setCursor(8, startY + 2 * spacing + 14);
     u8g2Fonts.print(status);
 
@@ -1013,11 +1123,13 @@ void updateUI() {
         case PAGE_MENU_TEAM: renderMenuTeam(); break;
         case PAGE_TEAM_NAME_EDIT: renderTeamNameEdit(); break;
         case PAGE_MENU_POWER: renderMenuPower(); break;
+        case PAGE_REPEATER: renderRepeater(); break;
         case PAGE_MENU_LANG: renderMenuLang(false); break;
         case PAGE_MENU_TIME: renderMenuTime(false); break;
         case PAGE_BOOK_LIST: renderBookList(); break;
         case PAGE_READER: renderReader(); break;
         case PAGE_MENU_PHONE: renderMenuPhone(); break;
+        case PAGE_LOCKED: renderLocked(); break;
         default: break;
     }
     drawPairingOverlay();

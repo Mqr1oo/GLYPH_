@@ -2,7 +2,9 @@
 
 | Fișier | Ce e |
 |---|---|
-| `application-email.md` | Emailul de aplicare către MakerWorld (îl trimiți tu) |
+| `REAPLICARE.md` | **Începi aici:** de ce au spus „nu” în aprilie și ce faci înainte să aplici din nou |
+| `model-page.md` | Titlul, textul de pe copertă și descrierea nouă pentru modelul GLYPH gratuit |
+| `application-email.md` | Emailul pentru a doua aplicare la MakerWorld (îl trimiți tu) |
 | `campaign.md` | Textul paginii: titlu, poveste, funcții, piese, print, specificații, tiers, obiectiv, calendar, riscuri, FAQ (în engleză) |
 | `images/` | 6 imagini 1600 × 1200 pentru copertă și galerie |
 | `cards/` | Sursa imaginilor (`cards.html`, `shoot.mjs`): editezi textul și le refaci |

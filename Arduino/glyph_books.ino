@@ -383,6 +383,7 @@ void renderReader() {
         u8g2Fonts.setCursor((scrW - u8g2Fonts.getUTF8Width(endTxt)) / 2, GLASS_H - 2);
         u8g2Fonts.print(endTxt);
     }
+    watchReaderPage();   // the same page on the watch, when it reads along
 }
 
 // Buttons on the two book pages. Returns true when it handled them.
@@ -430,4 +431,33 @@ bool handleBookButtons(bool pA, bool pB, bool pC) {
         return true;
     }
     return false;
+}
+
+// ---------------------------------------------------------------- the watch
+// The page on the reader as text, for the watch (glyph_watch.ino). False
+// when no book is open.
+bool readerPageText(String &title, int &percent, String &text) {
+    if (currentState != PAGE_READER || bookPath.length() == 0 || bookSize == 0) return false;
+    static char buf[1501];
+    uint32_t to = bookNextOffset > bookOffset ? bookNextOffset : bookOffset;
+    if (to - bookOffset > 1500) to = bookOffset + 1500;
+    title = bookDisplayName(bookName);
+    percent = (int)((uint64_t)bookOffset * 100 / bookSize);
+    text = "";
+    if (to <= bookOffset) return true;
+    acquireSD();
+    File f = SD.open(bookPath, FILE_READ);
+    if (!f) return true;
+    f.seek(bookOffset);
+    int n = f.read((uint8_t *)buf, to - bookOffset);
+    f.close();
+    buf[n > 0 ? n : 0] = 0;
+    text = String(buf);
+    return true;
+}
+
+// A book picked on the watch: [i] counts from 0 in the list the watch got.
+void openBookFromWatch(int i) {
+    scanBooks();
+    openBook(i + 1);
 }

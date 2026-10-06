@@ -10,6 +10,9 @@
 #include <WiFi.h>  
 #include "mbedtls/aes.h"
 #include "mbedtls/md.h"    
+#include "mbedtls/base64.h"
+#include "glyph_license_core.h"
+#include "glyph_map_core.h"
 
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -40,7 +43,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "04.10.26"; 
+const String OS_VERSION = "06.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -68,6 +71,8 @@ const String OS_VERSION = "04.10.26";
 #define I2C_SCL            44
 
 bool qwiic_ok = false;
+// True once this GLYPH carries a valid activation (glyph_license.ino).
+bool licenseValid = false;
 bool buttons_ok = false;
 bool sht_ok = false;
 bool imu_ok = false;
@@ -237,7 +242,6 @@ const char* tr_sensors_title[11] = { "SENZORI", "SENSORS", "SENSORES", "CAPTEURS
 const char* tr_route_start[11] = { "TRASEU INCEPUT", "ROUTE STARTED", "RUTA INICIADA", "ROUTE DEMARREE", "ROUTE GESTARTET", "PERCORSO INIZIATO", "ROTA INICIADA", "TRASA ROZPOCZETA", "ROUTE GESTART", "ROTA BASLADI", "LU XIAN KAI SHI" };
 const char* tr_route_stop[11] = { "TRASEU OPRIT", "ROUTE STOPPED", "RUTA DETENIDA", "ROUTE ARRETEE", "ROUTE GESTOPPT", "PERCORSO FERMATO", "ROTA PARADA", "TRASA ZATRZYMANA", "ROUTE GESTOPT", "ROTA DURDURULDU", "LU XIAN TING ZHI" };
 const char* tr_rebooting[11] = { "REPORNIRE...", "REBOOTING...", "REINICIANDO...", "REDEMARRAGE...", "NEUSTART...", "RIAVVIO...", "REINICIANDO...", "PONOWNE URUCH...", "HERSTARTEN...", "YENIDEN BASLIYOR...", "CHONG QI ZHONG..." };
-const char* tr_batt_empty[11] = { "BATERIE DESCARCATA", "BATTERY EMPTY", "BATERIA VACIA", "BATTERIE VIDE", "AKKU LEER", "BATTERIA SCARICA", "BATERIA VAZIA", "BATERIA ROZLADOWANA", "BATTERIJ LEEG", "PIL BITTI", "DIAN CHI MEI DIAN" };
 const char* tr_batt_low[11] = { "BATERIE SCAZUTA", "LOW BATTERY", "BATERIA BAJA", "BATTERIE FAIBLE", "AKKU SCHWACH", "BATTERIA BASSA", "BATERIA FRACA", "NISKI POZIOM BATERII", "BATTERIJ BIJNA LEEG", "PIL AZ", "DIAN LIANG DI" };
 const char* tr_saving[11] = { "SE SALVEAZA...", "SAVING...", "GUARDANDO...", "SAUVEGARDE...", "SPEICHERN...", "SALVATAGGIO...", "SALVANDO...", "ZAPISYWANIE...", "OPSLAAN...", "KAYDEDILIYOR...", "BAO CUN ZHONG..." };
 const char* tr_standby[11] = { "STANDBY", "STANDBY", "EN ESPERA", "VEILLE", "STANDBY", "STANDBY", "EM ESPERA", "CZUWANIE", "STANDBY", "BEKLEME", "DAI JI" };
@@ -262,6 +266,9 @@ int kbCursor = 0;
 
 String loraHistory[MAX_LORA_MSGS];
 int loraMsgCount = 0;
+// Messages that came in while another page was open: the header shows an
+// envelope until the messenger page is opened.
+uint8_t unreadMsgs = 0;
 bool loraListening = false;
 
 bool promptNeedsResend = false;
@@ -354,12 +361,11 @@ int getBatteryPercent();
 void sampleBattery();
 bool batteryLow();
 bool batteryCharging();
-int batteryChargePercent();
+int percentForVoltage(float v);
 float batteryTrustedVoltage();
 extern bool batCharging;
 void checkBatteryCutoff();
 void stopRecordingSafely();
-void showShutdownNotice(const char* line);
 // Books (glyph_books.ino) and route helpers (sd_kml.ino), used before their files.
 void renderBookList();
 void renderReader();
@@ -368,6 +374,12 @@ void scanBooks();
 bool handleBookButtons(bool pA, bool pB, bool pC);
 void forgetBookmark(const String &name);
 bool routeProgress(double lat, double lon, double &offKm, double &leftKm);
+int routeNearestIndex(double lat, double lon, double &distKm);
+void forgetTerrain(bool removeFile);
+bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat,
+                 int cx, int cy, int w, int h);
+void drawKMLOverlay(double centerLat, double centerLon, float scale,
+                    float cosLat, int cx, int cy, int walkedTo, int w, int h);
 void loadKMLCache();
 bool routeFlashReady();
 bool isMemRoute(const String &overlay);
@@ -393,6 +405,9 @@ bool decrementHops(String &raw);
 // Mesh network (glyph_mesh.ino)
 void meshBegin();
 void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float rssi);
+void repeaterOnRaw(const String &raw, float snr);
+void repeaterStats(uint32_t &heard, uint32_t &relayed);
+uint32_t packetRelayHash(const String &raw);
 void serviceMesh();
 bool meshCanSend(int payloadLen);
 void meshNoteTransmit(int payloadLen);
@@ -410,6 +425,25 @@ bool sosArmed();
 int  sosRounds();
 void stopSosCompletely();
 void pushLoraHistory(String screenMsg);
+long sosSecondsToNext();
+// The watch's link and protocol (ble_phone.ino, glyph_watch.ino).
+bool watchLinkReady();
+void notifyWatch(const String &line);
+void watchHears(const String &msg);
+void watchHeard(bool sos, const String &body);
+void serviceWatch();
+bool takeWatchLine(char *out, size_t size);
+bool routeStatus(char *out, size_t size);
+void dropBleLinks();
+void bleStackReleased();
+double calculateBearing(double lat1, double lon1, double lat2, double lon2);
+String watchHistoryLine(const String &entry);
+void watchReaderPage();
+bool readerPageText(String &title, int &percent, String &text);
+void openBookFromWatch(int i);
+void scanBooks();
+String bookDisplayName(const String &file);
+bool processVirtualCommand(String cmd);
 void setTeamName(String name);
 void invalidateTeamKey();
 void setGpsPosition(double lat, double lon, float alt);
@@ -599,6 +633,9 @@ void setup() {
         applyPowerMode(currentPowerMode);
     }
 
+    // Not activated: the activation screen instead, until the app activates it.
+    licenseBegin();
+
     // Buttons run on their own task so they never queue behind GPS work.
     xTaskCreatePinnedToCore(buttonTask, "BTN_Task", 4096, NULL, 4, &buttonTaskHandle, 0);
     xTaskCreatePinnedToCore(sensorTask, "SENS_Task", 8192, NULL, 1, &sensorTaskHandle, 0);
@@ -606,7 +643,16 @@ void setup() {
     updateUI();
 }
 
+// Pings and their answers carry the sender's position too: the team list
+// and the watch's radar move with them, so a ping finds the team.
+static void noteTeammateFromPing(const GlyphMessage &msg) {
+    if (!msg.hasCoords || msg.sender.length() == 0) return;
+    if (isReplay(msg.sender, msg.counter, msg.authentic)) return;
+    upsertTeammate(msg.sender, msg.lat, msg.lon, msg.counter);
+}
+
 void loop() {
+    if (!licenseValid) { serviceLocked(); return; }
     checkSerialInput(); 
     handleButtons(); 
     serviceSosBroadcast();   // advances the SOS broadcast one packet per pass
@@ -638,6 +684,8 @@ void loop() {
 
             // The mesh sees EVERY valid packet, including ones the mode filter
             // below hides: a unit in public mode must still relay a team SOS.
+            // A repeater also sees the ones it cannot read.
+            if (currentPowerMode == REPEATER_MODE) repeaterOnRaw(raw, rxSnr);
             meshOnReceived(raw, msg, rxSnr, rxRssi);
 
             // Acks and measurements are not conversation: phone and card only.
@@ -647,11 +695,13 @@ void loop() {
                 return;
             }
             if (msg.valid && msg.authentic && msg.type == MSG_PING) {
+                noteTeammateFromPing(msg);
                 replyToPing(msg, rxSnr, rxRssi);
                 radio.startReceive();
                 return;
             }
             if (msg.valid && msg.authentic && msg.type == MSG_PONG) {
+                noteTeammateFromPing(msg);
                 logRangeSample(msg.sender, rxRssi, rxSnr,
                                msg.hasCoords ? msg.lat : 0.0,
                                msg.hasCoords ? msg.lon : 0.0);
@@ -676,9 +726,11 @@ void loop() {
                 String prefix = (msg.type == MSG_SOS) ? "SOS " : "";
                 String screenMsg = "[" + formatLocalTime() + "] " + prefix + msg.body;
                 pushLoraHistory(screenMsg);
+                if (currentState != PAGE_LORA && unreadMsgs < 99) unreadMsgs++;
 
                 logLoraMessage(screenMsg, msg.authentic);
                 notifyPhone(screenMsg);
+                watchHeard(msg.type == MSG_SOS, msg.body);
                 requestUIUpdate = true;
                 fullRefreshNeeded = false;
             }

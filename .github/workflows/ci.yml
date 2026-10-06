@@ -1,6 +1,6 @@
 name: CI
 
-# Ce face: la fiecare push pe GitHub, doua verificari automate.
+# Ce face: la fiecare push pe GitHub, trei verificari automate.
 #
 #   1. "Teste native"      - ruleaza logica pura (timp, distanta, protocol,
 #                            cripto, KML) pe un calculator din cloud. Cateva
@@ -9,6 +9,9 @@ name: CI
 #   2. "Compilare firmware"- verifica daca sketch-ul chiar compileaza pentru
 #                            ESP32-S3. Cateva minute. Asta prinde clasa
 #                            "nu mai compileaza" inainte sa ramai cu ea in repo.
+#
+#   3. "Aplicatia de ceas" - testele aplicatiei Wear OS (wear/) si un APK de
+#                            proba, descarcabil din pagina rularii.
 #
 # Nu trebuie sa faci nimic ca sa porneasca. Rezultatul apare in tab-ul
 # "Actions" de pe GitHub si ca bifa verde sau X rosu langa fiecare commit.
@@ -43,6 +46,30 @@ jobs:
         run: |
           chmod +x test/run.sh
           ./test/run.sh
+
+  wear:
+    name: Aplicatia de ceas
+    # Aplicatia Wear OS din wear/: testele parserului si un APK de proba,
+    # pastrat ca artefact al rularii.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Teste si APK
+        working-directory: wear
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-watch-debug
+          path: wear/app/build/outputs/apk/debug/*.apk
 
   build:
     name: Compilare firmware

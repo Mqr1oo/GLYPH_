@@ -379,6 +379,11 @@ function parseMessage(rawText) {
         }
     }
 
+    // An SOS heard on the radio: "SOS TOM SOS! LAT:.. LON:..". The name is
+    // the word after the first "SOS", not everything up to the first colon.
+    const sos = !isSys && messageText.match(/^SOS\s+(\S+)\s+(SOS!.*)$/);
+    if (sos) return { isSys: false, username: sos[1], messageText: sos[2], prefix, isSos: true };
+
     if (!isSys && messageText.includes(':')) {
         let firstColon = messageText.indexOf(':');
         username = messageText.substring(0, firstColon).trim();
@@ -517,6 +522,11 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_CAPS:")) {
         deviceCaps = new Set(val.substring(9).split('|').map(s => s.trim()).filter(Boolean));
         if (typeof renderBooks === 'function') renderBooks();
+        // REPEATER needs firmware that has it (CMD_PWR:3).
+        for (const id of ['pwr-repeater', 'pwr-repeater-note']) {
+            const el = document.getElementById(id);
+            if (el) el.classList.toggle('hidden', !deviceCaps.has('repeater'));
+        }
         return;
     }
     if (val.startsWith("SYS_RM_DONE:")) { noteRemoved(val.substring(12)); return; }
@@ -634,7 +644,6 @@ function handleIncomingData(event) {
     appendMsg(val, 'rx');
     logEvent('rx', val);
     feedTrip('rx');
-    maybePinFromMessage(val);
 
     if (navigator.vibrate) navigator.vibrate(200);
     notifyIncoming(val);
@@ -668,8 +677,8 @@ function appendMsg(text, type, opts) {
             div.className = 'msg rx sys-alert';
             div.innerHTML = `<span class="msg-username">[SYS]</span>${escapeHtml(parsed.messageText)}`;
         } else {
-            div.className = 'msg rx';
-            let displayName = parsed.username;
+            div.className = 'msg rx' + (parsed.isSos ? ' sos' : '');
+            let displayName = parsed.isSos ? parsed.username + ' · SOS' : parsed.username;
             if (parsed.prefix) {
                 displayName = `[${parsed.prefix}] ${displayName}`;
             }
@@ -689,6 +698,18 @@ function appendMsg(text, type, opts) {
                          : opts.status === 'unknown' ? 'no confirmation'
                          : 'sending…';
             div.appendChild(st);
+        }
+    }
+
+    if (!div.classList.contains('sys-alert')) {
+        const place = notePlace(text, type, opts.ts, !opts.restored);
+        if (place) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'msg-place';
+            b.innerHTML = PLACE_ICON_SVG + '<span>Show on map</span>';
+            b.onclick = () => showPlace(place);
+            div.insertBefore(b, div.querySelector('.msg-status'));
         }
     }
 
@@ -825,6 +846,12 @@ function confirmPwr(mode) {
     } else if (mode === 'ECO') {
         modeCode = 1;
         text = "Are you sure you want to switch to <b>ECO</b> mode?<br><br>Saves battery. GPS updates every 10s, lower CPU speed.<br><br><span style='color: var(--danger); font-weight: bold;'>Warning: Bluetooth connection will be disconnected!</span>";
+    } else if (mode === 'REPEATER') {
+        modeCode = 3;
+        text = "Switch to <b>REPEATER</b> mode?<br><br>GLYPH stays awake and passes on every message it hears, for any team, "
+            + "SOS included, so messages carry further. Leave it high up: a ridge, a roof, a window. "
+            + "It reads nothing it cannot decrypt and sends nothing of its own.<br><br>"
+            + "It never goes to standby, so plug it into a power bank for long use.";
     } else if (mode === 'STEALTH') {
         modeCode = 2;
         text = "Are you sure you want to switch to <b>STEALTH</b> mode?<br><br>ALL TRANSMISSIONS OFF. You will not receive or transmit messages.<br><br><span style='color: var(--danger); font-weight: bold;'>Warning: Bluetooth connection will be disconnected!</span>";
@@ -838,6 +865,7 @@ async function setPwr(modeName, modeCode) {
         document.getElementById('pwr-normal').classList.remove('active');
         document.getElementById('pwr-eco').classList.remove('active');
         document.getElementById('pwr-stealth').classList.remove('active');
+        document.getElementById('pwr-repeater').classList.remove('active');
         document.getElementById('pwr-' + modeName.toLowerCase()).classList.add('active');
 
         if (modeCode === 1 || modeCode === 2) {
@@ -885,8 +913,8 @@ function renderSecureBadge() {
 }
 
 function markPowerMode(mode) {
-    if (isNaN(mode) || mode < 0 || mode > 2) return;
-    const names = ['normal', 'eco', 'stealth'];
+    if (isNaN(mode) || mode < 0 || mode > 3) return;
+    const names = ['normal', 'eco', 'stealth', 'repeater'];
     names.forEach((n, i) => {
         const b = document.getElementById('pwr-' + n);
         if (b) b.classList.toggle('active', i === mode);
@@ -1462,6 +1490,8 @@ function initMapIfNeeded() {
 
     map.getContainer().style.cursor = 'crosshair';
 
+    drawAllPlaces();
+
     // Daca aparatul are deja fix, pornim de acolo - e locul care te intereseaza.
     if (lastDeviceFix) {
         updateDeviceMarker(lastDeviceFix.lat, lastDeviceFix.lng);
@@ -1925,73 +1955,12 @@ function showUsbIntro() {
     document.getElementById('usb-intro').textContent = (usbFirstRun
         ? 'First, give your GLYPH its software. It comes inside this app'
         : 'GLYPH gets the firmware inside this app')
-        + (ver ? ' (' + ver + ')' : '') + ', over a USB-C cable: no computer and no internet.';
+        + (ver ? ' (' + ver + ')' : '') + ', over a USB-C cable: no computer needed.';
 }
 
 if (NATIVE_USB) {
     document.getElementById('btn-usb-open').classList.remove('hidden');
     loadAppFirmware();
-}
-
-// The app is free to download, the firmware inside it is for owners:
-// installing it asks once for the access code that comes with a GLYPH.
-// Either code works: the computer flasher's (flasher/flasher-lock.js) or
-// the web app's (GLYPH_LOCK, glyph-lock.js). A changed code asks again.
-const FW_CODE_SHA256 = '098dc4ef60d43ae2c7fd7a5ca7658e6223a7528df221435733e6978492ae1409';
-const FW_CODE_KEY = 'glyph_fw_code';
-
-function fwCodeHashes() {
-    return [FW_CODE_SHA256, typeof GLYPH_LOCK !== 'undefined' ? GLYPH_LOCK.hash : ''].filter(Boolean);
-}
-
-function fwUnlocked() {
-    try { return fwCodeHashes().includes(localStorage.getItem(FW_CODE_KEY)); } catch (e) { return false; }
-}
-
-// The stored hash the code matches, or null.
-async function fwCodeMatches(code) {
-    const enc = new TextEncoder();
-    const hex = buf => Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-    for (const c of new Set([code, code.trim()])) {
-        if (!c) continue;
-        if (hex(await crypto.subtle.digest('SHA-256', enc.encode(c))) === FW_CODE_SHA256) return FW_CODE_SHA256;
-        if (typeof GLYPH_LOCK !== 'undefined' && GLYPH_LOCK.salt && GLYPH_LOCK.hash) {
-            const salt = Uint8Array.from(GLYPH_LOCK.salt.match(/../g).map(h => parseInt(h, 16)));
-            const key = await crypto.subtle.importKey('raw', enc.encode(c), 'PBKDF2', false, ['deriveBits']);
-            const bits = await crypto.subtle.deriveBits(
-                { name: 'PBKDF2', salt, iterations: GLYPH_LOCK.iterations, hash: 'SHA-256' }, key, 256);
-            if (hex(bits) === GLYPH_LOCK.hash) return GLYPH_LOCK.hash;
-        }
-    }
-    return null;
-}
-
-// True once the code is known; otherwise checks what was typed.
-async function usbCodeOk() {
-    if (fwUnlocked()) return true;
-    const input = document.getElementById('usb-code');
-    if (!input.value) {
-        setUsbNote('Enter the access code that came with your GLYPH.', 'error');
-        input.focus();
-        return false;
-    }
-    const btn = document.getElementById('btn-usb-flash');
-    btn.disabled = true;
-    btn.textContent = 'Checking…';
-    let hash = null;
-    try { hash = await fwCodeMatches(input.value); } catch (e) {}
-    btn.disabled = false;
-    btn.textContent = 'Install';
-    if (!hash) {
-        setUsbNote('That code is not right. It is the one that came with your GLYPH.', 'error');
-        input.select();
-        return false;
-    }
-    try { localStorage.setItem(FW_CODE_KEY, hash); } catch (e) {}
-    document.getElementById('usb-code-row').classList.add('hidden');
-    input.value = '';
-    setUsbNote('');
-    return true;
 }
 
 document.getElementById('usb-code').addEventListener('keydown', e => {
@@ -2018,7 +1987,8 @@ function openUsbSetup(first) {
     document.getElementById('usb-ready').classList.toggle('hidden', !first);
     document.getElementById('btn-usb-flash').textContent = 'Install';
     document.getElementById('usb-factory').checked = false;
-    document.getElementById('usb-code-row').classList.toggle('hidden', fwUnlocked());
+    // The activation code, asked once (glyph-license.js).
+    document.getElementById('usb-code-row').classList.toggle('hidden', usbCodeKnown());
     document.getElementById('usb-code').value = '';
     setUsbNote('');
     el.classList.add('show');
@@ -2204,42 +2174,123 @@ function clearTeammates() {
     });
 }
 
-/* ---------- puncte trimise si primite prin radio ---------- */
+/* ---------- places in messages, on the map ---------- */
+// Every message that carries a position becomes a pin: one typed, the "Send
+// position" chip, a long press on the map, a teammate's SOS. The pins live in
+// msgPlaces, not only on the map: a position that arrived before the map was
+// first opened used to be dropped (the map did not exist yet). They are
+// rebuilt from the saved conversation when the app starts, and each message
+// with a position gets a "Show on map" button.
+const MAX_PLACES = 60;
+const msgPlaces = [];
+
+// The position written in a message, in the forms GLYPH and people use:
+// "46.92341,26.36122", "LAT:46.92341 LON:26.36122" (an SOS),
+// "46.9234N 26.3612E", geo:46.9,26.3 and map links (?q=46.9,26.3, @46.9,26.3).
+function findPosition(text) {
+    const t = String(text);
+    const forms = [
+        [/LAT\s*[:=]?\s*(-?\d{1,2}(?:\.\d+)?)[\s,;|]*LON\s*[:=]?\s*(-?\d{1,3}(?:\.\d+)?)/i, false],
+        [/(?:geo:|[?&](?:q|ll|query)=|@)(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/i, false],
+        [/(?<![\d.])(\d{1,2}\.\d{2,})\s*°?\s*([NS])[\s,;]+(\d{1,3}\.\d{2,})\s*°?\s*([EW])\b/i, true],
+        [/(?<![\d.])(-?\d{1,2}\.\d{3,})\s*[,;]\s*(-?\d{1,3}\.\d{3,})(?![\d.])/, false],
+    ];
+    for (const [re, hemi] of forms) {
+        const m = t.match(re);
+        if (!m) continue;
+        const lat = hemi ? parseFloat(m[1]) * (/s/i.test(m[2]) ? -1 : 1) : parseFloat(m[1]);
+        const lon = hemi ? parseFloat(m[3]) * (/w/i.test(m[4]) ? -1 : 1) : parseFloat(m[2]);
+        if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+        if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) continue;   // "no fix" sends 0,0
+        return { lat, lon };
+    }
+    return null;
+}
+
+// Remembers the position in a message, pins it, and returns it (or null).
+function notePlace(text, type, ts, live) {
+    const pos = findPosition(text);
+    if (!pos) return null;
+    let who = 'You', sos = false;
+    if (type === 'rx') {
+        const p = parseMessage(text);
+        if (p.isSys) return null;
+        who = p.username || 'Teammate';
+        sos = !!p.isSos;
+    }
+    const place = { lat: pos.lat, lon: pos.lon, who, sos, mine: type === 'tx',
+                    ts: ts || Date.now(), marker: null };
+    msgPlaces.push(place);
+    while (msgPlaces.length > MAX_PLACES) {
+        const old = msgPlaces.shift();
+        if (old.marker && pinLayer) pinLayer.removeLayer(old.marker);
+    }
+    drawPlace(place);
+    if (live && type === 'rx' && !sos) showToast(who + ' sent a position: it is on the map');
+    return place;
+}
+
 function ensurePinLayer() {
     if (!pinLayer && map) pinLayer = L.layerGroup().addTo(map);
     return pinLayer;
 }
 
-function addPin(lat, lon, label) {
-    if (!map || !ensurePinLayer()) return;
-    L.marker([lat, lon], {
-        icon: L.divIcon({
-            className: '',
-            html: '<div style="width:14px;height:14px;border-radius:50% 50% 50% 0;'
-                + 'transform:rotate(-45deg);background:#FF5A4D;border:2px solid #0B0C0E"></div>',
-            iconSize: [14, 14], iconAnchor: [7, 14]
-        })
-    }).addTo(pinLayer).bindPopup(escapeHtml(label || 'Pin'));
+function placeIcon(p) {
+    const color = p.sos ? '#FF453A' : p.mine ? '#0A84FF' : '#FFB020';
+    const html = '<div class="place-pin' + (p.sos ? ' sos' : '') + '" style="--c:' + color + '">'
+        + '<span class="place-dot"></span>'
+        + '<span class="place-name">' + escapeHtml(p.sos ? p.who + ' SOS' : p.who) + '</span></div>';
+    return L.divIcon({ className: '', html, iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -8] });
 }
 
-// Un mesaj primit care contine coordonate devine un punct pe harta. Asa
-// "sunt la 46.92, 26.36" nu mai e text pe care sa-l copiezi de mana.
-function maybePinFromMessage(text) {
-    const m = String(text).match(/(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/);
-    if (!m) return;
-    const lat = parseFloat(m[1]), lon = parseFloat(m[2]);
-    if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-    addPin(lat, lon, text.slice(0, 60));
-    showToast('Position received — pinned on the map');
+function placePopup(p) {
+    const at = new Date(p.ts);
+    const today = new Date().toDateString() === at.toDateString();
+    let when = (today ? '' : at.toLocaleDateString() + ' ')
+        + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (lastDeviceFix && typeof fmtDist === 'function') {
+        when += ' · ' + fmtDist(haversineKm([lastDeviceFix.lat, lastDeviceFix.lng], [p.lat, p.lon]) * 1000) + ' away';
+    }
+    return '<div class="place-pop"><b>' + escapeHtml(p.sos ? p.who + ' SOS' : p.who) + '</b>'
+        + '<span>' + escapeHtml(when) + '</span>'
+        + '<code>' + p.lat.toFixed(5) + ', ' + p.lon.toFixed(5) + '</code></div>';
 }
 
-// Tii apasat pe harta -> trimiti coordonatele alea echipei, pe LoRa.
+function drawPlace(p) {
+    if (!map || !ensurePinLayer() || p.marker) return;
+    p.marker = L.marker([p.lat, p.lon], { icon: placeIcon(p), zIndexOffset: p.sos ? 1000 : 400 })
+        .addTo(pinLayer).bindPopup(() => placePopup(p));
+}
+
+// The map exists only once its tab was opened: the places noted before
+// then are drawn now.
+function drawAllPlaces() {
+    msgPlaces.forEach(drawPlace);
+}
+
+// From a message's "Show on map": the map, at that place, its popup open.
+function showPlace(p) {
+    switchTab('tab-map');
+    setTimeout(() => {
+        if (!map) return;
+        followDevice = false;
+        updateFollowButton();
+        drawPlace(p);
+        map.setView([p.lat, p.lon], Math.max(map.getZoom(), 15));
+        if (p.marker) p.marker.openPopup();
+    }, 350);
+}
+
+const PLACE_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" '
+    + 'd="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+
+// Tii apasat pe harta -> trimiti coordonatele alea echipei, pe LoRa. The
+// message itself puts the pin on the map (appendMsg -> notePlace).
 function sendPinOverLora(latlng) {
     const txt = latlng.lat.toFixed(5) + ',' + latlng.lng.toFixed(5);
     showConfirm('Send position', 'Broadcast <b>' + txt + '</b> to your team over LoRa?',
         async () => {
             if (await sendCmd(txt)) {
-                addPin(latlng.lat, latlng.lng, 'Sent: ' + txt);
                 appendMsg(txt, 'tx');
                 showToast('Position sent', 'success');
             } else {
@@ -3258,7 +3309,7 @@ async function restoreChat() {
     for (const m of all) {
         // Un mesaj ramas "in curs" dintr-o sesiune veche nu mai are cum sa
         // fie confirmat: il aratam ca neconfirmat, nu ca trimis.
-        appendMsg(m.text, m.type, { id: m.id, status: m.status === 'pending' ? 'unknown' : m.status, restored: true });
+        appendMsg(m.text, m.type, { id: m.id, status: m.status === 'pending' ? 'unknown' : m.status, restored: true, ts: m.ts });
     }
 }
 
@@ -3668,6 +3719,9 @@ function thinRoute(points, max) {
 // target 'mem': into GLYPH's memory, shown whole on its map at once (no card
 // needed). 'sd': onto its card only, for later; nothing opens. Firmware
 // before 04.10.26 (no "routemem") keeps every route on the card and shows it.
+// The route whose relief goes to GLYPH once the route itself is there.
+let terrainPending = null;
+
 async function sendRouteToDevice(target) {
     if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
     if (legacyBlocked('Sending routes to the card')) return;
@@ -3704,6 +3758,7 @@ async function sendRouteToDevice(target) {
         return;
     }
 
+    terrainPending = mode === 'sd' ? null : forDevice;
     startFileUpload(name, bytes, name + ' · ' + forDevice.length + ' points · '
         + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route', mode);
 }
@@ -3786,6 +3841,17 @@ function finishUploadUI(name) {
     if (u) clearTimeout(u.timer);
     up = null;
     hideUploadBar(u);
+    if (name === 'terrain.glc') {
+        showToast('Relief is on GLYPH\'s map', 'success');
+        logEvent('file', 'uploaded the relief for the route');
+        return;
+    }
+    // A route GLYPH now shows: its relief follows (glyph-terrain.js).
+    const reliefFor = terrainPending;
+    terrainPending = null;
+    if (reliefFor && !(u && u.mode === 'sd') && typeof sendTerrainForRoute === 'function') {
+        setTimeout(() => sendTerrainForRoute(reliefFor), 800);
+    }
     const isBook = /^books\//.test(name);
     const onCard = u && u.mode === 'sd';
     const msg = isBook ? 'Book is on GLYPH — open it under Books'
