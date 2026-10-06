@@ -28,14 +28,13 @@ enum SystemState {
     PAGE_READER,
     PAGE_MENU_PHONE,
     STANDBY_MODE,
-    PAGE_LOCKED,         // not activated yet (glyph_license.ino)
-    PAGE_REPEATER        // REPEATER mode at work: what it has relayed
+    PAGE_LOCKED          // not activated yet (glyph_license.ino)
 };
 
-// REPEATER: left on a ridge or a roof, GLYPH relays every mesh packet it
-// hears (glyph_mesh.ino, repeaterOnRaw) and never goes to standby.
-enum PowerMode { NORMAL_MODE, ECO_MODE, STEALTH_MODE, REPEATER_MODE };
-static const int POWER_MODE_COUNT = 4;
+// Every mode but STEALTH relays every mesh packet it hears (glyph_mesh.ino):
+// there is no separate repeater mode.
+enum PowerMode { NORMAL_MODE, ECO_MODE, STEALTH_MODE };
+static const int POWER_MODE_COUNT = 3;
 
 // Where a file sent from the phone goes (glyph_files.ino, startUpload).
 enum UploadTarget { UP_CARD_SHOW, UP_CARD_ONLY, UP_MEMORY, UP_TERRAIN };

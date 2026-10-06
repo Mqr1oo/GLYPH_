@@ -11,11 +11,8 @@ static void transmitRaw(String pkt);
 static void sendPongNow();
 
 static DutyBudget duty;
-static MeshSeen   seen;
-static MeshSeen   rptSeen;          // REPEATER: packets by their hash
-static uint32_t   rptHeard   = 0;
-static uint32_t   rptRelayed = 0;
-static bool       relayIsRepeater = false;
+static MeshSeen   seen;             // readable packets by sender and counter (acks)
+static MeshSeen   rptSeen;          // every packet by its hash (relaying)
 
 // One pending relay only; a device in a spot that busy is not the one that should relay.
 static bool     relayPending  = false;
@@ -43,16 +40,14 @@ void meshBegin() {
     rptSeen.begin();
 }
 
-void repeaterStats(uint32_t &heard, uint32_t &relayed) { heard = rptHeard; relayed = rptRelayed; }
-
-// REPEATER mode: every mesh packet goes on, whatever team it belongs to,
-// including the public channel and SOS. Packets it cannot read are relayed
-// as they came: the header (type, hops) is in the clear and the rest is
-// passed on untouched, so nothing is decrypted or exposed. The same rules as
-// a normal relay otherwise: one hop less, the fainter it was heard the
-// sooner it speaks, and a packet someone else relayed first is dropped. A
-// repeater sends nothing of its own, so it may use the whole airtime budget.
-void repeaterOnRaw(const String &raw, float snr) {
+// Every GLYPH relays every mesh packet it hears, whatever team it belongs
+// to, including the public channel and SOS. Packets it cannot read are
+// relayed as they came: the header (type, hops) is in the clear and the rest
+// is passed on untouched, so nothing is decrypted or exposed. One hop less,
+// the fainter it was heard the sooner it speaks, a packet someone else
+// relayed first is dropped, and relays never take the airtime kept for this
+// GLYPH's own messages.
+void relayOnRaw(const String &raw, float snr) {
     if (raw.length() < 4) return;
     const uint8_t marker = (uint8_t)raw[0];
     if (marker != PKT_V3_SECURE && marker != PKT_V3_PUBLIC) return;
@@ -62,28 +57,33 @@ void repeaterOnRaw(const String &raw, float snr) {
     const uint32_t h = packetRelayHash(raw);
     const uint16_t key = (uint16_t)(h >> 16);
     if (rptSeen.seen(key, h)) {
-        if (relayPending && relayIsRepeater && relayKey == key && relayCounter == h) {
+        if (relayPending && relayKey == key && relayCounter == h) {
             relayPending = false;
             relayPacket = "";
         }
         return;
     }
     rptSeen.remember(key, h, millis());
-    rptHeard++;
-    if (currentState == PAGE_REPEATER) requestUIUpdate = true;
 
     if ((uint8_t)raw[2] == 0 || relayPending) return;
     duty.tick(millis());
-    if (!duty.canSend(airtimeFor(raw.length()))) return;
+    if (!duty.canRelay(airtimeFor(raw.length()))) return;
 
     String out = raw;
     if (!decrementHops(out)) return;
     relayPacket     = out;
     relayKey        = key;
     relayCounter    = h;
-    relayIsRepeater = true;
     relayDueAt      = millis() + relayDelayMs(snr, esp_random());
     relayPending    = true;
+}
+
+// This GLYPH's own packet, just sent: heard back from a neighbour that
+// relays it, it is not relayed again.
+void meshNoteOwn(const String &pkt) {
+    if (pkt.length() < 4) return;
+    const uint32_t h = packetRelayHash(pkt);
+    rptSeen.remember((uint16_t)(h >> 16), h, millis());
 }
 
 int meshDutyPercent() { duty.tick(millis()); return duty.percentUsed(); }
@@ -101,31 +101,21 @@ void meshNoteTransmit(int payloadLen) {
     duty.add(airtimeFor(payloadLen));
 }
 
+// A packet this GLYPH could read: whether to acknowledge it. Relaying is
+// relayOnRaw's, for every packet.
 void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float rssi) {
-    (void)rssi;
+    (void)raw; (void)snr; (void)rssi;
     if (!msg.valid) return;
 
     const uint16_t key = meshSenderKey(msg.sender.c_str());
 
-    // Already seen means someone else relayed it first, so drop our own pending
-    // relay. This is why usually only one of several neighbours speaks.
-    if (seen.seen(key, msg.counter) && msg.counter != 0) {
-        if (relayPending && relayKey == key && relayCounter == msg.counter) {
-            relayPending = false;
-            relayPacket = "";
-        }
-        return;
-    }
+    // The same message again, through a relay: it was acknowledged already.
+    if (seen.seen(key, msg.counter) && msg.counter != 0) return;
     seen.remember(key, msg.counter, millis());
 
-    // Acks, pings and pongs are never relayed.
     if (msg.type == MSG_ACK || msg.type == MSG_PING || msg.type == MSG_PONG) return;
 
     const bool mine = (msg.sender == myName);
-
-    // A repeater relays from repeaterOnRaw and sends no acks: it is not a
-    // teammate who read the message.
-    if (currentPowerMode == REPEATER_MODE) return;
 
     // Ack only messages that decrypted with the team key. A stranger gets no
     // reply, so no one can make this device transmit on command.
@@ -135,25 +125,6 @@ void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float
         ackDueAt = millis() + ACK_DELAY_MIN_MS + (esp_random() % ACK_DELAY_SPREAD_MS);
         ackPending = true;
     }
-
-    if (!msg.meshCapable) return;
-
-    const bool isSos = (msg.type == MSG_SOS);
-    if (!meshShouldRelay(msg.hopsLeft, msg.authentic, isSos, mine)) return;
-    if (currentPowerMode == STEALTH_MODE) return;
-
-    duty.tick(millis());
-    if (!duty.canRelay(airtimeFor(raw.length()))) return;
-
-    String out = raw;
-    if (!decrementHops(out)) return;
-
-    relayPacket     = out;
-    relayKey        = key;
-    relayCounter    = msg.counter;
-    relayIsRepeater = false;
-    relayDueAt      = millis() + relayDelayMs(snr, esp_random());
-    relayPending    = true;
 }
 
 // pkt is taken BY VALUE: RadioLib declares transmit(String&), a non-const
@@ -190,13 +161,7 @@ void serviceMesh() {
         relayPending = false;
         String pkt = relayPacket;
         relayPacket = "";
-        if (pkt.length()) {
-            transmitRaw(pkt);
-            if (relayIsRepeater) {
-                rptRelayed++;
-                if (currentState == PAGE_REPEATER) requestUIUpdate = true;
-            }
-        }
+        if (pkt.length()) transmitRaw(pkt);
     }
 }
 

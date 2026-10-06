@@ -53,9 +53,6 @@ bool processVirtualCommand(String cmd) {
             menuSelection = mode;
 
             applyPowerMode(currentPowerMode);
-            // Switched to REPEATER from the phone: its screen says so at once.
-            if (currentPowerMode == REPEATER_MODE && currentState == PAGE_MENU_MAIN) currentState = PAGE_REPEATER;
-            if (currentPowerMode != REPEATER_MODE && currentState == PAGE_REPEATER) currentState = PAGE_MENU_MAIN;
 
             requestUIUpdate = true;
             fullRefreshNeeded = false;
@@ -139,8 +136,9 @@ bool processVirtualCommand(String cmd) {
         // routemem: CMD_PUT takes "|mem" (the route into GLYPH's own flash,
         // shown at once) and "|sd" (onto the card only, nothing opens).
         // terrain: CMD_PUT takes "terrain.glc", the relief drawn under the
-        // route on the map (glyph_map_core.h). repeater: CMD_PWR:3.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|repeater"); delay(BLE_NOTIFY_GAP_MS);
+        // route on the map (glyph_map_core.h). Every GLYPH relays: there is
+        // no repeater mode to offer.
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -858,14 +856,10 @@ void handleButtons() {
 
             applyPowerMode(currentPowerMode);
 
-            currentState = currentPowerMode == REPEATER_MODE ? PAGE_REPEATER : PAGE_MENU_MAIN; 
+            currentState = PAGE_MENU_MAIN; 
             fullRefreshNeeded = false; 
             requestUIUpdate = true; 
         }
-    }
-    else if (currentState == PAGE_REPEATER) {
-        // The repeater keeps working; any button only leaves its screen.
-        if (pA || pB || pC) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; }
     }
     else if (currentState == PAGE_MENU_PHONE) {
         if (pA) {
@@ -1057,7 +1051,7 @@ void serviceSosBroadcast() {
 
     radio.standby();
     int st = radio.transmit(packet);
-    if (st == RADIOLIB_ERR_NONE) sosPacketCount++;
+    if (st == RADIOLIB_ERR_NONE) { sosPacketCount++; meshNoteOwn(packet); }
 
     sosLastPacket = millis();
 }

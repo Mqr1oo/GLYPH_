@@ -108,7 +108,7 @@ bool decrementHops(String &raw) {
     return true;
 }
 
-// What a repeater remembers a packet by. It must relay packets it cannot
+// What a relay remembers a packet by. It must relay packets it cannot
 // read (another team's), so it cannot use the sender and counter inside:
 // FNV-1a over the whole packet except the hops byte, which every relay
 // changes. The cipher text carries a fresh nonce, so two messages never share
