@@ -86,6 +86,10 @@ and update it over Wi-Fi. No computer needed.
   "Firmware and activation" below).
 - **The GLYPH app** for Android, free.
 
+The original GLYPH model stays free on MakerWorld. The campaign adds the
+new case in three sizes with its fit tester, the build guide and the
+activation codes.
+
 The electronics are not included: you buy them yourself (list below). This
 campaign is for the digital files only.
 

@@ -1,55 +1,59 @@
-# Application email to MakerWorld
+# Application email to MakerWorld (second application)
 
-Send it yourself, from your own address, to **models@makerworld.com**.
-Attach `images/01-cover.jpg` and `images/02-features.jpg`, and link the video
-(it is too big to attach: upload it unlisted to YouTube or to Google Drive).
+Send it yourself to **models@makerworld.com**, from the address you used in
+April, so they can see the first exchange. Do it once the steps in
+`REAPLICARE.md` are done, and put that day's numbers in the [brackets].
+Attach `images/01-cover.jpg` and `images/02-features.jpg`, and link the
+video (it is too big to attach: upload it unlisted to YouTube).
+
+Sign with one name, the same as on MakerWorld. Do not put a personal email
+in it.
 
 ---
 
-**Subject:** [Crowdfunding project application] GLYPH, an off-grid LoRa messenger you print and build
+**Subject:** [Crowdfunding project application] GLYPH, an off-grid messenger you print and build (second application)
 
 Hello MakerWorld team,
 
-I'd like to apply to run a crowdfunding campaign for GLYPH.
+In April you replied to my application for GLYPH and suggested I grow my
+profile and show that the community would back it. Thank you, I took that
+advice. Here is where things stand now.
 
-**My MakerWorld account:** [link to your MakerWorld profile]
+**On MakerWorld**
+- GLYPH, free since 16 April: [417] likes, [1,430] collections and [32]
+  reviews. https://makerworld.com/en/models/2668799-glyph
+- [N] new models since then, including [a case for the LilyGO T3-S3 E-Paper
+  and a strap mount for GLYPH]: [link to your profile]
+- [N] makers have posted their builds.
 
-**What GLYPH is.** A pocket off-grid messenger: a 3D-printed case with a LoRa
-radio, GPS and an e-ink screen inside. A team can send text messages,
-positions, routes and SOS alerts from one GLYPH to the next, with no SIM,
-no phone signal and no servers. Messages hop through the other units, and
-one left on a hill in repeater mode extends the range for everyone.
+**What GLYPH is.** A pocket messenger for places where phones lose signal.
+The printed case holds a LoRa radio, GPS and an e-ink screen. GLYPHs send
+messages, positions and SOS alerts straight to each other, with no SIM and
+no servers, and pass messages on for each other. It works on its own with
+three buttons; the phone app adds maps and routes. No soldering: the modules
+plug together with Qwiic cables.
 
-**What makers do.** Print the case (PETG-CF, with a TPU button cover), buy
-standard modules (LilyGO T3-S3, SparkFun GNSS, Adafruit sensors, Arduino
-Modulino Buttons) and plug them together with Qwiic cables. No soldering.
-The case comes in three sizes, with a small tester print that tells you
-which one fits your board.
-
-**Where it is today.**
-- Working prototypes, built and used.
-- My own firmware, and a free Android app that drives GLYPH over Bluetooth,
-  installs the firmware over USB-C and works offline.
+**Since April**
+- Field tests: [range you measured, e.g. 4.2 km between two hilltops] and
+  [battery life you measured].
+- An Android app that installs GLYPH's firmware over USB-C, with no computer,
+  and works offline. [In closed testing on Google Play with N testers.]
 - A 24-page illustrated build guide.
-- A 60-second promo video: [link]
-- Project page with docs and photos: https://github.com/Mqr1oo/GLYPH
+- A 60-second video: [link]
 
-**What backers would get.** The .3mf print files with tested Bambu Lab
-profiles, the build guide, and a firmware activation code for each GLYPH in
-their tier. No physical products.
+**The campaign.** The free GLYPH model stays free. The campaign would offer
+the new case in three sizes with a fit tester, the build guide, and a
+firmware activation code for each GLYPH. Higher tiers add more codes and a
+commercial licence for printed cases. Goal: $[1,500] in 30 days, for more
+test units in the field and the Google Play release.
 
-**Plan.** A goal of about $[1,500] over [30] days, to pay for more test
-units (to prove the mesh and the repeater in the field) and the Google Play
-release.
+**One question.** Each GLYPH needs its own firmware activation code, so
+every backer needs different codes. Can I send them to each backer myself
+after the campaign, for example by message on MakerWorld? If you prefer
+another way, I'll follow it.
 
-**One question.** Each GLYPH needs its own firmware activation code, and each
-backer needs different codes. Can I include these codes as part of the
-rewards and send them to each backer myself (for example by message on
-MakerWorld) after the campaign? If you prefer another way, I'm happy to
-follow it.
-
-Images are attached. Thank you for considering GLYPH.
+Thank you for your time.
 
 Best regards,
 [Your name]
-Mqr1oo on MakerWorld
+Mqr1o_ on MakerWorld
