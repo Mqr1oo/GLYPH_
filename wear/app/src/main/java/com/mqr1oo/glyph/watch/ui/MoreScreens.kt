@@ -34,6 +34,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
+import com.mqr1oo.glyph.watch.Demo
 import com.mqr1oo.glyph.watch.Glyph
 import com.mqr1oo.glyph.watch.Link
 import com.mqr1oo.glyph.watch.formatDistance
@@ -140,6 +141,7 @@ fun GlyphScreen(nav: NavHostController) {
     val s = glyphState()
     val context = LocalContext.current
     var confirmForget by remember { mutableStateOf(false) }
+    val appVersion = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
 
     GlyphList { spec ->
         item {
@@ -185,7 +187,22 @@ fun GlyphScreen(nav: NavHostController) {
                 Text(v, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             }
         }
-        item {
+        if (Glyph.demo) {
+            item {
+                Button(
+                    onClick = {
+                        Demo.stop()
+                        nav.navigate("connect") { popUpTo(0) }
+                    },
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
+                    transformation = SurfaceTransformation(spec),
+                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    icon = { Icon(Icons.Filled.Close, contentDescription = null) },
+                    secondaryLabel = { Text("Find a real GLYPH", maxLines = 1) },
+                    label = { Text("Leave the demo") },
+                )
+            }
+        } else item {
             Button(
                 onClick = { Glyph.retry() },
                 modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
@@ -195,7 +212,7 @@ fun GlyphScreen(nav: NavHostController) {
                 label = { Text("Link again") },
             )
         }
-        item {
+        if (!Glyph.demo) item {
             Button(
                 onClick = { confirmForget = true },
                 modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
@@ -208,7 +225,7 @@ fun GlyphScreen(nav: NavHostController) {
         }
         item {
             Text(
-                "GLYPH Watch 1.0",
+                "GLYPH Watch $appVersion",
                 style = MaterialTheme.typography.bodyExtraSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp).transformedHeight(this, spec),

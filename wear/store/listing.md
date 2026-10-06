@@ -68,9 +68,10 @@ The screenshots are the debug build's demo mode on the Wear OS emulator
 - **Ads:** none. **Data safety:** no data collected or shared; the app
   talks only to the user's GLYPH over Bluetooth and keeps nothing off the
   watch.
-- **App access:** all functionality needs a GLYPH. For the reviewer: "The app
-  links to the GLYPH handheld over Bluetooth. Without one it shows the
-  'Find GLYPH' screen; screenshots show the linked app."
+- **App access:** all functionality is available without special access. For
+  the reviewer: "The app links to the GLYPH handheld over Bluetooth. Without
+  one, tap 'Try without GLYPH' on the first screen: a demo with a sample team
+  opens every screen. Leave it from Status."
 - **Foreground service (connectedDevice):** keeps the Bluetooth link to the
   user's GLYPH in the background, so messages and SOS alerts arrive
   at once. The user starts it by linking a GLYPH and stops it with Forget.

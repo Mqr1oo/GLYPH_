@@ -40,6 +40,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.transformedHeight
+import com.mqr1oo.glyph.watch.Demo
 import com.mqr1oo.glyph.watch.Found
 import com.mqr1oo.glyph.watch.Glyph
 import com.mqr1oo.glyph.watch.Link
@@ -179,6 +180,21 @@ fun ConnectScreen(onLinked: () -> Unit) {
                         )
                     },
                     label = { Text("GLYPH") },
+                )
+            }
+            item {
+                Button(
+                    onClick = {
+                        scanning = false
+                        Demo.start()
+                        onLinked()
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).transformedHeight(this, spec),
+                    transformation = SurfaceTransformation(spec),
+                    colors = ButtonDefaults.outlinedButtonColors(),
+                    border = ButtonDefaults.outlinedButtonBorder(enabled = true),
+                    secondaryLabel = { Text("A sample team, nothing is sent", maxLines = 2) },
+                    label = { Text("Try without GLYPH") },
                 )
             }
         }

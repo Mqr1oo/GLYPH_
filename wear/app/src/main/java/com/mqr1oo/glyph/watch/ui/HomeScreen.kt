@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -74,6 +75,18 @@ fun HomeScreen(nav: NavHostController) {
                     Spacer(Modifier.width(6.dp))
                     Text(s.name.ifBlank { "GLYPH" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+
+        if (Glyph.demo) {
+            item {
+                Text(
+                    "Demo: a sample team. Leave it in Status.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GlyphColors.Warn,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 18.dp).transformedHeight(this, spec),
+                )
             }
         }
 

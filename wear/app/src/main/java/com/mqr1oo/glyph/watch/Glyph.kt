@@ -25,13 +25,20 @@ object Glyph {
     private val _events = MutableSharedFlow<GlyphEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<GlyphEvent> = _events.asSharedFlow()
 
-    private val parser = GlyphParser()
+    private var parser = GlyphParser()
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     internal var link: GlyphLink? = null
 
-    /** Debug builds only (src/debug, DemoActivity): sample data and answers, no GLYPH. */
+    /** Demo mode (Demo.kt): lines go to a made-up GLYPH instead of the link. */
     internal var demoSend: ((String) -> Boolean)? = null
     val demo: Boolean get() = demoSend != null
+
+    /** Leaves demo mode with nothing of it kept. */
+    internal fun endDemo() {
+        demoSend = null
+        parser = GlyphParser()
+        _state.value = GlyphState()
+    }
 
     /** A screen of the app is showing: GLYPH reports more often, and nothing is notified. */
     @Volatile var visible = false
