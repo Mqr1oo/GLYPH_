@@ -57,9 +57,6 @@ static const int BATTERY_ADC_SAMPLES = 16;
 // A step up this large between two samples means a cable was just connected.
 static const float BATTERY_CHARGE_STEP_V   = 0.08f;
 
-// End-of-charge terminal voltage, used to work out how far a charge has got.
-static const float BATTERY_FULL_V          = 4.20f;
-
 // A slow rise of at least this much over the window below also means charging,
 // for the case where the cable was already in at power-on.
 static const float BATTERY_CHARGE_TREND_V  = 0.03f;

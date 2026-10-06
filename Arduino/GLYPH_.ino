@@ -43,7 +43,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "05.10.26"; 
+const String OS_VERSION = "06.10.26"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -242,7 +242,6 @@ const char* tr_sensors_title[11] = { "SENZORI", "SENSORS", "SENSORES", "CAPTEURS
 const char* tr_route_start[11] = { "TRASEU INCEPUT", "ROUTE STARTED", "RUTA INICIADA", "ROUTE DEMARREE", "ROUTE GESTARTET", "PERCORSO INIZIATO", "ROTA INICIADA", "TRASA ROZPOCZETA", "ROUTE GESTART", "ROTA BASLADI", "LU XIAN KAI SHI" };
 const char* tr_route_stop[11] = { "TRASEU OPRIT", "ROUTE STOPPED", "RUTA DETENIDA", "ROUTE ARRETEE", "ROUTE GESTOPPT", "PERCORSO FERMATO", "ROTA PARADA", "TRASA ZATRZYMANA", "ROUTE GESTOPT", "ROTA DURDURULDU", "LU XIAN TING ZHI" };
 const char* tr_rebooting[11] = { "REPORNIRE...", "REBOOTING...", "REINICIANDO...", "REDEMARRAGE...", "NEUSTART...", "RIAVVIO...", "REINICIANDO...", "PONOWNE URUCH...", "HERSTARTEN...", "YENIDEN BASLIYOR...", "CHONG QI ZHONG..." };
-const char* tr_batt_empty[11] = { "BATERIE DESCARCATA", "BATTERY EMPTY", "BATERIA VACIA", "BATTERIE VIDE", "AKKU LEER", "BATTERIA SCARICA", "BATERIA VAZIA", "BATERIA ROZLADOWANA", "BATTERIJ LEEG", "PIL BITTI", "DIAN CHI MEI DIAN" };
 const char* tr_batt_low[11] = { "BATERIE SCAZUTA", "LOW BATTERY", "BATERIA BAJA", "BATTERIE FAIBLE", "AKKU SCHWACH", "BATTERIA BASSA", "BATERIA FRACA", "NISKI POZIOM BATERII", "BATTERIJ BIJNA LEEG", "PIL AZ", "DIAN LIANG DI" };
 const char* tr_saving[11] = { "SE SALVEAZA...", "SAVING...", "GUARDANDO...", "SAUVEGARDE...", "SPEICHERN...", "SALVATAGGIO...", "SALVANDO...", "ZAPISYWANIE...", "OPSLAAN...", "KAYDEDILIYOR...", "BAO CUN ZHONG..." };
 const char* tr_standby[11] = { "STANDBY", "STANDBY", "EN ESPERA", "VEILLE", "STANDBY", "STANDBY", "EM ESPERA", "CZUWANIE", "STANDBY", "BEKLEME", "DAI JI" };
@@ -362,12 +361,11 @@ int getBatteryPercent();
 void sampleBattery();
 bool batteryLow();
 bool batteryCharging();
-int batteryChargePercent();
+int percentForVoltage(float v);
 float batteryTrustedVoltage();
 extern bool batCharging;
 void checkBatteryCutoff();
 void stopRecordingSafely();
-void showShutdownNotice(const char* line);
 // Books (glyph_books.ino) and route helpers (sd_kml.ino), used before their files.
 void renderBookList();
 void renderReader();

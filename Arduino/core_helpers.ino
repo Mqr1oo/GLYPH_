@@ -157,14 +157,12 @@ static unsigned long batUnplugAt   = 0;
 static unsigned long batTrendAt    = 0;
 static float         batTrendStart = 0.0f;
 
-// Charge progress. The terminal voltage jumps the instant a cable goes in, so
-// that first jump says nothing about the pack. What does say something is the
-// climb AFTER it: in the constant-current phase the voltage rises steadily
-// toward the end-of-charge point. Progress is measured from the post-jump
-// voltage, and starts from the last resting percentage, so the number begins
-// at the truth and moves up instead of leaping to a wrong one.
+// The voltage just after the cable went in: charging never takes the pack
+// below it, so falling under it means the cable is out again.
 static float chgStartV   = 0.0f;
-static int   chgStartPct = 0;
+
+// The voltage averaged over the last samples, for the number on screen.
+static float batAvgV = 0.0f;
 
 void sampleBattery() {
     uint32_t sum = 0;
@@ -174,6 +172,7 @@ void sampleBattery() {
     const float v = (sum / (float)BATTERY_ADC_SAMPLES) / 1000.0f * BATTERY_DIVIDER;
     const float prev = batVoltage;
     batVoltage = v;
+    batAvgV = (batAvgV < 0.5f) ? v : batAvgV * 0.8f + v * 0.2f;
 
     if (prev < 0.5f) {                  // first reading after boot
         batRestingV = v;
@@ -188,14 +187,12 @@ void sampleBattery() {
             batCharging = true;
             batSettling = false;
             chgStartV   = v;
-            chgStartPct = getBatteryPercent();
         } else if (v - batTrendStart >= BATTERY_CHARGE_TREND_V
                    && millis() - batTrendAt >= BATTERY_TREND_MS) {
             // Cable was already in at power-on: no step to catch, but the pack
             // still climbs, which discharging never does.
             batCharging = true;
             chgStartV   = batTrendStart;
-            chgStartPct = getBatteryPercent();
         } else if (!batSettling) {
             // Discharging and settled: this reading is the truth worth keeping.
             batRestingV = v;
@@ -227,37 +224,17 @@ void sampleBattery() {
 
 bool batteryCharging() { return batCharging; }
 
-// Where the charge has got to, as a percentage. Only meaningful while a
-// charger is attached; it saturates near the end because the last stretch is
-// constant-voltage, where the voltage stops moving and only the current falls,
-// which this board cannot measure.
-int batteryChargePercent() {
-    if (!batCharging) return getBatteryPercent();
-    const float span = BATTERY_FULL_V - chgStartV;
-    if (span <= 0.02f) return 100;
-    float progress = (batVoltage - chgStartV) / span;
-    if (progress < 0.0f) progress = 0.0f;
-    if (progress > 1.0f) progress = 1.0f;
-    int pct = chgStartPct + (int)((100 - chgStartPct) * progress);
-    if (pct < chgStartPct) pct = chgStartPct;
-    if (pct > 100) pct = 100;
-    return pct;
-}
-
-// The percentage the screen and the phone show. The estimate moves by a
-// point or two with ADC noise and load (a radio burst, the e-paper), and
-// every change used to redraw the screen. This one moves in steps of 5 and
-// only once the estimate is clearly past the next step; while charging it
-// follows the climb, and it is exact at the ends.
+// The percentage the screen, the phone and the watch show: what the cell's
+// voltage reads right now, nothing estimated. The voltage wobbles with load
+// (a radio burst, the e-paper), so the reading is averaged, and the number
+// moves only once it is 2 points away, or the screen would redraw for noise.
+// While a charger is in, it lifts the voltage, so the number reads higher
+// than the charge (see glyph_config.h) and drops back when it comes out.
 int batteryShownPercent() {
     static int shown = -1;
-    static bool shownCharging = false;
-    const int pct = batteryChargePercent();
-    const bool chg = batteryCharging();
-    if (shown < 0 || chg != shownCharging || pct >= 100 || pct <= 5 || abs(pct - shown) >= 5) {
-        shown = (pct >= 100 || pct <= 5) ? pct : ((pct + 2) / 5) * 5;
-        shownCharging = chg;
-    }
+    if (batAvgV < 0.5f) return 0;                 // no cell on the ADC yet
+    const int pct = percentForVoltage(batAvgV);
+    if (shown < 0 || abs(pct - shown) >= 2 || pct == 100 || pct == 0) shown = pct;
     return shown;
 }
 
@@ -271,7 +248,10 @@ float batteryTrustedVoltage() {
 // Piecewise approximation of the 18650 open-circuit curve. The only formula in
 // the project: screen, phone and CSV must report the same percent.
 int getBatteryPercent() {
-    float v = batteryTrustedVoltage();
+    return percentForVoltage(batteryTrustedVoltage());
+}
+
+int percentForVoltage(float v) {
     if (v >= 4.15f) return 100;
     if (v <= 3.30f) return 0;
     if (v > 3.90f) return (int)(80.0f + (v - 3.90f) * (20.0f / 0.25f));
@@ -314,9 +294,9 @@ void checkBatteryCutoff() {
 
     notifyPhone("[SYS] Battery critical, shutting down");
     stopRecordingSafely();
+    // The usual sleep screen, with an empty battery in its header.
     battEmptyOnScreen = true;
-    showShutdownNotice(tr_batt_empty[currentLang]);
-    enterDeepSleep8Min(false);
+    enterDeepSleep8Min(true);
 }
 
 String healthBadge() {

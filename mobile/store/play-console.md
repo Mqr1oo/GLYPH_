@@ -5,7 +5,7 @@ is in 1.3.0. The listing text is in `listing.md`.
 
 ## Before the first upload
 
-1. **Firmware first.** Merge firmware 05.10.26 to main after green CI and
+1. **Firmware first.** Merge firmware 06.10.26 to main after green CI and
    publish it, so the app's built-in firmware matches what GLYPH runs.
 2. **Fresh production build from main** (EAS profile `production`, an AAB;
    `autoIncrement` raises the version code). The AAB from 3 October predates
@@ -168,7 +168,7 @@ access, exact alarms, background location or accessibility service.
 - Contact email: an address you are happy to show publicly on the listing.
 
 ## Before you press "Send for review"
-- Production AAB from main with firmware 05.10.26 built in.
+- Production AAB from main with firmware 06.10.26 built in.
 - Screenshots, icon and feature graphic from `mobile/store/`.
 - The 14-day closed test done, production access granted (personal accounts).
 - Foreground service video uploaded (unlisted) and linked.
