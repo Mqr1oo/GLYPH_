@@ -38,20 +38,33 @@ kindly reviewed my first application for GLYPH and pointed me to the
 campaigns that work best on MakerWorld. I took that advice seriously, and
 I'd like to show you a sharper version of the project.
 
-GLYPH is a pocket messenger for the moments when phones go quiet: a group
-on a mountain trail, in a forest, anywhere past the last cell tower. Its
-3D-printed case holds a LoRa radio, GPS and an e-ink screen. GLYPHs send
-messages, positions and SOS alerts straight to each other, with no SIM, no
-towers and no servers, and every unit relays messages for the others. It
-needs no soldering: the modules plug together with Qwiic cables and slide
-into the printed case.
+What GLYPH is. A pocket messenger for the moments when phones go quiet:
+a group on a mountain trail, in a forest, anywhere past the last cell
+tower. Its 3D-printed case holds a LoRa radio, GPS and an e-ink screen, and
+it needs no soldering: the modules plug together with Qwiic cables and
+slide into the case.
 
-People are already printing and saving it. The free GLYPH model has 417
-likes and 1,430 collections
-(https://makerworld.com/en/models/2668799-glyph), and my 20 published
-models have 113 followers, about 2,600 downloads and 2,100 prints.
+What it does
+- Sends text messages straight from one GLYPH to another, with no SIM, no
+  towers and no servers, encrypted with the team's own key.
+- Every GLYPH relays messages for the others, so the group reaches further.
+- Team radar: how far away each teammate is, right on the e-ink screen.
+- SOS: sends your position to every GLYPH in range, again and again, until
+  you cancel it.
+- Records the route you walk to a microSD card, ready to export as KML, and
+  shows routes planned on the phone on its e-ink map.
+- Works on its own with three buttons. The free Android app adds offline
+  maps, route planning, and installs GLYPH's firmware over USB-C with no
+  computer.
 
-The campaign would fund GLYPH's next case, as files only for backers:
+How the first GLYPH did. I released the GLYPH model for free on
+MakerWorld on 16 April (https://makerworld.com/en/models/2668799-glyph).
+In under six months it collected 417 likes, 1,430 saves to collections and
+32 reviews and ratings. Over three times more saves than likes tells me
+many people are planning to build one, and the campaign is for them.
+
+The campaign. The free model stays free. The campaign would fund
+GLYPH's next case, as files only for backers:
 - the case in three fit sizes, with a quick tester print that tells you
   which size fits your board;
 - tested Bambu Lab profiles for the case, the lid and the TPU button cover;
