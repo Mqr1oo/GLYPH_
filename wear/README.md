@@ -49,6 +49,19 @@ watch: Settings > Developer options > Wireless debugging on the watch, then
 `adb pair` / `adb connect` with the address it shows, and
 `adb install -r app-debug.apk`.
 
+### Release (Google Play)
+
+```
+./gradlew :app:assembleRelease :app:bundleRelease
+```
+
+gives `app/build/outputs/apk/release/app-release.apk` (to install by hand)
+and `app/build/outputs/bundle/release/app-release.aab` (to upload to Play).
+Both are signed with the upload key named in `wear/keystore.properties`
+(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). That file and the
+key stay out of git; without them the release build comes out unsigned.
+Raise `versionCode` in `app/build.gradle.kts` for every upload.
+
 The libraries are the newest set that builds with compileSdk 36 and the
 Android Gradle plugin 8.12 (Wear Compose 1.6, Compose 1.10). Wear Compose 1.7
 needs API 37 and AGP 9.
