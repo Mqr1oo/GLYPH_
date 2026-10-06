@@ -70,7 +70,7 @@ The screenshots are the debug build's demo mode on the Wear OS emulator
   watch.
 - **App access:** all functionality is available without special access. For
   the reviewer: "The app links to the GLYPH handheld over Bluetooth. Without
-  one, tap 'Try without GLYPH' on the first screen: a demo with a sample team
+  one, tap 'Try the demo' on the first screen: a demo with a sample team
   opens every screen. Leave it from Status."
 - **Foreground service (connectedDevice):** keeps the Bluetooth link to the
   user's GLYPH in the background, so messages and SOS alerts arrive

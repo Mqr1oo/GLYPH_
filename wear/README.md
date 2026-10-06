@@ -25,7 +25,7 @@ with the phone off or in the pack.
   team, power, books).
 - **Books**: the books on GLYPH's card. Pick one and it opens on GLYPH; the
   watch shows the same page and turns it with GLYPH.
-- **Try without GLYPH**: a demo with a sample team on the first screen, so
+- **Try the demo**: a demo with a sample team on the first screen, so
   every screen can be tried before linking (and by Play's reviewers). Leave
   it from Status.
 - Keeps the link in the background (an ongoing activity on the watch face)
