@@ -118,9 +118,9 @@ fun HomeScreen(nav: NavHostController) {
             }
         }
 
-        if (online && s.ready) item { Glance(s) { nav.navigate("glyph") } }
-
-        s.route?.let { r -> item { RouteCard(r.name, r.leftM, r.totalM, r.offM) { nav.navigate("glyph") } } }
+        // The dashboard: to read at a glance. It opens nothing; every place
+        // to go is one tile below, each to a different screen.
+        if (online && s.ready) item { Dashboard(s) }
 
         item {
             val nearest = s.nearest
@@ -194,10 +194,10 @@ fun linkColor(link: Link): Color = when (link) {
     Link.OFF -> Color(0xFF8E8E93)
 }
 
-/** Battery, satellites and the team, at a glance. */
+/** Battery, satellites, teammates, the team and the route, at a glance. */
 @Composable
-private fun Glance(s: GlyphState, onClick: () -> Unit) {
-    InfoCard(onClick = onClick) {
+private fun Dashboard(s: GlyphState) {
+    InfoCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             GlanceValue(if (s.battery >= 0) "${s.battery}%" else "–") {
                 BatteryIcon(s.battery, s.charging, Modifier.size(width = 20.dp, height = 11.dp))
@@ -230,6 +230,27 @@ private fun Glance(s: GlyphState, onClick: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        s.route?.let { r ->
+            val off = r.offM >= 50
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Place, contentDescription = null, modifier = Modifier.size(12.dp),
+                    tint = if (off) GlyphColors.Warn else GlyphColors.Accent,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(r.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            LinearProgressIndicator(
+                progress = { if (r.totalM > 0) (1f - r.leftM.toFloat() / r.totalM).coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            )
+            Text(
+                if (off) "${formatDistance(r.offM)} off the route" else "${formatDistance(r.leftM)} left",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (off) GlyphColors.Warn else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
             )
         }
     }
