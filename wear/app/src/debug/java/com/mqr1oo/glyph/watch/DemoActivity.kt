@@ -90,7 +90,7 @@ class DemoActivity : Activity() {
         val SAMPLE = listOf(
             "W_HI:1|ANA|ALPHA|05.10.26|1|0",
             "W_ST:78|0|11|1|46.61250|12.29580|14:05|0|0|1|6420|7260",
-            "W_MATE:0|3|320|48|45|LEO",
+            "W_MATE:0|3|760|48|45|LEO",
             "W_MATE:1|3|1450|205|540|MIRA",
             "W_MATE:2|3|2900|300|2400|TOM",
             "W_ROUTE:Tre Cime loop|9800|3600|20",
