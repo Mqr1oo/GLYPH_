@@ -190,7 +190,10 @@ void renderMap() {
     int zoom = mapZoomLevel;
     if (zoom == ZOOM_ROUTE && !hasRoute) zoom = ZOOM_FIT;
 
-    const bool hasMapContent = hasFix || breadcrumbIdx > 0 || hasRoute;
+    // The track walked is drawn only while recording: kept between
+    // sessions it showed GPS drift at home and old places as straight lines.
+    const int trail = isRecording ? breadcrumbIdx : 0;
+    const bool hasMapContent = hasFix || trail > 0 || hasRoute;
 
     // One coherent position read for the whole render, so the map cannot mix
     // a latitude from one fix with a longitude from the next.
@@ -217,10 +220,22 @@ void renderMap() {
             } else {
                 minLat = maxLat = centerLat;
                 minLon = maxLon = centerLon;
-                if (hasFix || breadcrumbIdx > 0) {
+                // Far from the route (at home, planning it): the route alone,
+                // big enough to see it and its relief, not a dot beside you.
+                bool farFromRoute = false;
+                if (hasRoute && hasFix) {
+                    const double padLat = (kmlCacheMaxLat - kmlCacheMinLat) * 0.6 + 0.01;
+                    const double padLon = (kmlCacheMaxLon - kmlCacheMinLon) * 0.6 + 0.01;
+                    farFromRoute = posLat < kmlCacheMinLat - padLat || posLat > kmlCacheMaxLat + padLat
+                                || posLon < kmlCacheMinLon - padLon || posLon > kmlCacheMaxLon + padLon;
+                }
+                if (farFromRoute) {
+                    minLat = kmlCacheMinLat; maxLat = kmlCacheMaxLat;
+                    minLon = kmlCacheMinLon; maxLon = kmlCacheMaxLon;
+                } else if (hasFix || trail > 0) {
                     minLat = maxLat = posLat;
                     minLon = maxLon = posLon;
-                    for (int i = 0; i < breadcrumbIdx; i++) {
+                    for (int i = 0; i < trail; i++) {
                         if (breadcrumbs[i].lat < minLat) minLat = breadcrumbs[i].lat;
                         if (breadcrumbs[i].lat > maxLat) maxLat = breadcrumbs[i].lat;
                         if (breadcrumbs[i].lon < minLon) minLon = breadcrumbs[i].lon;
@@ -277,8 +292,11 @@ void renderMap() {
             drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY, walkedTo, contentW, scrH);
         }
 
-        // The track walked this session: solid, two pixels wide.
-        for (int i = 0; i + 1 < breadcrumbIdx; i++) {
+        // The track walked this session: solid, two pixels wide. A jump of
+        // more than 2 km is a gap (no fix for a while), not a straight walk.
+        for (int i = 0; i + 1 < trail; i++) {
+            if (calculateDistance(breadcrumbs[i].lat, breadcrumbs[i].lon,
+                                  breadcrumbs[i + 1].lat, breadcrumbs[i + 1].lon) > 2.0) continue;
             float x0 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
             float y0 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
             float x1 = mapCX + (breadcrumbs[i + 1].lon - centerLon) * scale * cosLat;
@@ -363,13 +381,28 @@ void renderMap() {
         distStr = formatMapDist(sessionTotalDistance);
     }
 
+    // Small: the map is what matters, the number is a glance.
     u8g2Fonts.setForegroundColor(GxEPD_BLACK);
     u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    u8g2Fonts.setFont(u8g2_font_helvB08_tf);
     int dw = u8g2Fonts.getUTF8Width(distStr.c_str());
-    display.fillRect(contentW - dw - 8, scrH - 15, dw + 4, 15, GxEPD_WHITE);
-    u8g2Fonts.setCursor(contentW - dw - 6, scrH - 4);
+    display.fillRect(contentW - dw - 7, scrH - 12, dw + 4, 12, GxEPD_WHITE);
+    u8g2Fonts.setCursor(contentW - dw - 5, scrH - 3);
     u8g2Fonts.print(distStr.c_str());
+
+    // The height you are at, top left, to read against the contour labels.
+    if (hasFix) {
+        double aLat, aLon;
+        float alt;
+        getGpsPosition(aLat, aLon, alt);
+        char altStr[16];
+        snprintf(altStr, sizeof(altStr), "%dm", (int)lroundf(alt));
+        const int aw = u8g2Fonts.getUTF8Width(altStr);
+        display.fillRect(2, 23, aw + 13, 12, GxEPD_WHITE);
+        display.fillTriangle(4, 32, 8, 25, 12, 32, GxEPD_BLACK);
+        u8g2Fonts.setCursor(14, 32);
+        u8g2Fonts.print(altStr);
+    }
 
     const char* zoomTxt = (zoom == ZOOM_ROUTE) ? "ROUTE" :
                           (zoom == ZOOM_MID)   ? "1KM"   :
@@ -773,10 +806,17 @@ static void drawMenuIcon(MainMenuId id, int x, int y, int size, uint16_t c) {
             circle(8, 8, 7);
             line(8, 8, 8, 3.5f); line(8, 8, 11.5f, 10);
             break;
-        case MI_TEAM:     // two people
-            circle(5, 5, 2.5f); circle(11, 5, 2.5f);
-            rrect(0.5f, 9, 9, 6.5f, 3); rrect(6.5f, 9, 9, 6.5f, 3);
+        case MI_TEAM: {   // two people side by side: a head, and shoulders as an arch
+            for (int p = 0; p < 2; p++) {
+                const float hx = p ? 11.5f : 4.5f;
+                circle(hx, 5, 2.2f);
+                const int r = max(2, (int)lroundf(3.4f * size / 16.0f));
+                display.drawCircleHelper(X(hx), Y(14.5f), r, 0x1 | 0x2, c);
+                if (big) display.drawCircleHelper(X(hx), Y(14.5f), r - 1, 0x1 | 0x2, c);
+                display.drawLine(X(hx) - r, Y(14.5f), X(hx) + r, Y(14.5f), c);
+            }
             break;
+        }
         case MI_POWER:    // a battery with a bolt
             rrect(1, 4, 12.5f, 8, 1.5f); display.fillRect(X(13.5f), Y(6), max(2, X(15) - X(13.5f)), Y(10) - Y(6), c);
             line(8.5f, 5.5f, 6, 8.2f); line(6, 8.2f, 8.5f, 8.2f); line(8.5f, 8.2f, 6.5f, 10.8f);
@@ -864,7 +904,16 @@ void renderMenuMain() {
     if (startIdx > totalItems - maxVisible) startIdx = totalItems - maxVisible;
     if (startIdx < 0) startIdx = 0;
 
-    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+    // E-ink keeps a shadow of what a fast update moved: the whole list
+    // shifting leaves every title faintly behind. A clean refresh when the
+    // list scrolls, and after a few moves within it.
+    static int lastStart = -1;
+    static uint8_t movesSinceClean = 0;
+    if (lastStart >= 0 && startIdx != lastStart) fullRefreshNeeded = true;
+    else if (++movesSinceClean >= 8) fullRefreshNeeded = true;
+    if (fullRefreshNeeded) movesSinceClean = 0;
+    lastStart = startIdx;
+
     for (int i = 0; i < maxVisible; i++) {
         const int itemIdx = startIdx + i;
         if (itemIdx >= totalItems) break;
@@ -875,11 +924,22 @@ void renderMenuMain() {
         drawMenuIcon(MAIN_MENU[itemIdx], 10, cy + 4, 14, fg);
         u8g2Fonts.setForegroundColor(fg);
         u8g2Fonts.setBackgroundColor(sel ? GxEPD_BLACK : GxEPD_WHITE);
+        // A long title ("CLOCK & SENSORS") in a smaller font, and cut only
+        // if even that is too wide: it never runs past its row.
+        const bool dot = MAIN_MENU[itemIdx] == MI_RADIO && unreadMsgs > 0;
+        const int room = listW - 31 - (dot ? 16 : 4);
+        String title = titles[itemIdx];
+        u8g2Fonts.setFont(u8g2_font_helvB10_tf);
+        if (u8g2Fonts.getUTF8Width(title.c_str()) > room) u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+        if (u8g2Fonts.getUTF8Width(title.c_str()) > room) {
+            while (title.length() > 1 && u8g2Fonts.getUTF8Width((title + ".").c_str()) > room) title.remove(title.length() - 1);
+            title += ".";
+        }
         u8g2Fonts.setCursor(31, cy + 16);
-        u8g2Fonts.print(titles[itemIdx]);
+        u8g2Fonts.print(title);
         // Unread messages: a dot after "Radio", in the list as well.
-        if (MAIN_MENU[itemIdx] == MI_RADIO && unreadMsgs > 0) {
-            const int tw = u8g2Fonts.getUTF8Width(titles[itemIdx]);
+        if (dot) {
+            const int tw = u8g2Fonts.getUTF8Width(title.c_str());
             display.fillCircle(31 + tw + 7, cy + 11, 3, fg);
         }
     }
@@ -912,7 +972,7 @@ void renderMenuMain() {
     const int dy = py + ph - 9;
     for (int i = 0; i < dots; i++, dx += dotGap) {
         if (i == mainMenuItem) display.fillCircle(dx, dy, 2, GxEPD_BLACK);
-        else display.drawPixel(dx, dy, GxEPD_BLACK);
+        else display.fillRect(dx, dy, 2, 2, GxEPD_BLACK);
     }
 }
 

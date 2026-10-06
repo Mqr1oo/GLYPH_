@@ -49,6 +49,10 @@ static volatile bool bleSlotsChanged = false;
 // with pairing on a paired one. Runs in the NimBLE host task.
 static volatile bool watchClaimEvent = false;
 static ble_addr_t watchClaimPeer;
+// The link in the phone's place subscribed to the phone's characteristic:
+// it is the phone, and a pairing it made is the phone's.
+static volatile bool phoneProvenEvent = false;
+static ble_addr_t phoneProvenPeer;
 extern bool blePairRequired;   // below, with pairing
 
 static bool claimWatch(uint16_t h, bool secure, const ble_addr_t &peer) {
@@ -457,6 +461,12 @@ class MyCallbacks: public BLECharacteristicCallbacks {
 class PhoneTxCallbacks: public BLECharacteristicCallbacks {
     void onSubscribe(BLECharacteristic *c, ble_gap_conn_desc *desc, uint16_t subValue) {
         if (subValue && desc->conn_handle != phoneConn) turnAwayFromPhonePlace(desc->conn_handle);
+        // Listening on the phone's characteristic says it is the phone: its
+        // pairing may now settle (servicePairing).
+        if (subValue && desc->conn_handle == phoneConn) {
+            phoneProvenPeer = desc->peer_id_addr;
+            phoneProvenEvent = true;
+        }
     }
 };
 
@@ -824,17 +834,23 @@ static void servicePairing() {
         }
         if (wasShown || !watchAuthOk) { requestUIUpdate = true; fullRefreshNeeded = false; }
     }
-    // The pairing made in the phone's place was the watch's.
+    // A pairing made in the phone's place is settled by what the link does
+    // next, never by a timer: a watch that took a while to claim its place
+    // used to be taken for a new phone, and the real phone's pairing was
+    // deleted (it asked for the code again).
     if (watchClaimEvent) {
         watchClaimEvent = false;
-        if (bondPending && ble_addr_cmp(&bondPendingPeer, &watchClaimPeer) == 0) {
-            bondPending = false;
-            keepWatchBond(watchClaimPeer);
-        }
+        if (bondPending && ble_addr_cmp(&bondPendingPeer, &watchClaimPeer) == 0) bondPending = false;
+        // Every paired watch that claims its place is kept as the watch,
+        // also when its pairing was made long before.
+        if (watchTrusted) keepWatchBond(watchClaimPeer);
     }
-    if (bondPending && millis() - bondPendingAt > BOND_SETTLE_MS) {
-        bondPending = false;
-        keepOnlyBond(bondPendingPeer);
+    if (phoneProvenEvent) {
+        phoneProvenEvent = false;
+        if (bondPending && ble_addr_cmp(&bondPendingPeer, &phoneProvenPeer) == 0) {
+            bondPending = false;
+            keepOnlyBond(bondPendingPeer);   // one phone: an older phone's pairing goes
+        }
     }
     if (blePasskeyShown) {
         if (blePasskeyAt == 0) {

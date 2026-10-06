@@ -72,8 +72,9 @@ static void loadTerrain() {
     terrainLen = n;
 }
 
-// Dotted contours, index contours denser so they read darker. Returns true
-// when any of it landed inside the w x h map area.
+// Dotted contours, every fifth (the index contours) denser so it reads
+// darker, with its height written on it the way a paper map has it.
+// Returns true when any of it landed inside the w x h map area.
 bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat,
                  int cx, int cy, int w, int h) {
     if (!terrainTried) loadTerrain();
@@ -87,28 +88,72 @@ bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat
     const double bottom = cy - (terrainBox.south - centerLat) * scale;
     if (right < 0 || left >= w || bottom < 0 || top >= h) return false;
 
+    // Where a height may be written: clear of the edges, the header and the
+    // altitude (top) and the scale and distance (bottom).
+    const int lx0 = 12, lx1 = w - 12, ly0 = 40, ly1 = h - 16;
+    struct Label { int16_t x, y, elev; };
+    static const int MAX_LABELS = 8;
+    Label labels[MAX_LABELS];
+    int nLabels = 0;
+
     bool any = false;
     auto plot = [&](int x, int y) { display.drawPixel(x, y, GxEPD_BLACK); };
-    glcForEachLine(terrainBuf, terrainLen, [&](uint8_t flags, int16_t, const uint8_t *pts, int n) {
-        const int off = (flags & GLC_INDEX) ? 1 : 3;   // one pixel in 2, or in 4
-        int phase = 0;
+    auto project = [&](const uint8_t *pts, int i, float &x, float &y) {
         double lat, lon;
-        glcPointLatLon(terrainBox, pts, 0, lat, lon);
-        float px = (float)(cx + (lon - centerLon) * kx);
-        float py = (float)(cy - (lat - centerLat) * scale);
+        glcPointLatLon(terrainBox, pts, i, lat, lon);
+        x = (float)(cx + (lon - centerLon) * kx);
+        y = (float)(cy - (lat - centerLat) * scale);
+    };
+    glcForEachLine(terrainBuf, terrainLen, [&](uint8_t flags, int16_t elev, const uint8_t *pts, int n) {
+        const bool index = flags & GLC_INDEX;
+        // two pixels in three for an index contour, one in three for the rest
+        const int on = index ? 2 : 1, off = index ? 1 : 2;
+        int phase = 0;
+        float px, py;
+        project(pts, 0, px, py);
         for (int i = 1; i < n; i++) {
-            glcPointLatLon(terrainBox, pts, i, lat, lon);
-            const float qx = (float)(cx + (lon - centerLon) * kx);
-            const float qy = (float)(cy - (lat - centerLat) * scale);
+            float qx, qy;
+            project(pts, i, qx, qy);
             float x0 = px, y0 = py, x1 = qx, y1 = qy;
             if (glyphClipSegment(x0, y0, x1, y1, 0, 0, (float)(w - 1), (float)(h - 1))) {
                 phase = glyphPatternLine(lroundf(x0), lroundf(y0), lroundf(x1), lroundf(y1),
-                                         1, off, phase, plot);
+                                         on, off, phase, plot);
                 any = true;
             }
             px = qx; py = qy;
         }
+
+        // Its height: at the middle of the part on screen, apart from the others.
+        if (!index || nLabels >= MAX_LABELS) return;
+        auto writable = [&](float x, float y) { return x >= lx0 && x <= lx1 && y >= ly0 && y <= ly1; };
+        int inside = 0;
+        for (int i = 0; i < n; i++) { float x, y; project(pts, i, x, y); if (writable(x, y)) inside++; }
+        if (inside < 3) return;
+        int k = inside / 2;
+        for (int i = 0; i < n; i++) {
+            float x, y;
+            project(pts, i, x, y);
+            if (!writable(x, y) || k-- > 0) continue;
+            for (int j = 0; j < nLabels; j++) {
+                if (abs(labels[j].x - (int)x) < 34 && abs(labels[j].y - (int)y) < 14) return;
+            }
+            labels[nLabels++] = { (int16_t)x, (int16_t)y, elev };
+            return;
+        }
     });
+
+    u8g2Fonts.setFont(u8g2_font_5x7_tr);
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    for (int j = 0; j < nLabels; j++) {
+        char t[8];
+        snprintf(t, sizeof(t), "%d", (int)labels[j].elev);
+        const int tw = u8g2Fonts.getUTF8Width(t);
+        const int x = labels[j].x - tw / 2;
+        display.fillRect(x - 2, labels[j].y - 5, tw + 4, 10, GxEPD_WHITE);
+        u8g2Fonts.setCursor(x, labels[j].y + 3);
+        u8g2Fonts.print(t);
+    }
     return any;
 }
 
@@ -448,8 +493,12 @@ void logGPS(double lat, double lon, float alt) {
     lastLoggedLat = lat; 
     lastLoggedLon = lon;
 
-    if (breadcrumbIdx < MAX_BREADCRUMBS) {
-        breadcrumbs[breadcrumbIdx++] = {(float)lat, (float)lon}; 
+    // The trail on the map is the recording's: nothing is kept between
+    // sessions (inputs_utils.ino clears it when a recording starts).
+    if (!isRecording) {
+        // nothing to keep
+    } else if (breadcrumbIdx < MAX_BREADCRUMBS) {
+        breadcrumbs[breadcrumbIdx++] = {(float)lat, (float)lon};
     } else {
         for (int i = 1; i < MAX_BREADCRUMBS; i++) {
             breadcrumbs[i-1] = breadcrumbs[i];
