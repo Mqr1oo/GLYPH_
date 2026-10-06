@@ -64,8 +64,11 @@ GLYPH passes messages on for the others.
   checks every module, are on GitHub: https://github.com/Mqr1oo/GLYPH
 
 **Firmware**
-[One sentence on how builders get the GLYPH firmware today. Use the same
-words as on GitHub and in the app.]
+- GLYPH Diagnostic (free): checks every module in your browser, with the
+  web flasher: https://mqr1oo.github.io/GLYPH
+- GLYPH firmware: installed from the free Android app over USB-C, no
+  computer needed. Each GLYPH needs an activation code, available to my
+  supporters on Patreon: https://www.patreon.com/cw/Mqr1o_
 
 **Range and battery** depend on the terrain and the mode. Measured figures
 will be added here.
