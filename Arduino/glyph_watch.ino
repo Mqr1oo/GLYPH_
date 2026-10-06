@@ -32,7 +32,7 @@
 //   W_SOS:1 / W_SOS:0, W_PING
 //   W_KEY:<A|B|C|AL|BL|CL>   GLYPH's buttons, pressed or held
 //   W_GO:<1-7>     a page on GLYPH (map, messenger, clock, team, power, language, books)
-//   W_PWR:<0-3>    power mode;  W_SEC:<0|1> team encryption;  W_REC:<0|1> track recording
+//   W_PWR:<0-2>    power mode;  W_SEC:<0|1> team encryption;  W_REC:<0|1> track recording
 //   W_BOOKS        the list of books;  W_OPEN:<i> opens one on GLYPH
 //   W_READ:<0|1>   send the reader's page to the watch at every turn
 

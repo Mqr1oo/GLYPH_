@@ -184,7 +184,7 @@ fun HomeScreen(nav: NavHostController) {
     }
 }
 
-private val MODE_NAMES = arrayOf("Normal", "Eco", "Stealth", "Repeater")
+private val MODE_NAMES = arrayOf("Normal", "Eco", "Stealth")
 fun modeName(mode: Int) = MODE_NAMES.getOrElse(mode) { "?" }
 
 fun linkColor(link: Link): Color = when (link) {

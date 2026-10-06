@@ -51,6 +51,7 @@ class GlyphLink(
     private var wanted = false
     private var pairing = false
     private var everOnline = false
+    private var cacheRefreshed = false   // this link already asked for GLYPH's services afresh
     private var state = Link.OFF
 
     private val bondReceiver = object : BroadcastReceiver() {
@@ -142,6 +143,7 @@ class GlyphLink(
         closeGatt()
         if (!wanted) return
         set(if (autoConnect) Link.WAITING else Link.CONNECTING)
+        cacheRefreshed = false
         gatt = dev.connectGatt(context, autoConnect, callback, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -158,6 +160,16 @@ class GlyphLink(
 
     private fun subscribe(g: BluetoothGatt) {
         val svc = g.getService(SERVICE)
+        if (svc == null && !cacheRefreshed) {
+            // Android keeps a paired device's list of services, and GLYPH
+            // updated over Wi-Fi does not tell it the list changed: the old
+            // list, without the watch's service, came back. Read it afresh once.
+            cacheRefreshed = true
+            if (refreshCache(g)) {
+                main.postDelayed({ if (g == gatt) g.discoverServices() }, 600)
+                return
+            }
+        }
         if (svc == null) {
             // A GLYPH whose firmware predates the watch: it has only the phone's service.
             wanted = false
@@ -172,6 +184,11 @@ class GlyphLink(
         g.setCharacteristicNotification(tx, true)
         g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
     }
+
+    // BluetoothGatt.refresh() is not public, but every Android since 4.3 has it.
+    private fun refreshCache(g: BluetoothGatt): Boolean = runCatching {
+        g.javaClass.getMethod("refresh").invoke(g) as? Boolean ?: false
+    }.getOrDefault(false)
 
     private fun online(g: BluetoothGatt) {
         everOnline = true

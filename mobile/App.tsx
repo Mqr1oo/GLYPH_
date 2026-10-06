@@ -372,7 +372,9 @@ export default function App() {
         }
 
         case 'connect': {
-          const dev: Device = await ble.connectToDevice(a.dev, { requestMTU: MTU, timeout: 15000 });
+          // refreshGatt: GLYPH updated over Wi-Fi gains services (the watch's)
+          // without telling Android, which kept serving its old list.
+          const dev: Device = await ble.connectToDevice(a.dev, { requestMTU: MTU, timeout: 15000, refreshGatt: 'OnConnected' });
           await dev.discoverAllServicesAndCharacteristics();
           disconnectSubs.current.get(a.dev)?.remove();
           disconnectSubs.current.set(a.dev, ble.onDeviceDisconnected(a.dev, () => {
