@@ -383,10 +383,17 @@
 
     <div class="page-head">
       <h1>Files</h1>
-      <p>Tracks, books and the card inside GLYPH</p>
+      <p>The card inside GLYPH, its books, and this phone</p>
     </div>
 
-    <section class="group">
+    <!-- One place at a time: the card, the books, or what this phone recorded. -->
+    <div class="seg seg-card" id="files-seg" role="tablist">
+      <button class="active" data-view="card" onclick="setFilesView('card')">Card</button>
+      <button data-view="books" onclick="setFilesView('books')">Books</button>
+      <button data-view="phone" onclick="setFilesView('phone')">Phone</button>
+    </div>
+
+    <section class="group files-view hidden" data-view="phone">
       <div class="group-head"><span>Recorded on this phone</span>
         <button class="link-btn" onclick="exportLog()">Export log</button>
       </div>
@@ -397,7 +404,7 @@
 
     <!-- Carti pentru ecranul e-ink: cateva clasice gata pregatite, plus orice
          .txt sau .epub de pe telefon. Aplicatia le curata si le trimite pe card. -->
-    <section class="group needs-link" id="card-books">
+    <section class="group needs-link files-view hidden" data-view="books" id="card-books">
       <div class="group-head"><span>Books for GLYPH</span></div>
       <div class="card">
         <div class="list-body" id="books-list">
@@ -423,10 +430,11 @@
       <div class="group-foot">On GLYPH: menu &rarr; Books. <b>C</b> next page, <b>A</b> back, <b>B</b> the list. It remembers your page.</div>
     </section>
 
-    <section class="group needs-link" id="card-sd">
+    <section class="group needs-link files-view" data-view="card" id="card-sd">
       <div class="group-head"><span>Memory card</span>
         <button class="link-btn" onclick="requestSDList()">Refresh</button>
       </div>
+      <div class="sd-chips" id="sd-chips"></div>
       <div class="card">
         <div class="offline-note show hidden" id="sd-missing">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">

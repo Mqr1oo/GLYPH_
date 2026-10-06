@@ -3076,18 +3076,28 @@ function renderSDList() {
         return a.name.localeCompare(b.name);
     });
 
+    renderSdChips();
+    const shownFiles = sdFiles.map((f, i) => ({ f, i })).filter(x => sdFilter === 'all' || sdKind(x.f.name) === sdFilter);
+    if (!shownFiles.length) {
+        box.innerHTML = '<div class="empty">Nothing of this kind on the card.</div>';
+        if (typeof renderBooks === 'function') renderBooks();
+        return;
+    }
+
     // File names come from the card, so they never go inside onclick code:
     // a name with a quote in it would have run as script. They ride in a
     // data attribute and one listener reads them.
-    box.innerHTML = sdFiles.map((f, i) => {
+    box.innerHTML = shownFiles.map(({ f, i }) => {
         const size = f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : (f.size / 1024).toFixed(1) + ' KB';
         const isKml = /\.kml$/i.test(f.name);
         const isBook = /^books\//.test(f.name);
-        const shown = isBook ? f.name.substring(6) : f.name;
-        return `<div class="file-row" data-i="${i}">
+        const when = sdWhen(f.name, true);
+        const k = sdKind(f.name);
+        const sub = (k === 'route' || k === 'book' ? SD_KINDS[k].one + ' · ' : '') + (when ? when + ' · ' : '') + size;
+        return `<div class="file-row" data-i="${i}" title="${escapeHtml(f.name)}">
             <div class="file-main">
-              <div class="file-name">${escapeHtml(shown)}</div>
-              <div class="file-sub">${isBook ? 'Book · ' : ''}${size}</div>
+              <div class="file-name">${escapeHtml(sdTitle(f.name))}</div>
+              <div class="file-sub">${escapeHtml(sub)}</div>
             </div>
             ${isKml ? `<button class="mini" data-act="map">Map</button>` : ''}
             ${isBook ? '' : `<button class="mini" data-act="save">Save</button>`}
@@ -3129,6 +3139,87 @@ function noteRemoved(name) {
     renderSDList();
     showToast('Deleted ' + name.replace(/^books\//, ''), 'success');
 }
+
+// What kind of file a card file is, by its name: tracks GLYPH recorded
+// (route_<date>), routes sent from the phone (any other .kml), books, and
+// logs (messages, range checks, system).
+const SD_KINDS = {
+    track: { one: 'Track',  many: 'Tracks' },
+    route: { one: 'Route',  many: 'Routes' },
+    book:  { one: 'Book',   many: 'Books' },
+    log:   { one: 'Log',    many: 'Logs' },
+};
+let sdFilter = 'all';
+
+function sdKind(name) {
+    if (/^books\//.test(name)) return 'book';
+    if (/\.kml$/i.test(name)) return /^route_/i.test(name) ? 'track' : 'route';
+    if (/\.(csv|txt)$/i.test(name)) return 'log';
+    return 'other';
+}
+
+// A name to read instead of the file's: "Track 09:12–12:40", "Team
+// messages", "Tre Cime". The file name itself stays in the row's tooltip.
+function sdTitle(name) {
+    const base = name.replace(/^books\//, '').replace(/\.[a-z0-9]+$/i, '');
+    const k = sdKind(name);
+    if (k === 'track') {
+        const m = name.match(/_(\d{2})-(\d{2})(?:_to_(\d{2})-(\d{2}))?\.kml$/i);
+        return m ? 'Track ' + m[1] + ':' + m[2] + (m[3] ? '–' + m[3] + ':' + m[4] : '') : 'Track';
+    }
+    if (k === 'log') {
+        if (/^sys_/i.test(name)) return 'System log';
+        if (/^range_/i.test(name)) return 'Range check';
+        if (/^pub_/i.test(name)) return 'Public messages';
+        if (/^sec_/i.test(name)) return 'Team messages';
+    }
+    return base.replace(/_/g, ' ');
+}
+
+// "6 Oct 2026, 14:05" from the date GLYPH put in the name (its GPS clock).
+// dateOnly: the day alone (a track's title already has the times).
+function sdWhen(name, dateOnly) {
+    const k = sdSortKey(name);
+    if (!k) return '';
+    const y = Math.floor(k / 1e8), mo = Math.floor(k / 1e6) % 100, d = Math.floor(k / 1e4) % 100;
+    const h = Math.floor(k / 100) % 100, mi = k % 100;
+    if (!y || mo < 1 || mo > 12) return '';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const date = d + ' ' + months[mo - 1] + ' ' + y;
+    if (dateOnly || !(h || mi)) return date;
+    return date + ', ' + String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+}
+
+function renderSdChips() {
+    const box = document.getElementById('sd-chips');
+    if (!box) return;
+    const count = { all: sdFiles.length };
+    sdFiles.forEach(f => { const k = sdKind(f.name); count[k] = (count[k] || 0) + 1; });
+    if (sdFilter !== 'all' && !count[sdFilter]) sdFilter = 'all';
+    const chips = [['all', 'All']].concat(Object.keys(SD_KINDS).filter(k => count[k]).map(k => [k, SD_KINDS[k].many]));
+    box.innerHTML = sdFiles.length > 1 && chips.length > 2
+        ? chips.map(([k, label]) => '<button class="sd-chip' + (k === sdFilter ? ' active' : '')
+            + '" data-kind="' + k + '">' + label + ' <span>' + count[k] + '</span></button>').join('')
+        : '';
+}
+
+document.getElementById('sd-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    sdFilter = b.dataset.kind;
+    renderSDList();
+});
+
+// Files: the card, the books or this phone, one at a time; the last one
+// chosen comes back.
+const FILES_VIEW_KEY = 'glyph_files_view';
+function setFilesView(v) {
+    if (!['card', 'books', 'phone'].includes(v)) v = 'card';
+    document.querySelectorAll('#files-seg button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    document.querySelectorAll('.files-view').forEach(s => s.classList.toggle('hidden', s.dataset.view !== v));
+    try { localStorage.setItem(FILES_VIEW_KEY, v); } catch (e) {}
+}
+try { setFilesView(localStorage.getItem(FILES_VIEW_KEY) || 'card'); } catch (e) { setFilesView('card'); }
 
 // Numele scrise de aparat: route_DD-MM-YYYY_HH-MM.kml, sys_DD_MM_YYYY.csv,
 // pub_DDMMYYYY.txt. Intoarcem un numar care creste cu timpul, sau 0.
@@ -3467,13 +3558,15 @@ const GUIDE = [
        + 'button next to <b>Send to GLYPH</b> keeps a band along your route.<br><br>'
        + '<b>Long-press the map</b> to broadcast that spot to your team.' },
     { sel: '.nav-btn:nth-child(4)', t: 'Files', tab: 'tab-files',
-      b: 'Every track you recorded, kept on the phone even after closing the app. '
-       + 'Below it, <b>books</b> for the e-ink screen and the memory card inside GLYPH.' },
-    { sel: '#card-books', tab: 'tab-files', t: 'Books on GLYPH',
-      b: 'Send one of the classics, or any EPUB or TXT from your phone. On the device: '
-       + 'menu → Books, <b>C</b> turns the page, <b>A</b> goes back. It remembers your page.' },
+      b: 'The memory card inside GLYPH, newest first, with tracks, routes, books and logs '
+       + 'apart. Every track this phone recorded is kept too, even after closing the app.' },
+    { sel: '#files-seg', tab: 'tab-files', t: 'Card, books, phone',
+      b: '<b>Card</b> is what GLYPH keeps. <b>Books</b>: send one of the classics, or any EPUB '
+       + 'or TXT from your phone; on GLYPH, menu → Books, <b>C</b> turns the page. '
+       + '<b>Phone</b>: the tracks recorded here.' },
     { sel: '.nav-btn:nth-child(5)', t: 'Control', tab: 'tab-control',
-      b: 'Team channel, power mode, notifications and firmware updates.' },
+      b: 'Team channel, power mode and firmware updates. Notifications and the range '
+       + 'check are under <b>Advanced</b>, at the end.' },
     { sel: '#card-shortcuts', tab: 'tab-control', t: 'The combinations', img: BUTTONS_IMG,
       b: '<b>A + B</b> starts and stops recording.<br>'
        + '<b>B + C</b> broadcasts SOS.<br>'
