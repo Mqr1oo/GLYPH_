@@ -72,11 +72,16 @@ GLYPH's next case, as files only for backers:
 - a commercial licence for printed cases, in a small limited tier;
 - stretch goals: a backpack-strap mount, a belt clip and an antenna cap.
 
-Every reward is a digital file. Backers buy the electronics themselves
-(about $150–190), and the campaign page will say so up front, with the full
-parts list. A 24-page illustrated build guide is already written, so
-first-time builders are not on their own. GLYPH's firmware and Android app
-are separate from the rewards.
+The 3D rewards are all digital files. Backers buy the electronics
+themselves (about $150–190), and the campaign page will say so up front,
+with the full parts list. A 24-page illustrated build guide is already
+written, so first-time builders are not on their own.
+
+Backers also get full access to GLYPH: the Android app is free, and each
+backer receives a firmware activation code for every GLYPH in their tier.
+Since the codes are not 3D files, I'd like to check with you first: may I
+send each backer their codes myself after the campaign, or would you prefer
+another way?
 
 The goal is $1,500 in 30 days, for filament and test units to prove the
 three sizes and the radio range in the field, and for the app's release on
