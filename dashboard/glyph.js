@@ -522,11 +522,6 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_CAPS:")) {
         deviceCaps = new Set(val.substring(9).split('|').map(s => s.trim()).filter(Boolean));
         if (typeof renderBooks === 'function') renderBooks();
-        // REPEATER needs firmware that has it (CMD_PWR:3).
-        for (const id of ['pwr-repeater', 'pwr-repeater-note']) {
-            const el = document.getElementById(id);
-            if (el) el.classList.toggle('hidden', !deviceCaps.has('repeater'));
-        }
         return;
     }
     if (val.startsWith("SYS_RM_DONE:")) { noteRemoved(val.substring(12)); return; }
@@ -846,12 +841,6 @@ function confirmPwr(mode) {
     } else if (mode === 'ECO') {
         modeCode = 1;
         text = "Are you sure you want to switch to <b>ECO</b> mode?<br><br>Saves battery. GPS updates every 10s, lower CPU speed.<br><br><span style='color: var(--danger); font-weight: bold;'>Warning: Bluetooth connection will be disconnected!</span>";
-    } else if (mode === 'REPEATER') {
-        modeCode = 3;
-        text = "Switch to <b>REPEATER</b> mode?<br><br>GLYPH stays awake and passes on every message it hears, for any team, "
-            + "SOS included, so messages carry further. Leave it high up: a ridge, a roof, a window. "
-            + "It reads nothing it cannot decrypt and sends nothing of its own.<br><br>"
-            + "It never goes to standby, so plug it into a power bank for long use.";
     } else if (mode === 'STEALTH') {
         modeCode = 2;
         text = "Are you sure you want to switch to <b>STEALTH</b> mode?<br><br>ALL TRANSMISSIONS OFF. You will not receive or transmit messages.<br><br><span style='color: var(--danger); font-weight: bold;'>Warning: Bluetooth connection will be disconnected!</span>";
@@ -865,7 +854,6 @@ async function setPwr(modeName, modeCode) {
         document.getElementById('pwr-normal').classList.remove('active');
         document.getElementById('pwr-eco').classList.remove('active');
         document.getElementById('pwr-stealth').classList.remove('active');
-        document.getElementById('pwr-repeater').classList.remove('active');
         document.getElementById('pwr-' + modeName.toLowerCase()).classList.add('active');
 
         if (modeCode === 1 || modeCode === 2) {
@@ -913,8 +901,8 @@ function renderSecureBadge() {
 }
 
 function markPowerMode(mode) {
-    if (isNaN(mode) || mode < 0 || mode > 3) return;
-    const names = ['normal', 'eco', 'stealth', 'repeater'];
+    if (isNaN(mode) || mode < 0 || mode > 2) return;
+    const names = ['normal', 'eco', 'stealth'];
     names.forEach((n, i) => {
         const b = document.getElementById('pwr-' + n);
         if (b) b.classList.toggle('active', i === mode);
@@ -2609,6 +2597,22 @@ function creditRouters() {
         + ' · <a href="https://project-osrm.org/">OSRM</a>');
 }
 
+// A route found between two places is named after them, "Brasov - Sinaia":
+// that is the name GLYPH shows and keeps. A name the user typed stays.
+const DEFAULT_ROUTE_NAMES = ['', 'My_Route', 'My Route', 'GLYPH Route'];
+let autoRouteName = '';
+
+function nameRouteAfter(a, b) {
+    const field = document.getElementById('filename');
+    if (!field) return;
+    const now = field.value.trim();
+    if (!DEFAULT_ROUTE_NAMES.includes(now) && now !== autoRouteName) return;
+    const plain = t => t.split(',')[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/['\u2019`]/g, ' ').replace(/\s+/g, ' ').trim();
+    autoRouteName = (plain(a) + ' - ' + plain(b)).slice(0, 36);
+    field.value = autoRouteName;
+}
+
 async function calculateRoute() {
     if (routing) return;
     const a = document.getElementById('start-location').value.trim();
@@ -2635,8 +2639,11 @@ async function calculateRoute() {
             return;
         }
         const from = L.latLng(sc.lat, sc.lng), to = L.latLng(ec.lat, ec.lng);
-        const summary = () => showRouteSummary(a.split(',')[0] + ' → ' + b.split(',')[0] + ' · '
-            + { foot: 'On foot', bike: 'Bike', car: 'Car' }[routeProfile]);
+        const summary = () => {
+            showRouteSummary(a.split(',')[0] + ' → ' + b.split(',')[0] + ' · '
+                + { foot: 'On foot', bike: 'Bike', car: 'Car' }[routeProfile]);
+            nameRouteAfter(a, b);
+        };
         const straight = why => {
             summary();
             showRoute([from, to]);
@@ -3088,18 +3095,28 @@ function renderSDList() {
         return a.name.localeCompare(b.name);
     });
 
+    renderSdChips();
+    const shownFiles = sdFiles.map((f, i) => ({ f, i })).filter(x => sdFilter === 'all' || sdKind(x.f.name) === sdFilter);
+    if (!shownFiles.length) {
+        box.innerHTML = '<div class="empty">Nothing of this kind on the card.</div>';
+        if (typeof renderBooks === 'function') renderBooks();
+        return;
+    }
+
     // File names come from the card, so they never go inside onclick code:
     // a name with a quote in it would have run as script. They ride in a
     // data attribute and one listener reads them.
-    box.innerHTML = sdFiles.map((f, i) => {
+    box.innerHTML = shownFiles.map(({ f, i }) => {
         const size = f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : (f.size / 1024).toFixed(1) + ' KB';
         const isKml = /\.kml$/i.test(f.name);
         const isBook = /^books\//.test(f.name);
-        const shown = isBook ? f.name.substring(6) : f.name;
-        return `<div class="file-row" data-i="${i}">
+        const when = sdWhen(f.name, true);
+        const k = sdKind(f.name);
+        const sub = (k === 'route' || k === 'book' ? SD_KINDS[k].one + ' · ' : '') + (when ? when + ' · ' : '') + size;
+        return `<div class="file-row" data-i="${i}" title="${escapeHtml(f.name)}">
             <div class="file-main">
-              <div class="file-name">${escapeHtml(shown)}</div>
-              <div class="file-sub">${isBook ? 'Book · ' : ''}${size}</div>
+              <div class="file-name">${escapeHtml(sdTitle(f.name))}</div>
+              <div class="file-sub">${escapeHtml(sub)}</div>
             </div>
             ${isKml ? `<button class="mini" data-act="map">Map</button>` : ''}
             ${isBook ? '' : `<button class="mini" data-act="save">Save</button>`}
@@ -3141,6 +3158,87 @@ function noteRemoved(name) {
     renderSDList();
     showToast('Deleted ' + name.replace(/^books\//, ''), 'success');
 }
+
+// What kind of file a card file is, by its name: tracks GLYPH recorded
+// (route_<date>), routes sent from the phone (any other .kml), books, and
+// logs (messages, range checks, system).
+const SD_KINDS = {
+    track: { one: 'Track',  many: 'Tracks' },
+    route: { one: 'Route',  many: 'Routes' },
+    book:  { one: 'Book',   many: 'Books' },
+    log:   { one: 'Log',    many: 'Logs' },
+};
+let sdFilter = 'all';
+
+function sdKind(name) {
+    if (/^books\//.test(name)) return 'book';
+    if (/\.kml$/i.test(name)) return /^route_/i.test(name) ? 'track' : 'route';
+    if (/\.(csv|txt)$/i.test(name)) return 'log';
+    return 'other';
+}
+
+// A name to read instead of the file's: "Track 09:12–12:40", "Team
+// messages", "Tre Cime". The file name itself stays in the row's tooltip.
+function sdTitle(name) {
+    const base = name.replace(/^books\//, '').replace(/\.[a-z0-9]+$/i, '');
+    const k = sdKind(name);
+    if (k === 'track') {
+        const m = name.match(/_(\d{2})-(\d{2})(?:_to_(\d{2})-(\d{2}))?\.kml$/i);
+        return m ? 'Track ' + m[1] + ':' + m[2] + (m[3] ? '–' + m[3] + ':' + m[4] : '') : 'Track';
+    }
+    if (k === 'log') {
+        if (/^sys_/i.test(name)) return 'System log';
+        if (/^range_/i.test(name)) return 'Range check';
+        if (/^pub_/i.test(name)) return 'Public messages';
+        if (/^sec_/i.test(name)) return 'Team messages';
+    }
+    return base.replace(/_/g, ' ');
+}
+
+// "6 Oct 2026, 14:05" from the date GLYPH put in the name (its GPS clock).
+// dateOnly: the day alone (a track's title already has the times).
+function sdWhen(name, dateOnly) {
+    const k = sdSortKey(name);
+    if (!k) return '';
+    const y = Math.floor(k / 1e8), mo = Math.floor(k / 1e6) % 100, d = Math.floor(k / 1e4) % 100;
+    const h = Math.floor(k / 100) % 100, mi = k % 100;
+    if (!y || mo < 1 || mo > 12) return '';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const date = d + ' ' + months[mo - 1] + ' ' + y;
+    if (dateOnly || !(h || mi)) return date;
+    return date + ', ' + String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+}
+
+function renderSdChips() {
+    const box = document.getElementById('sd-chips');
+    if (!box) return;
+    const count = { all: sdFiles.length };
+    sdFiles.forEach(f => { const k = sdKind(f.name); count[k] = (count[k] || 0) + 1; });
+    if (sdFilter !== 'all' && !count[sdFilter]) sdFilter = 'all';
+    const chips = [['all', 'All']].concat(Object.keys(SD_KINDS).filter(k => count[k]).map(k => [k, SD_KINDS[k].many]));
+    box.innerHTML = sdFiles.length > 1 && chips.length > 2
+        ? chips.map(([k, label]) => '<button class="sd-chip' + (k === sdFilter ? ' active' : '')
+            + '" data-kind="' + k + '">' + label + ' <span>' + count[k] + '</span></button>').join('')
+        : '';
+}
+
+document.getElementById('sd-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    sdFilter = b.dataset.kind;
+    renderSDList();
+});
+
+// Files: the card, the books or this phone, one at a time; the last one
+// chosen comes back.
+const FILES_VIEW_KEY = 'glyph_files_view';
+function setFilesView(v) {
+    if (!['card', 'books', 'phone'].includes(v)) v = 'card';
+    document.querySelectorAll('#files-seg button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    document.querySelectorAll('.files-view').forEach(s => s.classList.toggle('hidden', s.dataset.view !== v));
+    try { localStorage.setItem(FILES_VIEW_KEY, v); } catch (e) {}
+}
+try { setFilesView(localStorage.getItem(FILES_VIEW_KEY) || 'card'); } catch (e) { setFilesView('card'); }
 
 // Numele scrise de aparat: route_DD-MM-YYYY_HH-MM.kml, sys_DD_MM_YYYY.csv,
 // pub_DDMMYYYY.txt. Intoarcem un numar care creste cu timpul, sau 0.
@@ -3479,13 +3577,15 @@ const GUIDE = [
        + 'button next to <b>Send to GLYPH</b> keeps a band along your route.<br><br>'
        + '<b>Long-press the map</b> to broadcast that spot to your team.' },
     { sel: '.nav-btn:nth-child(4)', t: 'Files', tab: 'tab-files',
-      b: 'Every track you recorded, kept on the phone even after closing the app. '
-       + 'Below it, <b>books</b> for the e-ink screen and the memory card inside GLYPH.' },
-    { sel: '#card-books', tab: 'tab-files', t: 'Books on GLYPH',
-      b: 'Send one of the classics, or any EPUB or TXT from your phone. On the device: '
-       + 'menu → Books, <b>C</b> turns the page, <b>A</b> goes back. It remembers your page.' },
+      b: 'The memory card inside GLYPH, newest first, with tracks, routes, books and logs '
+       + 'apart. Every track this phone recorded is kept too, even after closing the app.' },
+    { sel: '#files-seg', tab: 'tab-files', t: 'Card, books, phone',
+      b: '<b>Card</b> is what GLYPH keeps. <b>Books</b>: send one of the classics, or any EPUB '
+       + 'or TXT from your phone; on GLYPH, menu → Books, <b>C</b> turns the page. '
+       + '<b>Phone</b>: the tracks recorded here.' },
     { sel: '.nav-btn:nth-child(5)', t: 'Control', tab: 'tab-control',
-      b: 'Team channel, power mode, notifications and firmware updates.' },
+      b: 'Team channel, power mode and firmware updates. Notifications and the range '
+       + 'check are under <b>Advanced</b>, at the end.' },
     { sel: '#card-shortcuts', tab: 'tab-control', t: 'The combinations', img: BUTTONS_IMG,
       b: '<b>A + B</b> starts and stops recording.<br>'
        + '<b>B + C</b> broadcasts SOS.<br>'
@@ -4794,6 +4894,7 @@ function adoptDeviceTrack(kmlText) {
     loadSiteFirmwareInfo();
     restoreChat().catch(() => {});
     maybeShowGuide();
+    setTimeout(() => askNotifyAfterLaunch(0), 4000);
 })();
 
 
@@ -4876,6 +4977,43 @@ function maybeAskNotifyOnConnect() {
     if (window.GlyphNative) { setNotifyEnabled(true); return; }
     if (!('Notification' in window) || Notification.permission === 'denied') return;
     setNotifyEnabled(true);
+}
+
+// In the app, asked once a few seconds after it opens, when nothing else is
+// on screen (the welcome, the guide, a dialog). Later: Control > Advanced.
+function anyOverlayOpen() {
+    if (document.querySelector('#custom-modal.show, [role="dialog"][aria-hidden="false"]')) return true;
+    const coach = document.querySelector('#coach.show');
+    if (coach) return true;
+    const lock = document.getElementById('glyph-security-overlay');
+    return !!(lock && getComputedStyle(lock).display !== 'none');
+}
+
+function askNotifyAfterLaunch(tries) {
+    if (!window.GlyphNative || notifyPrefs.asked) return;
+    if (anyOverlayOpen()) {
+        if (tries < 40) setTimeout(() => askNotifyAfterLaunch(tries + 1), 3000);
+        return;
+    }
+    showConfirm('Allow notifications?',
+        'GLYPH can tell you about new messages, an SOS and a low battery while the app is in the '
+      + 'background. You can change this later in Control &rarr; Advanced.',
+        () => setNotifyEnabled(true));
+    // "Cancel" is an answer too: it is not asked again.
+    notifyPrefs.asked = true;
+    storeNotifyPrefs();
+}
+
+// Control > Advanced: notifications, range check and diagnostics, out of the way.
+function toggleAdvanced(open) {
+    const body = document.getElementById('advanced-body');
+    const btn = document.getElementById('btn-advanced');
+    if (!body || !btn) return;
+    const show = typeof open === 'boolean' ? open : body.classList.contains('hidden');
+    body.classList.toggle('hidden', !show);
+    btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    btn.classList.toggle('open', show);
+    if (show) setTimeout(() => body.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
 }
 
 // kind: 'msg' | 'alert' | 'done'. Shown only when the app is not in view,

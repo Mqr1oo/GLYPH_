@@ -41,7 +41,6 @@ private val MODES = listOf(
     "Normal" to "All on",
     "Eco" to "Saver",
     "Stealth" to "Silent",
-    "Repeater" to "Relay",
 )
 
 // GLYPH's pages, by the number its own shortcuts use.
@@ -140,10 +139,11 @@ fun ControlsScreen() {
                 transformation = SurfaceTransformation(spec),
             ) { Text("Mode", style = MaterialTheme.typography.titleSmall) }
         }
-        for (row in 0..1) {
+        // Every GLYPH relays in Normal and Eco: there is no relay mode.
+        for (row in MODES.indices.chunked(2)) {
             item {
-                TileRow(if (row == 1) Modifier.padding(top = 6.dp) else Modifier) {
-                    for (i in row * 2..row * 2 + 1) {
+                TileRow(if (row.first() > 0) Modifier.padding(top = 6.dp) else Modifier) {
+                    for (i in row) {
                         val (name, what) = MODES[i]
                         ChoiceTile(name, what, selected = s.powerMode == i, enabled = online) {
                             if (s.powerMode != i) Glyph.setPower(i)

@@ -112,12 +112,14 @@ bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat
     return any;
 }
 
-// "Ridge.kml" for "/Ridge.kml" and for "mem:Ridge.kml", without ".kml".
+// "Brasov - Sinaia" for "/Brasov_-_Sinaia.kml" and for "mem:Brasov_-_Sinaia.kml":
+// without ".kml", and the underscores the file name needed are spaces again.
 String routeDisplayName(String overlay) {
     if (isMemRoute(overlay)) overlay = overlay.substring(4);
     if (overlay.startsWith("/")) overlay = overlay.substring(1);
     String lower = overlay; lower.toLowerCase();
     if (lower.endsWith(".kml")) overlay = overlay.substring(0, overlay.length() - 4);
+    overlay.replace("_", " ");
     return overlay;
 }
 

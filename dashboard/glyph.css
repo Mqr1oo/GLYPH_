@@ -309,6 +309,22 @@ body.is-recording #link-text{display:none}
 .seg button.active.secure-on{background:var(--ok);color:#00230B}
 .seg button:disabled{opacity:.4}
 .seg-card{min-height:40px}
+.seg-gap{margin-top:14px}
+/* Files > Card: what kind of file, with how many of each. */
+.sd-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 4px 10px}
+.sd-chips:empty{display:none}
+.sd-chip{
+  border:0;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:600;
+  background:var(--surface);color:var(--ink-2);cursor:pointer;
+}
+.sd-chip span{font-weight:500;opacity:.7;margin-left:2px}
+.sd-chip.active{background:var(--accent);color:#fff}
+.files-view.hidden{display:none}
+/* Control > Advanced: the row turns its chevron down while it is open. */
+.adv-toggle::after{transition:transform .2s}
+.adv-toggle.open::after{transform:rotate(135deg)}
+.adv-body{display:flex;flex-direction:column;gap:22px}
+.adv-body.hidden{display:none}
 .seg-card button{min-height:36px;font-size:15px}
 
 /* ---------- switches ---------- */

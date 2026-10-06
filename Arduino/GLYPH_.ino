@@ -43,7 +43,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "06.10.26"; 
+const String OS_VERSION = "06.10.26.2"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -405,8 +405,8 @@ bool decrementHops(String &raw);
 // Mesh network (glyph_mesh.ino)
 void meshBegin();
 void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float rssi);
-void repeaterOnRaw(const String &raw, float snr);
-void repeaterStats(uint32_t &heard, uint32_t &relayed);
+void relayOnRaw(const String &raw, float snr);
+void meshNoteOwn(const String &pkt);
 uint32_t packetRelayHash(const String &raw);
 void serviceMesh();
 bool meshCanSend(int payloadLen);
@@ -630,6 +630,8 @@ void setup() {
         }
         // No book is open after a restart; the reader would have nothing to show.
         if (currentState == PAGE_READER || currentState == PAGE_BOOK_LIST) currentState = PAGE_MENU_MAIN;
+        // REPEATER (3) was a mode before 06.10.26.2; the RTC keeps it over an update.
+        if ((int)currentPowerMode >= POWER_MODE_COUNT) currentPowerMode = NORMAL_MODE;
         applyPowerMode(currentPowerMode);
     }
 
@@ -682,10 +684,9 @@ void loop() {
             const float rxSnr  = radio.getSNR();
             const float rxRssi = radio.getRSSI();
 
-            // The mesh sees EVERY valid packet, including ones the mode filter
-            // below hides: a unit in public mode must still relay a team SOS.
-            // A repeater also sees the ones it cannot read.
-            if (currentPowerMode == REPEATER_MODE) repeaterOnRaw(raw, rxSnr);
+            // Every packet goes on, whatever team it is for, including the
+            // ones this GLYPH cannot read: every GLYPH is a repeater.
+            relayOnRaw(raw, rxSnr);
             meshOnReceived(raw, msg, rxSnr, rxRssi);
 
             // Acks and measurements are not conversation: phone and card only.

@@ -732,12 +732,113 @@ void renderMenuLang(bool initMode = false) {
     }
 }
 
+// The main menu's icons, drawn on a 16 x 16 grid scaled to size px, so the
+// same drawing serves the list (14 px) and the big one on the right (36 px).
+static void drawMenuIcon(MainMenuId id, int x, int y, int size, uint16_t c) {
+    auto X = [&](float g) { return x + (int)lroundf(g * size / 16.0f); };
+    auto Y = [&](float g) { return y + (int)lroundf(g * size / 16.0f); };
+    const bool big = size >= 24;
+    auto line = [&](float x0, float y0, float x1, float y1) {
+        display.drawLine(X(x0), Y(y0), X(x1), Y(y1), c);
+        if (big) display.drawLine(X(x0) + 1, Y(y0), X(x1) + 1, Y(y1), c);
+    };
+    auto circle = [&](float cx, float cy, float r) {
+        const int rr = (int)lroundf(r * size / 16.0f);
+        display.drawCircle(X(cx), Y(cy), rr, c);
+        if (big) display.drawCircle(X(cx), Y(cy), rr - 1, c);
+    };
+    auto rrect = [&](float x0, float y0, float w, float h, float r) {
+        const int rw = X(x0 + w) - X(x0), rh = Y(y0 + h) - Y(y0);
+        const int rad = max(1, (int)lroundf(r * size / 16.0f));
+        display.drawRoundRect(X(x0), Y(y0), rw, rh, rad, c);
+        if (big) display.drawRoundRect(X(x0) + 1, Y(y0) + 1, rw - 2, rh - 2, max(1, rad - 1), c);
+    };
+    switch (id) {
+        case MI_MAP:      // a folded map
+            line(1, 3, 6, 1); line(6, 1, 10, 3); line(10, 3, 15, 1); line(15, 1, 15, 13);
+            line(15, 13, 10, 15); line(10, 15, 6, 13); line(6, 13, 1, 15); line(1, 15, 1, 3);
+            line(6, 1, 6, 13); line(10, 3, 10, 15);
+            break;
+        case MI_RADIO:    // a speech bubble
+            rrect(1, 2, 14, 9.5f, 2.5f);
+            line(4, 11.5f, 4, 15); line(4, 15, 8, 11.5f);
+            line(4.5f, 5.5f, 11.5f, 5.5f); line(4.5f, 8, 9.5f, 8);
+            break;
+        case MI_BOOKS:    // an open book
+            line(8, 4, 8, 14);
+            line(8, 4, 1, 2.5f); line(1, 2.5f, 1, 12.5f); line(1, 12.5f, 8, 14);
+            line(8, 4, 15, 2.5f); line(15, 2.5f, 15, 12.5f); line(15, 12.5f, 8, 14);
+            break;
+        case MI_CLOCK:    // a clock
+            circle(8, 8, 7);
+            line(8, 8, 8, 3.5f); line(8, 8, 11.5f, 10);
+            break;
+        case MI_TEAM:     // two people
+            circle(5, 5, 2.5f); circle(11, 5, 2.5f);
+            rrect(0.5f, 9, 9, 6.5f, 3); rrect(6.5f, 9, 9, 6.5f, 3);
+            break;
+        case MI_POWER:    // a battery with a bolt
+            rrect(1, 4, 12.5f, 8, 1.5f); display.fillRect(X(13.5f), Y(6), max(2, X(15) - X(13.5f)), Y(10) - Y(6), c);
+            line(8.5f, 5.5f, 6, 8.2f); line(6, 8.2f, 8.5f, 8.2f); line(8.5f, 8.2f, 6.5f, 10.8f);
+            break;
+        case MI_PHONE:    // a phone
+            rrect(4, 1, 8, 14, 1.5f);
+            line(7, 12.5f, 9, 12.5f);
+            break;
+        case MI_LANG:     // a globe
+            circle(8, 8, 7);
+            line(1, 8, 15, 8);
+            rrect(5, 1, 6, 14, 3);
+            break;
+        case MI_UTC:      // a clock going round the world
+            circle(8, 8, 7);
+            line(8, 8, 8, 4); line(8, 8, 11, 8);
+            line(13, 1.5f, 15, 3.5f); line(15, 3.5f, 12.5f, 4);
+            break;
+    }
+}
+
+// What the selected item is at right now, in a few words: the route on the
+// map, new messages, the team, the mode, the phone.
+static String menuItemState(MainMenuId id) {
+    switch (id) {
+        case MI_MAP:
+            if (currentKmlOverlay.length()) {
+                String n = routeDisplayName(currentKmlOverlay);
+                return n.length() > 13 ? n.substring(0, 12) + "." : n;
+            }
+            return (hasGpsFix || simActive) ? "GPS FIX" : "NO FIX";
+        case MI_RADIO:
+            if (unreadMsgs > 0) return String(unreadMsgs) + " NEW";
+            return secureMode ? "TEAM" : "PUBLIC";
+        case MI_CLOCK: return formatLocalTime();
+        case MI_TEAM:  return myTeam;
+        case MI_POWER: {
+            const char *m[] = { "NORMAL", "ECO", "STEALTH" };
+            return (int)currentPowerMode < POWER_MODE_COUNT ? m[(int)currentPowerMode] : "";
+        }
+        case MI_PHONE: return deviceConnected ? "LINKED" : "NOT LINKED";
+        case MI_LANG:  return langNames[currentLang];
+        case MI_UTC: {
+            char b[12];
+            const int mins = timeOffset * 60 + (timeOffset < 0 ? -timeOffsetMin : timeOffsetMin);
+            snprintf(b, sizeof(b), "UTC%c%d", mins < 0 ? '-' : '+', abs(mins) / 60);
+            String out = b;
+            if (abs(mins) % 60) out += ":" + String(abs(mins) % 60);
+            return out;
+        }
+        default: return "";
+    }
+}
+
+// The main menu: a list with icons on the left, and on the right the chosen
+// item big, with what it is at now and where it sits in the list.
 void renderMenuMain() {
-    drawHeader("GLYPH", false); 
-    int scrW = display.width(), contentW = scrW; 
-    bool isPortrait = (scrW < 200);
+    drawHeader("GLYPH", false);
+    const int scrW = display.width(), scrH = GLASS_H;
+    const bool isPortrait = (scrW < 200);
     String teamLabel = String(tr_team[currentLang]) + ": " + myTeam;
-    
+
     const char* titles[MAIN_MENU_COUNT];
     for (int i = 0; i < MAIN_MENU_COUNT; i++) {
         switch (MAIN_MENU[i]) {
@@ -745,7 +846,7 @@ void renderMenuMain() {
             case MI_RADIO: titles[i] = tr_radio[currentLang]; break;
             case MI_BOOKS: titles[i] = tr_books[currentLang]; break;
             case MI_CLOCK: titles[i] = tr_clock[currentLang]; break;
-            case MI_TEAM:  titles[i] = teamLabel.c_str(); break;
+            case MI_TEAM:  titles[i] = isPortrait ? teamLabel.c_str() : tr_team[currentLang]; break;
             case MI_POWER: titles[i] = tr_power[currentLang]; break;
             case MI_PHONE: titles[i] = tr_phone[currentLang]; break;
             case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
@@ -753,32 +854,65 @@ void renderMenuMain() {
             default:       titles[i] = ""; break;
         }
     }
-    int totalItems = MAIN_MENU_COUNT;
-    
-    int maxVisible = isPortrait ? 6 : 3;
-    
-    int startIdx = mainMenuItem - 1; 
-    if (startIdx < 0) startIdx = 0; 
-    if (startIdx > totalItems - maxVisible) startIdx = totalItems - maxVisible; 
+    const int totalItems = MAIN_MENU_COUNT;
 
+    const int listW = isPortrait ? scrW - 8 : 150;
+    const int rowH = 22, gap = 2, top = 25;
+    const int maxVisible = isPortrait ? 7 : 4;
+    int startIdx = mainMenuItem - 1;
+    if (startIdx < 0) startIdx = 0;
+    if (startIdx > totalItems - maxVisible) startIdx = totalItems - maxVisible;
+    if (startIdx < 0) startIdx = 0;
+
+    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
     for (int i = 0; i < maxVisible; i++) {
-        int itemIdx = startIdx + i; 
-        if (itemIdx >= totalItems) break; 
-        
-        int cy = 28 + (i * 28);
-        if (mainMenuItem == itemIdx) { 
-            display.fillRoundRect(4, cy, contentW - 8, 24, 4, GxEPD_BLACK); 
-            u8g2Fonts.setForegroundColor(GxEPD_WHITE); 
-            u8g2Fonts.setBackgroundColor(GxEPD_BLACK); 
-        } else { 
-            display.drawRoundRect(4, cy, contentW - 8, 24, 4, GxEPD_BLACK); 
-            u8g2Fonts.setForegroundColor(GxEPD_BLACK); 
-            u8g2Fonts.setBackgroundColor(GxEPD_WHITE); 
+        const int itemIdx = startIdx + i;
+        if (itemIdx >= totalItems) break;
+        const int cy = top + i * (rowH + gap);
+        const bool sel = (mainMenuItem == itemIdx);
+        const uint16_t fg = sel ? GxEPD_WHITE : GxEPD_BLACK;
+        if (sel) display.fillRoundRect(4, cy, listW, rowH, 5, GxEPD_BLACK);
+        drawMenuIcon(MAIN_MENU[itemIdx], 10, cy + 4, 14, fg);
+        u8g2Fonts.setForegroundColor(fg);
+        u8g2Fonts.setBackgroundColor(sel ? GxEPD_BLACK : GxEPD_WHITE);
+        u8g2Fonts.setCursor(31, cy + 16);
+        u8g2Fonts.print(titles[itemIdx]);
+        // Unread messages: a dot after "Radio", in the list as well.
+        if (MAIN_MENU[itemIdx] == MI_RADIO && unreadMsgs > 0) {
+            const int tw = u8g2Fonts.getUTF8Width(titles[itemIdx]);
+            display.fillCircle(31 + tw + 7, cy + 11, 3, fg);
         }
-        u8g2Fonts.setFont(u8g2_font_helvB10_tf); 
-        String menuText = String(itemIdx + 1) + ". " + String(titles[itemIdx]); 
-        u8g2Fonts.setCursor(10, cy + 17); 
-        u8g2Fonts.print(menuText.c_str());
+    }
+    // More above or below: small arrows beside the list.
+    if (startIdx > 0) display.fillTriangle(listW + 2, top + 7, listW + 5, top + 3, listW + 8, top + 7, GxEPD_BLACK);
+    if (startIdx + maxVisible < totalItems) {
+        const int by = top + maxVisible * (rowH + gap) - gap;
+        display.fillTriangle(listW + 2, by - 7, listW + 5, by - 3, listW + 8, by - 7, GxEPD_BLACK);
+    }
+    if (isPortrait) return;
+
+    // The chosen item, big.
+    const int px = listW + 10, pw = scrW - px - 4, py = top, ph = scrH - top - 3;
+    display.drawRoundRect(px, py, pw, ph, 8, GxEPD_BLACK);
+    const MainMenuId sel = MAIN_MENU[mainMenuItem];
+    drawMenuIcon(sel, px + (pw - 36) / 2, py + 9, 36, GxEPD_BLACK);
+
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    String state = menuItemState(sel);
+    u8g2Fonts.setFont(u8g2_font_helvB08_tf);
+    while (state.length() > 1 && u8g2Fonts.getUTF8Width(state.c_str()) > pw - 8) state.remove(state.length() - 1);
+    if (state.length()) {
+        u8g2Fonts.setCursor(px + (pw - u8g2Fonts.getUTF8Width(state.c_str())) / 2, py + 62);
+        u8g2Fonts.print(state);
+    }
+    // Where it sits: one dot per item, the chosen one filled.
+    const int dots = totalItems, dotGap = 7;
+    int dx = px + (pw - (dots - 1) * dotGap) / 2;
+    const int dy = py + ph - 9;
+    for (int i = 0; i < dots; i++, dx += dotGap) {
+        if (i == mainMenuItem) display.fillCircle(dx, dy, 2, GxEPD_BLACK);
+        else display.drawPixel(dx, dy, GxEPD_BLACK);
     }
 }
 
@@ -788,9 +922,9 @@ void renderMenuPower() {
     int rightPanelW = 30, contentW = scrW - rightPanelW, cx = contentW + rightPanelW / 2;
 
     display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
-    const char* labels[] = {"NORMAL", "ECO", "STEALTH", "REPEATER"};
-    const char* desc[] = {"BLE+GPS", "GPS 10s", "NO RADIO", "RELAY ALL"};
-    int itemH = 21, startY = 25, spacing = 24;
+    const char* labels[] = {"NORMAL", "ECO", "STEALTH"};
+    const char* desc[] = {"BLE+GPS", "GPS 10s", "NO RADIO"};
+    int itemH = 24, startY = 27, spacing = 30;
 
     for (int i = 0; i < POWER_MODE_COUNT; i++) {
         int cy = startY + (i * spacing);
@@ -814,38 +948,6 @@ void renderMenuPower() {
     drawSidebarBtn(cx, 40, "A", "UP");
     drawSidebarBtn(cx, 75, "C", "DWN");
     drawSidebarBtn(cx, 110, "B", "SEL");
-}
-
-// REPEATER at work: what it has heard and passed on, the airtime used, how
-// long it has been up. Updated when a packet comes or goes.
-void renderRepeater() {
-    drawHeader("REPEATER", false);
-    const int w = display.width(), h = GLASS_H;
-    uint32_t heard = 0, relayed = 0;
-    repeaterStats(heard, relayed);
-
-    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-    u8g2Fonts.setFont(u8g2_font_helvB24_tf);
-    String big = String((unsigned long)relayed);
-    const int bigW = u8g2Fonts.getUTF8Width(big.c_str());
-    u8g2Fonts.setCursor(10, 58);
-    u8g2Fonts.print(big);
-    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-    u8g2Fonts.setCursor(18 + bigW, 58);
-    u8g2Fonts.print("RELAYED");
-
-    display.drawLine(8, 68, w - 8, 68, GxEPD_BLACK);
-    const unsigned long up = millis() / 60000UL;
-    String line1 = "HEARD " + String((unsigned long)heard) + "   AIR " + String(meshDutyPercent()) + "%";
-    String line2 = "UP " + String(up / 60) + "h" + (up % 60 < 10 ? "0" : "") + String(up % 60)
-                 + "   ANY KEY: MENU";
-    u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-    u8g2Fonts.setCursor(10, 88);
-    u8g2Fonts.print(line1);
-    u8g2Fonts.setFont(u8g2_font_6x10_tf);
-    u8g2Fonts.setCursor(10, h - 10);
-    u8g2Fonts.print(line2);
 }
 
 // SOS, for as long as it is armed: black, so it reads as an alarm at a
@@ -1123,7 +1225,6 @@ void updateUI() {
         case PAGE_MENU_TEAM: renderMenuTeam(); break;
         case PAGE_TEAM_NAME_EDIT: renderTeamNameEdit(); break;
         case PAGE_MENU_POWER: renderMenuPower(); break;
-        case PAGE_REPEATER: renderRepeater(); break;
         case PAGE_MENU_LANG: renderMenuLang(false); break;
         case PAGE_MENU_TIME: renderMenuTime(false); break;
         case PAGE_BOOK_LIST: renderBookList(); break;

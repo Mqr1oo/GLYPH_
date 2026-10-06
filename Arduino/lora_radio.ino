@@ -21,6 +21,7 @@ void executeSendMsg() {
     radio.standby();
     radio.setSpreadingFactor(LORA_SPREADING_FACTOR);
     int txState = radio.transmit(packet);
+    if (txState == RADIOLIB_ERR_NONE) meshNoteOwn(packet);
 
     if (txState != RADIOLIB_ERR_NONE) {
         // A failed transmit must be reported. Otherwise the message shows up
