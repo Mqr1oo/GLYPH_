@@ -1000,4 +1000,10 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .pair-banner b{display:block;font-size:15px;color:var(--ink)}
 
 /* ---------- route left (map) ---------- */
-.map-stats.route-left{top:auto;bottom:calc(var(--nav-space) + 12px)}
+.map-stats.route-left{top:auto;bottom:calc(var(--nav-space) + 12px);display:flex;align-items:center;gap:10px;max-width:calc(100% - 96px)}
+.route-left .rl-text{min-width:0}
+.route-left .k{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route-stop{flex:none;width:40px;height:40px;margin:-4px -7px -4px 0;border:0;border-radius:50%;
+  background:rgba(255,255,255,.08);color:var(--ink-2);display:grid;place-items:center}
+.route-stop svg{width:16px;height:16px}
+.route-stop:active{background:rgba(255,69,58,.25);color:#FF453A}

@@ -225,8 +225,17 @@
       </div>
       <!-- The route GLYPH is following, as it reports it (SYS_ROUTE). -->
       <div class="map-stats route-left hidden" id="route-left">
-        <div class="k">Left</div>
-        <div class="v">--</div>
+        <div class="rl-text">
+          <div class="k">Left</div>
+          <div class="v">--</div>
+        </div>
+        <!-- GLYPH stops following it (CMD_ROUTE_CLEAR), so a new one can start. -->
+        <button class="route-stop hidden" id="route-stop" onclick="stopGlyphRoute()"
+                aria-label="Stop this route on GLYPH">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M7 7l10 10M17 7 7 17"/>
+          </svg>
+        </button>
       </div>
 
       <!-- Two grouped glass controls, the way a maps app stacks them. -->

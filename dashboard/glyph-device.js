@@ -16,7 +16,8 @@ let devCfg = null;        // {lang, freq, utc, name} from SYS_CFG
 let devStage = null;      // SYS_SETUP: done | lang | freq | name | utc
 let devPair = null;       // {required, encrypted, bonds} from SYS_PAIR
 let devTrip = null;       // {rec, distM, elapsedS} from SYS_TRIP
-let devRoute = null;      // {name, totalM, leftM, offM} from SYS_ROUTE
+let devRoute = null;      // {name, totalM, leftM, offM, file} from SYS_ROUTE; leftM null before a fix
+let routeStopTimer = null;
 let clockSent = false;
 let setupDismissed = false;   // "Later" on this link: do not reopen by itself
 
@@ -63,12 +64,30 @@ function deviceLine(val) {
         const body = val.substring(10);
         if (!body.trim()) devRoute = null;
         else {
+            // name|total|left|off|file. Left and off are empty while GLYPH has
+            // no position; the file comes from firmware with "routeclear".
             const p = body.split('|');
             const totalM = Number(p[1]);
-            devRoute = totalM > 0 ? { name: p[0] || 'Route', totalM, leftM: Number(p[2]) || 0, offM: Number(p[3]) || 0 } : null;
+            const known = p[2] !== undefined && p[2] !== '';
+            devRoute = totalM > 0 ? { name: p[0] || 'Route', totalM,
+                                      leftM: known ? Number(p[2]) || 0 : null,
+                                      offM: known ? Number(p[3]) || 0 : null,
+                                      file: (p[4] || '').trim() || null } : null;
         }
+        if (devRoute) syncGlyphRoute(devRoute);
+        else if (deviceCaps.has('routeclear')) hideGlyphRoute();
         renderRouteProgress();
         scheduleLive();
+        return true;
+    }
+    if (val === 'SYS_ROUTE_CLEARED') {
+        clearTimeout(routeStopTimer);
+        devRoute = null;
+        hideGlyphRoute();
+        renderRouteProgress();
+        scheduleLive();
+        showToast('Route stopped — GLYPH is ready for a new one', 'success');
+        logEvent('file', 'stopped the route on GLYPH');
         return true;
     }
     if (val.startsWith('SYS_HOLD:')) return true;
@@ -92,6 +111,10 @@ function deviceOnConnected() {
 
 function deviceOnDisconnected() {
     devCfg = null; devStage = null; devPair = null; devTrip = null; devRoute = null;
+    // The route stays drawn: GLYPH still follows it. It is asked for again
+    // on the next link if the phone has no copy.
+    glyphRouteAsked = null;
+    clearTimeout(routeStopTimer);
     licenseOnDisconnected();
     if (setup.open && !setup.only) closeSetup();
     renderDeviceGroup();
@@ -426,9 +449,31 @@ function renderRouteProgress() {
     if (!el) return;
     if (!devRoute) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
-    el.querySelector('.v').textContent = fmtDist(devRoute.leftM);
-    el.querySelector('.k').textContent = devRoute.offM >= 30
-        ? fmtDist(devRoute.offM) + ' off route' : 'Left on ' + devRoute.name;
+    if (devRoute.leftM === null) {
+        // No position on GLYPH yet: the route and its whole length.
+        el.querySelector('.v').textContent = fmtDist(devRoute.totalM);
+        el.querySelector('.k').textContent = devRoute.name;
+    } else {
+        el.querySelector('.v').textContent = fmtDist(devRoute.leftM);
+        el.querySelector('.k').textContent = devRoute.offM >= 30
+            ? fmtDist(devRoute.offM) + ' off route' : 'Left on ' + devRoute.name;
+    }
+    document.getElementById('route-stop').classList.toggle('hidden', !deviceCaps.has('routeclear'));
+}
+
+// The x on the route card: GLYPH stops following it and takes it off its
+// map, so a new route can start.
+function stopGlyphRoute() {
+    if (!devRoute || !isConnected) return;
+    const mem = devRoute.file && devRoute.file.startsWith('mem:');
+    showConfirm('Stop this route?',
+        'GLYPH stops following <b>' + escapeHtml(devRoute.name) + '</b> and takes it off its map'
+        + (mem ? ' and out of its memory' : '') + '. You can send a new route right after.',
+        () => {
+            sendCmd('CMD_ROUTE_CLEAR');
+            clearTimeout(routeStopTimer);
+            routeStopTimer = setTimeout(() => showToast('GLYPH did not answer. Try again.', 'warning'), 6000);
+        }, 'Stop route');
 }
 
 // ---------------------------------------------------------------- live notification

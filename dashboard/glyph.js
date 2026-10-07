@@ -50,14 +50,15 @@ function showAlert(title, text) {
     document.getElementById('custom-modal').classList.add('show');
 }
 
-function showConfirm(title, text, confirmCallback) {
+function showConfirm(title, text, confirmCallback, okLabel) {
     document.getElementById('modal-title').innerText = title;
     document.getElementById('modal-text').innerHTML = text;
     const btns = document.getElementById('modal-buttons');
     btns.innerHTML = `
         <button class="m-btn cancel" onclick="closeAlert()">Cancel</button>
-        <button class="m-btn ok" id="confirm-btn">Confirm</button>
+        <button class="m-btn ok" id="confirm-btn"></button>
     `;
+    document.getElementById('confirm-btn').innerText = okLabel || 'Confirm';
     document.getElementById('confirm-btn').onclick = () => {
         closeAlert();
         confirmCallback();
@@ -617,9 +618,10 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_DIAG:")) { noteDiagLine(val.substring(9)); return; }
     if (val === "SYS_DIAG_END") { renderDiag(); return; }
     if (val.startsWith("SYS_FILE_ERR:")) {
+        const quiet = dl && dl.action === 'glyphroute';
         dl = null;
         document.getElementById('dl-bar').classList.add('hidden');
-        showToast('Download failed: ' + val.substring(13), 'error');
+        if (!quiet) showToast('Download failed: ' + val.substring(13), 'error');
         return;
     }
 
@@ -1479,6 +1481,7 @@ function initMapIfNeeded() {
     map.getContainer().style.cursor = 'crosshair';
 
     drawAllPlaces();
+    drawGlyphRoute();
 
     // Daca aparatul are deja fix, pornim de acolo - e locul care te intereseaza.
     if (lastDeviceFix) {
@@ -2130,6 +2133,72 @@ function drawImportedTrack(latlngs) {
     followDevice = false;
     updateFollowButton();
     map.fitBounds(importedTrack.getBounds(), fitPadding());
+}
+
+/* ---------- the route GLYPH is following ---------- */
+// GLYPH names the route it follows in SYS_ROUTE, with its file. The phone
+// draws it from its own copy of what it sent, or fetches the file from GLYPH
+// once, so after a reconnect (or a restart of the app) it is on the map again.
+const SENT_ROUTES_KEY = 'glyph.sentRoutes';
+let glyphRouteLayer = null, glyphRouteFile = null, glyphRoutePts = null;
+let glyphRouteAsked = null;        // the file fetched on this link: asked once
+
+function sentRoutes() {
+    try { return JSON.parse(localStorage.getItem(SENT_ROUTES_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
+}
+
+// pts: [[lat, lon], ...]. The three newest are kept.
+function rememberSentRoute(file, pts) {
+    const all = sentRoutes();
+    all[file] = { pts: pts.map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]), at: Date.now() };
+    const out = {};
+    Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(0, 3).forEach(k => { out[k] = all[k]; });
+    try { localStorage.setItem(SENT_ROUTES_KEY, JSON.stringify(out)); } catch (e) {}
+}
+
+// Called on every SYS_ROUTE. A copy whose length differs from GLYPH's is
+// another route under the same name, and is fetched again.
+function syncGlyphRoute(route) {
+    if (!route || !route.file) return;               // firmware older than "routeclear"
+    if (route.file === glyphRouteFile && glyphRoutePts) return;
+    const copy = sentRoutes()[route.file];
+    if (copy && Math.abs(sessionDistanceKm(copy.pts) * 1000 - route.totalM)
+                <= Math.max(100, route.totalM * 0.05)) {
+        showGlyphRoute(route.file, copy.pts);
+        return;
+    }
+    if (glyphRouteAsked === route.file || dl || up) return;
+    glyphRouteAsked = route.file;
+    dl = { name: route.file, action: 'glyphroute', chunks: [], total: 0, got: 0 };
+    document.getElementById('dl-bar').classList.remove('hidden');
+    document.getElementById('dl-name').innerText = 'The route GLYPH is following';
+    document.getElementById('dl-fill').style.width = '0%';
+    sendCmd('CMD_GET:' + route.file, { quiet: true });
+}
+
+function showGlyphRoute(file, pts) {
+    glyphRouteFile = file;
+    glyphRoutePts = pts;
+    drawGlyphRoute();
+}
+
+function drawGlyphRoute() {
+    if (!map || !glyphRoutePts) return;
+    if (glyphRouteLayer) map.removeLayer(glyphRouteLayer);
+    glyphRouteLayer = L.polyline(glyphRoutePts, {
+        color: '#5E5CE6', weight: 5, opacity: .85, lineJoin: 'round', interactive: false
+    }).addTo(map);
+    glyphRouteLayer.bringToBack();
+    // Shown whole only when nothing else is there to look at.
+    if (!lastDeviceFix && !routePoints.length) map.fitBounds(glyphRouteLayer.getBounds(), fitPadding());
+}
+
+function hideGlyphRoute() {
+    if (glyphRouteLayer && map) map.removeLayer(glyphRouteLayer);
+    glyphRouteLayer = null;
+    glyphRouteFile = null;
+    glyphRoutePts = null;
 }
 
 /* ---------- colegii de echipa auziti pe radio ---------- */
@@ -3281,6 +3350,11 @@ function finishDownload() {
         logEvent('file', 'gap filled from ' + name);
         return;
     }
+    if (action === 'glyphroute') {
+        const pts = kmlLatLons(text);
+        if (pts.length >= 2) { rememberSentRoute(name, pts); showGlyphRoute(name, pts); }
+        return;
+    }
 
     if (action === 'map') {
         switchTab('tab-map');
@@ -3824,6 +3898,8 @@ function thinRoute(points, max) {
 let terrainPending = null;
 // Why a route went without relief, said once it is there.
 let terrainNote = '';
+// The route on its way up, kept on the phone when it arrives (syncGlyphRoute).
+let routeSending = null;
 
 async function sendRouteToDevice(target) {
     if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
@@ -3851,6 +3927,8 @@ async function sendRouteToDevice(target) {
     let name = (document.getElementById('filename').value || '').trim() || 'My_Route';
     name = name.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 40);
     if (!/\.kml$/i.test(name)) name += '.kml';
+    // Kept on the phone once it is on GLYPH, under the name GLYPH reports it by.
+    routeSending = { file: (mode === 'mem' ? 'mem:' : '') + name, pts: forDevice.map(p => [p.lat, p.lng]) };
 
     const bytes = utf8ToBytes(kml);
     const limit = mode === 'mem' ? DEVICE_MAX_MEMORY_BYTES : DEVICE_MAX_UPLOAD_BYTES;
@@ -3968,6 +4046,11 @@ function finishUploadUI(name) {
         logEvent('file', 'uploaded the relief for the route');
         if (isConnected) setTimeout(requestSDList, 400);
         return;
+    }
+    if (routeSending && u && u.kind === 'route') {
+        rememberSentRoute(routeSending.file, routeSending.pts);
+        if (u.mode !== 'sd') showGlyphRoute(routeSending.file, routeSending.pts);
+        routeSending = null;
     }
     // The route is on GLYPH: its relief goes right after, under the same bar.
     const relief = terrainPending;
@@ -4874,7 +4957,8 @@ function fillTrackGap() {
 // The device's file is the authoritative track: it has no hole. Timestamps
 // are not in the KML, so they are spread evenly between the session start
 // and now, which is enough for distance and for drawing.
-function adoptDeviceTrack(kmlText) {
+// Every point of a KML file as [lat, lon], the empty and impossible ones left out.
+function kmlLatLons(kmlText) {
     const pts = [];
     const doc = new DOMParser().parseFromString(kmlText, 'text/xml');
     const nodes = doc.getElementsByTagName('coordinates');
@@ -4888,6 +4972,11 @@ function adoptDeviceTrack(kmlText) {
             pts.push([lat, lon]);
         }
     }
+    return pts;
+}
+
+function adoptDeviceTrack(kmlText) {
+    const pts = kmlLatLons(kmlText);
     if (pts.length < 2) { showToast('The device track was empty', 'warning'); return; }
 
     const before = activeSession.points.length;

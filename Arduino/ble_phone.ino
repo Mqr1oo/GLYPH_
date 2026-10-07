@@ -684,12 +684,39 @@ void sendTelemetryBLE() {
     }
 }
 
+// The route for the phone: "name|total m|left m|off m|file". Left and off are
+// empty until there is a position, so the phone knows the route right after
+// a reconnect, fix or not. The file is what CMD_GET fetches it by ("mem:..."
+// for the one in GLYPH's own memory): the phone draws it from that.
+static bool phoneRouteLine(char *out, size_t size) {
+    if (currentKmlOverlay.length() == 0) return false;
+    if (kmlCacheFor != currentKmlOverlay) loadKMLCache();
+    if (!kmlCacheValid) return false;
+    String name = routeDisplayName(currentKmlOverlay);
+    name.replace("|", "_");
+    if (name.length() > 40) name = name.substring(0, 40);
+    String file = isMemRoute(currentKmlOverlay) ? currentKmlOverlay : currentKmlOverlay.substring(1);
+    file.replace("|", "_");
+    char left[16] = "", off[16] = "";
+    double lat, lon, offKm, leftKm;
+    if (hasGpsFix || simActive) {
+        getGpsPosition(lat, lon);
+        if (routeProgress(lat, lon, offKm, leftKm)) {
+            snprintf(left, sizeof(left), "%ld", lround(leftKm * 1000.0));
+            snprintf(off, sizeof(off), "%ld", lround(offKm * 1000.0));
+        }
+    }
+    snprintf(out, size, "%s|%ld|%s|%s|%s", name.c_str(), lround(routeTotalKm() * 1000.0),
+             left, off, file.c_str());
+    return true;
+}
+
 // The trip, for the phone's ongoing notification: the recording (distance
 // and time) and the route on the map (how much is left, how far off it).
 // Sent at the end of each telemetry tick, and once more when either ends.
 static void sendTripTelemetry() {
     static bool tripSent = false, routeSent = false;
-    char buf[96];
+    char buf[160];
 
     if (isRecording) {
         unsigned long el = recStartedMs ? (millis() - recStartedMs) / 1000UL : millis() / 1000UL;
@@ -706,8 +733,8 @@ static void sendTripTelemetry() {
         if (routeSent) { delay(BLE_NOTIFY_GAP_MS); notifyPhone("SYS_ROUTE:"); routeSent = false; }
         return;
     }
-    char route[80];
-    if (!routeStatus(route, sizeof(route))) return;
+    char route[144];
+    if (!phoneRouteLine(route, sizeof(route))) return;
     snprintf(buf, sizeof(buf), "SYS_ROUTE:%s", route);
     delay(BLE_NOTIFY_GAP_MS); notifyPhone(buf);
     routeSent = true;

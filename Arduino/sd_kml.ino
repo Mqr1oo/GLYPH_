@@ -32,6 +32,13 @@ bool routeFlashReady() {
 
 bool isMemRoute(const String &overlay) { return overlay.startsWith("mem:"); }
 
+// That route as a file, for CMD_GET "mem:<name>": the phone fetches it after a
+// reconnect to draw the route GLYPH is following.
+File openMemRoute() {
+    if (!routeFlashReady() || !LittleFS.exists(MEM_ROUTE_PATH)) return File();
+    return LittleFS.open(MEM_ROUTE_PATH, "r");
+}
+
 // ---------------------------------------------------------------------------
 // Relief: the contour lines the app makes for a route's area and sends right
 // after the route (format in glyph_map_core.h). One area at a time, in flash
@@ -438,6 +445,25 @@ double routeTotalKm() {
     }
     totalFor = kmlCacheFor;
     return total;
+}
+
+// "Cancel route" on the phone: GLYPH stops following the route and takes it
+// off the map. The one in its own memory goes too, with its relief, so the
+// next route starts clean; a route on the card stays on the card.
+void clearActiveRoute() {
+    if (isMemRoute(currentKmlOverlay) && routeFlashReady()) {
+        LittleFS.remove(MEM_ROUTE_PATH);
+        prefs.remove("kmlmem");
+    }
+    forgetTerrain(true);
+    currentKmlOverlay = "";
+    kmlCacheFor = "";
+    kmlCacheValid = false;
+    prefs.remove("kml");
+    scanKMLFiles();
+    kmlSelectionIndex = 0;
+    if (currentState == PAGE_MAP) { fullRefreshNeeded = true; requestUIUpdate = true; }
+    else if (currentState == PAGE_KML_LIST) requestUIUpdate = true;
 }
 
 void logSystemData(String sysLog) {
