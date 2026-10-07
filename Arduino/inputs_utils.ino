@@ -91,6 +91,14 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_PUTABORT")       { abortUpload(NULL);              return true; }
     if (cmd.startsWith("CMD_RM:"))   { removeCardFile(cmd.substring(7)); return true; }
 
+    // "Cancel route" on the phone: off the map, so a new one can start.
+    if (cmd == "CMD_ROUTE_CLEAR") {
+        clearActiveRoute();
+        notifyPhone("SYS_ROUTE:");      delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_ROUTE_CLEARED");
+        return true;
+    }
+
     // Actualizarea o descarca aparatul singur, prin Wi-Fi.
     if (cmd.startsWith("CMD_WOTA2N:")) { wifiOtaNetwork(cmd.substring(11)); return true; }
     if (cmd.startsWith("CMD_WOTA2:")) { startWifiOta2(cmd.substring(10)); return true; }
@@ -138,7 +146,9 @@ bool processVirtualCommand(String cmd) {
         // terrain: CMD_PUT takes "terrain.glc", the relief drawn under the
         // route on the map (glyph_map_core.h). Every GLYPH relays: there is
         // no repeater mode to offer.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain"); delay(BLE_NOTIFY_GAP_MS);
+        // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
+        // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own

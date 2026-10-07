@@ -113,7 +113,8 @@ export class Live {
         const [name, total, left, off] = val.split('|');
         const totalM = Number(total);
         if (!isFinite(totalM) || totalM <= 0) break;
-        s.route = { name: name || 'Route', totalM, leftM: Number(left) || 0, offM: Number(off) || 0 };
+        // Left is empty while GLYPH has no position yet: the whole route is left.
+        s.route = { name: name || 'Route', totalM, leftM: left ? Number(left) || 0 : totalM, offM: Number(off) || 0 };
         break;
       }
       case 'SYS_SOS': s.sos = (parseInt(val, 10) || 0) > 0; break;

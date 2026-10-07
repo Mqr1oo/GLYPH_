@@ -88,12 +88,15 @@ void sendSDListing() {
 void startFileTransfer(const String &rawName) {
     if (xferActive) { abortFileTransfer("BUSY"); }
 
-    if (!sdDetected)            { notifyPhone("SYS_FILE_ERR:NO CARD");  return; }
-    if (!isSafeFileName(rawName)) { notifyPhone("SYS_FILE_ERR:BAD NAME"); return; }
-
-    acquireSD();
-    String path = "/" + rawName;
-    xferFile = SD.open(path, FILE_READ);
+    if (isMemRoute(rawName)) {
+        // "mem:<name>": the route in GLYPH's own memory, no card needed.
+        xferFile = openMemRoute();
+    } else {
+        if (!sdDetected)            { notifyPhone("SYS_FILE_ERR:NO CARD");  return; }
+        if (!isSafeFileName(rawName)) { notifyPhone("SYS_FILE_ERR:BAD NAME"); return; }
+        acquireSD();
+        xferFile = SD.open("/" + rawName, FILE_READ);
+    }
     if (!xferFile) { notifyPhone("SYS_FILE_ERR:NOT FOUND"); return; }
 
     xferTotal = (uint32_t)xferFile.size();
