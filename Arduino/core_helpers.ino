@@ -29,6 +29,16 @@ float bandChannelMHz(float band) {
 // device looks normal and transmits nothing.
 int beginRadio(float freq) {
     int state = radio.begin(bandChannelMHz(freq));
+    // RadioLib powers the TCXO at 1.6 V, which the LilyGO's takes. A radio
+    // that does not start then tries 1.8 V (an HT-RA62's TCXO), then no TCXO
+    // at all (the GLYPH board's Ra-01SH runs on a plain crystal). The other
+    // settings are RadioLib's defaults, set properly by applyRadioProfile().
+    if (state != RADIOLIB_ERR_NONE) {
+        state = radio.begin(bandChannelMHz(freq), 125.0, 9, 7, RADIOLIB_SX126X_SYNC_WORD_PRIVATE, 10, 8, 1.8);
+    }
+    if (state != RADIOLIB_ERR_NONE) {
+        state = radio.begin(bandChannelMHz(freq), 125.0, 9, 7, RADIOLIB_SX126X_SYNC_WORD_PRIVATE, 10, 8, 0);
+    }
     health.radioOk = (state == RADIOLIB_ERR_NONE);
     health.radioError = state;
     if (health.radioOk) applyRadioProfile();
