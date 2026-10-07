@@ -906,16 +906,8 @@ void renderMenuMain() {
     if (startIdx > totalItems - maxVisible) startIdx = totalItems - maxVisible;
     if (startIdx < 0) startIdx = 0;
 
-    // E-ink keeps a shadow of what a fast update moved: the whole list
-    // shifting leaves every title faintly behind. A clean refresh when the
-    // list scrolls, and after a few moves within it.
-    static int lastStart = -1;
-    static uint8_t movesSinceClean = 0;
-    if (lastStart >= 0 && startIdx != lastStart) fullRefreshNeeded = true;
-    else if (++movesSinceClean >= 8) fullRefreshNeeded = true;
-    if (fullRefreshNeeded) movesSinceClean = 0;
-    lastStart = startIdx;
-
+    // Moving through the list is a fast partial update, scrolling too: a
+    // full refresh flashes the whole screen at every step.
     for (int i = 0; i < maxVisible; i++) {
         const int itemIdx = startIdx + i;
         if (itemIdx >= totalItems) break;
