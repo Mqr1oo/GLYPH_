@@ -896,7 +896,9 @@ void renderMenuMain() {
     }
     const int totalItems = MAIN_MENU_COUNT;
 
-    const int listW = isPortrait ? scrW - 8 : 150;
+    // Wide enough for the longest titles at full size; the panel on the
+    // right keeps room for the big icon, its state and the dots.
+    const int listW = isPortrait ? scrW - 8 : 170;
     const int rowH = 22, gap = 2, top = 25;
     const int maxVisible = isPortrait ? 7 : 4;
     int startIdx = mainMenuItem - 1;
@@ -904,16 +906,8 @@ void renderMenuMain() {
     if (startIdx > totalItems - maxVisible) startIdx = totalItems - maxVisible;
     if (startIdx < 0) startIdx = 0;
 
-    // E-ink keeps a shadow of what a fast update moved: the whole list
-    // shifting leaves every title faintly behind. A clean refresh when the
-    // list scrolls, and after a few moves within it.
-    static int lastStart = -1;
-    static uint8_t movesSinceClean = 0;
-    if (lastStart >= 0 && startIdx != lastStart) fullRefreshNeeded = true;
-    else if (++movesSinceClean >= 8) fullRefreshNeeded = true;
-    if (fullRefreshNeeded) movesSinceClean = 0;
-    lastStart = startIdx;
-
+    // Moving through the list is a fast partial update, scrolling too: a
+    // full refresh flashes the whole screen at every step.
     for (int i = 0; i < maxVisible; i++) {
         const int itemIdx = startIdx + i;
         if (itemIdx >= totalItems) break;
@@ -924,23 +918,23 @@ void renderMenuMain() {
         drawMenuIcon(MAIN_MENU[itemIdx], 10, cy + 4, 14, fg);
         u8g2Fonts.setForegroundColor(fg);
         u8g2Fonts.setBackgroundColor(sel ? GxEPD_BLACK : GxEPD_WHITE);
-        // A long title ("CLOCK & SENSORS") in a smaller font, and cut only
-        // if even that is too wide: it never runs past its row.
+        // Every title at the same size; the rows are wide enough for
+        // "CLOCK & SENSORS", and only a longer one (German UTC) is cut, so
+        // nothing runs past its row or under the arrows.
         const bool dot = MAIN_MENU[itemIdx] == MI_RADIO && unreadMsgs > 0;
-        const int room = listW - 31 - (dot ? 16 : 4);
+        const int room = listW - 29 - (dot ? 16 : 4);
         String title = titles[itemIdx];
         u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-        if (u8g2Fonts.getUTF8Width(title.c_str()) > room) u8g2Fonts.setFont(u8g2_font_helvB08_tf);
         if (u8g2Fonts.getUTF8Width(title.c_str()) > room) {
             while (title.length() > 1 && u8g2Fonts.getUTF8Width((title + ".").c_str()) > room) title.remove(title.length() - 1);
             title += ".";
         }
-        u8g2Fonts.setCursor(31, cy + 16);
+        u8g2Fonts.setCursor(29, cy + 16);
         u8g2Fonts.print(title);
         // Unread messages: a dot after "Radio", in the list as well.
         if (dot) {
             const int tw = u8g2Fonts.getUTF8Width(title.c_str());
-            display.fillCircle(31 + tw + 7, cy + 11, 3, fg);
+            display.fillCircle(29 + tw + 7, cy + 11, 3, fg);
         }
     }
     // More above or below: small arrows beside the list.

@@ -43,7 +43,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "07.10.26"; 
+const String OS_VERSION = "07.10.26.2"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -74,6 +74,11 @@ bool qwiic_ok = false;
 // True once this GLYPH carries a valid activation (glyph_license.ino).
 bool licenseValid = false;
 bool buttons_ok = false;
+// The GLYPH carrier board (hardware/glyph-carrier) has its A, B, C buttons
+// on a PCF8574 at 0x20, ports P0..P2, low while pressed; without it they
+// are the Arduino Modulino Buttons.
+static const uint8_t PCF_BUTTONS_ADDR = 0x20;
+bool pcfButtons = false;
 bool sht_ok = false;
 bool imu_ok = false;
 bool mag_ok = false;
@@ -485,8 +490,17 @@ void setup() {
     prefs.begin("glyph_os", false); 
 
     if (qwiic_ok) {
-        Modulino.begin(); 
-        mButtons.begin();
+        // The buttons: the GLYPH carrier board's PCF8574, or the Modulino.
+        Wire.beginTransmission(PCF_BUTTONS_ADDR);
+        pcfButtons = (Wire.endTransmission() == 0);
+        if (pcfButtons) {
+            Wire.beginTransmission(PCF_BUTTONS_ADDR);
+            Wire.write(0xFF);                // every port an input, pulled up
+            Wire.endTransmission();
+        } else {
+            Modulino.begin();
+            mButtons.begin();
+        }
         buttons_ok = true;
         
         sht_ok = sht40.begin(); 

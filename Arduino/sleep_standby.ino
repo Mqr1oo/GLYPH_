@@ -283,8 +283,8 @@ bool quickCheckActivity() {
             
 
             if (buttons_ok) {
-                mButtons.update();
-                if (mButtons.isPressed(0) || mButtons.isPressed(1) || mButtons.isPressed(2)) {
+                bool a = false, b = false, c = false;
+                if (readButtons(a, b, c) && (a || b || c)) {
                     activityDetected = true;
                 }
             }
