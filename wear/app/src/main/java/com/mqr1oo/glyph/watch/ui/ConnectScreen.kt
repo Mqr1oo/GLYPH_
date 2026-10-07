@@ -6,20 +6,22 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +41,6 @@ import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.CompactButton
-import androidx.wear.compose.material3.EdgeButton
-import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.SurfaceTransformation
@@ -64,7 +64,11 @@ fun hasLinkPermissions(context: Context) = arrayOf(
     Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT,
 ).all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 
-/** First run: find the GLYPH nearby, pair with the code it shows, done. */
+/**
+ * First run, in one step: the watch looks for GLYPH as soon as it opens,
+ * links to it by itself when it is the only one near, and asks for the code
+ * GLYPH shows. Only with several GLYPHs around is there a choice to make.
+ */
 @Composable
 fun ConnectScreen(onLinked: () -> Unit) {
     val context = LocalContext.current
@@ -72,27 +76,47 @@ fun ConnectScreen(onLinked: () -> Unit) {
     val scanner = remember { Scanner(context) }
     val found = remember { mutableStateListOf<Found>() }
     var scanning by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
     var denied by remember { mutableStateOf(false) }
     val adapter = remember { context.getSystemService(BluetoothManager::class.java).adapter }
     var btOn by remember { mutableStateOf(adapter?.isEnabled == true) }
 
+    fun scan() {
+        chosen = null
+        found.clear()
+        searched = true
+        scanning = true
+    }
+
     val enableBt = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         btOn = adapter?.isEnabled == true
+        if (btOn) scan()
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         denied = !hasLinkPermissions(context)
-        if (!denied) { found.clear(); scanning = true }
+        if (!denied) {
+            if (adapter?.isEnabled == true) scan()
+            else enableBt.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }
     }
 
     fun search() {
-        chosen = null
         when {
             !hasLinkPermissions(context) -> ask.launch(NEEDED_PERMISSIONS)
             adapter?.isEnabled != true -> enableBt.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-            else -> { found.clear(); scanning = true }
+            else -> scan()
         }
     }
+
+    fun choose(f: Found) {
+        scanning = false
+        chosen = f.address
+        Glyph.choose(context, f.address, f.pairing)
+    }
+
+    // Opening the screen is asking to link: look at once.
+    LaunchedEffect(Unit) { search() }
 
     // Twenty seconds of looking, then the list stays as found.
     DisposableEffect(scanning) {
@@ -107,19 +131,19 @@ fun ConnectScreen(onLinked: () -> Unit) {
     LaunchedEffect(scanning) {
         if (scanning) { delay(20_000); scanning = false }
     }
+    // The only GLYPH near: no list to pick from, it is the one.
+    LaunchedEffect(found.isNotEmpty()) {
+        if (found.isNotEmpty() && chosen == null) {
+            delay(2500)
+            if (chosen == null && found.size == 1) choose(found[0])
+        }
+    }
     LaunchedEffect(s.link, chosen) {
         if (chosen != null && s.link == Link.ONLINE) onLinked()
     }
 
-    val canSearch = !scanning && (chosen == null || s.link in setOf(Link.PAIR_FAILED, Link.OUTDATED, Link.FORGOTTEN, Link.OFF))
-
-    // The search is a plain button in the list rather than an edge button:
-    // on a small watch an edge button stays folded until the list is
-    // scrolled to its end, and this screen's main action must show at once.
     GlyphList { spec ->
         item {
-            // Plain text does not morph at the edges: squeezed, it would run
-            // into the next line.
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -131,59 +155,39 @@ fun ConnectScreen(onLinked: () -> Unit) {
             }
         }
 
-        val status: String? = when {
-            denied -> "The watch needs Bluetooth permission to find GLYPH."
-            !btOn && !scanning -> "Bluetooth is off."
-            chosen != null -> when (s.link) {
-                Link.PAIRING -> "Type the 6-digit code shown on GLYPH."
-                Link.CONNECTING, Link.WAITING -> "Linking…"
-                Link.OUTDATED -> "This GLYPH needs a firmware update for the watch. Update it from the GLYPH phone app."
-                Link.PAIR_FAILED -> "Pairing failed: wrong code or too slow. Try again."
-                Link.FORGOTTEN -> "Remove GLYPH in the watch's Bluetooth settings, then search again."
-                else -> null
+        when {
+            chosen != null -> item { LinkCard(s.link, Modifier.padding(top = 4.dp)) }
+
+            denied -> item {
+                Hint("The watch needs Bluetooth permission to find GLYPH.", warn = true)
             }
-            scanning && found.isEmpty() -> "Looking for GLYPH…"
-            !scanning && found.isEmpty() -> "Turn GLYPH on and keep it close."
-            else -> null
-        }
-        if (status != null) {
-            item {
-                Text(
-                    status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (chosen != null && s.link in setOf(Link.OUTDATED, Link.PAIR_FAILED, Link.FORGOTTEN)) GlyphColors.Warn
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                )
+
+            !btOn && !scanning -> item { Hint("Bluetooth is off.", warn = true) }
+
+            scanning && found.isEmpty() -> {
+                item { CircularProgressIndicator(Modifier.size(30.dp).transformedHeight(this, spec)) }
+                item { Hint("Looking for GLYPH… Turn it on and keep it close.") }
+            }
+
+            found.size == 1 -> {
+                item { CircularProgressIndicator(Modifier.size(30.dp).transformedHeight(this, spec)) }
+                item { Hint("Found GLYPH. Linking…") }
+            }
+
+            found.size > 1 -> item { Hint("Several GLYPHs near. Pick yours: the closest is first.") }
+
+            searched && found.isEmpty() -> item {
+                Hint("No GLYPH found. Turn it on, keep it close, and search again.", warn = true)
             }
         }
-        if ((scanning && found.isEmpty()) || (chosen != null && s.link in setOf(Link.CONNECTING, Link.PAIRING, Link.WAITING))) {
-            item {
-                CircularProgressIndicator(Modifier.size(30.dp).transformedHeight(this, spec))
-            }
-        }
-        if (chosen == null || canSearch) {
-            item {
+
+        // Several GLYPHs: yours is the one you hold, so the closest is first.
+        if (chosen == null && found.size > 1) {
+            val byDistance = found.sortedByDescending { it.rssi }
+            items(byDistance.size) { i ->
+                val f = byDistance[i]
                 Button(
-                    onClick = { search() },
-                    enabled = canSearch,
-                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp).transformedHeight(this, spec),
-                    transformation = SurfaceTransformation(spec),
-                    icon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    label = { Text(if (found.isEmpty()) "Find GLYPH" else "Search again", maxLines = 1) },
-                )
-            }
-        }
-        if (chosen == null) {
-            items(found.size) { i ->
-                val f = found[i]
-                Button(
-                    onClick = {
-                        scanning = false
-                        chosen = f.address
-                        Glyph.choose(context, f.address, f.pairing)
-                    },
+                    onClick = { choose(f) },
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, spec),
                     transformation = SurfaceTransformation(spec),
                     colors = ButtonDefaults.filledTonalButtonColors(),
@@ -198,7 +202,37 @@ fun ConnectScreen(onLinked: () -> Unit) {
                     label = { Text("GLYPH") },
                 )
             }
-            // A small, single-line way in without a GLYPH, under the search.
+        }
+
+        // Search again, and another GLYPH when this one did not work out.
+        if (!scanning && (chosen == null || s.link in setOf(Link.PAIR_FAILED, Link.OUTDATED, Link.FORGOTTEN))) {
+            item {
+                Button(
+                    onClick = {
+                        if (chosen != null) Glyph.forget(context)
+                        search()
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).transformedHeight(this, spec),
+                    transformation = SurfaceTransformation(spec),
+                    colors = if (chosen == null) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                    icon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    label = {
+                        Text(
+                            when {
+                                chosen != null -> "Another GLYPH"
+                                denied -> "Allow"
+                                !btOn -> "Turn Bluetooth on"
+                                else -> "Search again"
+                            },
+                            maxLines = 1,
+                        )
+                    },
+                )
+            }
+        }
+
+        // A small, single-line way in without a GLYPH, under the rest.
+        if (chosen == null) {
             item {
                 Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                     CompactButton(
@@ -215,4 +249,78 @@ fun ConnectScreen(onLinked: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun Hint(text: String, warn: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (warn) GlyphColors.Warn else MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+/** What the link is doing, in words. */
+fun linkWords(link: Link) = when (link) {
+    Link.ONLINE -> "Linked"
+    Link.WAITING -> "Waiting"
+    Link.CONNECTING -> "Linking…"
+    Link.PAIRING -> "Pairing"
+    Link.OUTDATED -> "Update GLYPH"
+    Link.FORGOTTEN -> "Pair again"
+    Link.PAIR_FAILED -> "Pairing failed"
+    Link.OFF -> "Not linked"
+}
+
+/**
+ * The link when it is not simply up: what is happening, and the one thing
+ * that helps, as a button. Used on the first screen and on Home.
+ */
+@Composable
+fun LinkCard(link: Link, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val text = when (link) {
+        Link.PAIRING -> "Type the 6-digit code GLYPH shows."
+        Link.CONNECTING -> "Keep GLYPH close."
+        Link.WAITING -> "Out of reach or asleep. The watch links again by itself."
+        Link.OUTDATED -> "Its firmware has no watch link. Update it from the GLYPH phone app."
+        Link.FORGOTTEN -> "GLYPH forgot this watch. Remove GLYPH in the watch's Bluetooth settings, then come back."
+        Link.PAIR_FAILED -> "Wrong code, or it took too long."
+        Link.OFF -> "Not linked to GLYPH yet."
+        Link.ONLINE -> ""
+    }
+    val busy = link == Link.CONNECTING || link == Link.PAIRING
+    InfoCard(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(linkWords(link), style = MaterialTheme.typography.titleSmall, color = linkColor(link))
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (link) {
+            Link.FORGOTTEN -> LinkAction("Bluetooth settings", Icons.Filled.Settings) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            Link.WAITING -> LinkAction("Try now", Icons.Filled.Refresh) { Glyph.retry(context) }
+            Link.PAIR_FAILED, Link.OUTDATED, Link.OFF -> LinkAction("Try again", Icons.Filled.Refresh) { Glyph.retry(context) }
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun LinkAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(),
+        icon = { Icon(icon, contentDescription = null) },
+        label = { Text(label, maxLines = 1) },
+    )
 }

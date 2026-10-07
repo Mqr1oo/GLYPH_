@@ -1,7 +1,7 @@
 // glyph-terrain.js - the relief on GLYPH's map.
 //
-// When a route goes to GLYPH, the app draws the contour lines of its area and
-// sends them right after it, as terrain.glc (the format is described in
+// When a route goes to GLYPH, the app draws the contour lines of its area
+// first and sends them with it, in the same send, as terrain.glc (the format is described in
 // Arduino/glyph_map_core.h). GLYPH draws them dotted under the route, so the
 // e-ink map shows the ridges and valleys the way a paper map does.
 //
@@ -308,22 +308,30 @@ function terrainEncode(box, c, gw, gh) {
     return new Uint8Array(buf);
 }
 
-// Called once a route is on GLYPH. Quiet on every failure but the upload's
-// own: the route is what matters, the relief is a bonus.
-async function sendTerrainForRoute(points) {
-    if (!points || points.length < 2 || !isConnected || !deviceCaps.has('terrain')) return;
-    let bytes, c;
-    try {
+// The relief for a route, made before the route leaves so both go to GLYPH
+// in one send (glyph.js, sendRouteToDevice). Resolves to
+//   { bytes, label }   the file and what the progress bar says,
+//   { flat: true }     nothing worth drawing,
+//   { offline: true }  no heights (no internet, or too slow).
+const TERRAIN_MAKE_TIMEOUT_MS = 15000;
+
+async function makeTerrainForRoute(points) {
+    if (!points || points.length < 2) return { flat: true };
+    const work = (async () => {
         const box = terrainBox(points);
         const { grid, gw, gh } = await terrainGrid(box);
-        c = terrainContours(grid, gw, gh);
-        if (!c || !c.lines.length) return;
-        bytes = terrainEncode(box, c, gw, gh);
-    } catch (e) {
+        const c = terrainContours(grid, gw, gh);
+        if (!c || !c.lines.length) return { flat: true };
+        const bytes = terrainEncode(box, c, gw, gh);
+        return {
+            bytes,
+            label: 'Relief · ' + c.lines.length + ' lines every ' + c.step + ' m · '
+                + Math.max(1, Math.round(bytes.length / 1024)) + ' KB',
+        };
+    })().catch((e) => {
         console.log('[terrain] skipped:', e && e.message);
-        return;
-    }
-    if (!isConnected || up) return;                // the link dropped, or another upload began
-    startFileUpload('terrain.glc', bytes, 'Relief · ' + c.lines.length + ' lines every '
-        + c.step + ' m · ' + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route', 'mem');
+        return { offline: true };
+    });
+    const late = new Promise((resolve) => setTimeout(() => resolve({ offline: true }), TERRAIN_MAKE_TIMEOUT_MS));
+    return Promise.race([work, late]);
 }

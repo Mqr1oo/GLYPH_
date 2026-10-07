@@ -24,6 +24,10 @@ import java.util.UUID
  * 6-digit code GLYPH shows, keeps the link, and comes back by itself when
  * GLYPH wakes or walks back into range. Every callback is moved to the main
  * thread, so nothing here needs locking.
+ *
+ * It never needs the app closed and opened again: a link that hangs while it
+ * is set up is started over, opening the app tries at once instead of
+ * waiting, and a pairing GLYPH lost is dropped here too and made again.
  */
 @SuppressLint("MissingPermission")   // LinkService starts only once the permissions are granted
 class GlyphLink(
@@ -39,6 +43,12 @@ class GlyphLink(
 
         // Refusals that mean "pair first" (or "the pairing is gone").
         private val AUTH_ERRORS = setOf(5, 8, 15, 137)
+
+        // From "connected" to "talking to GLYPH" takes a second or two; a
+        // link still not there after this is stuck and is started over.
+        private const val SETUP_TIMEOUT_MS = 20_000L
+        // Long enough to read the code off GLYPH and type it.
+        private const val PAIR_TIMEOUT_MS = 120_000L
     }
 
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -50,9 +60,26 @@ class GlyphLink(
     private var writing = false
     private var wanted = false
     private var pairing = false
-    private var everOnline = false
+    private var repairing = false        // our half of a pairing GLYPH lost is being removed
+    private var repairs = 0              // since the last good link: one try, not a loop
     private var cacheRefreshed = false   // this link already asked for GLYPH's services afresh
     private var state = Link.OFF
+
+    private val setupTimeout = Runnable {
+        if (wanted && state == Link.CONNECTING) {
+            // Linked by radio but GLYPH never answered: start over, patiently.
+            closeGatt()
+            open(autoConnect = true)
+        }
+    }
+
+    private val pairTimeout = Runnable {
+        val dev = device
+        if (state == Link.PAIRING && dev != null && dev.bondState != BluetoothDevice.BOND_BONDING) {
+            pairing = false
+            set(Link.PAIR_FAILED)
+        }
+    }
 
     private val bondReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
@@ -61,14 +88,25 @@ class GlyphLink(
             val bond = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
             val before = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.BOND_NONE)
             when {
+                bond == BluetoothDevice.BOND_NONE && repairing -> {
+                    // Our old half is gone: pair afresh, GLYPH shows a new code.
+                    repairing = false
+                    main.postDelayed({ if (wanted) pair() }, 600)
+                }
                 bond == BluetoothDevice.BOND_BONDED && pairing -> {
                     pairing = false
+                    main.removeCallbacks(pairTimeout)
                     // Paired: carry on where the refusal stopped us.
                     val g = gatt
-                    if (g != null) subscribe(g) else open(autoConnect = false)
+                    if (g != null) {
+                        set(Link.CONNECTING)
+                        armSetupTimeout()
+                        subscribe(g)
+                    } else open(autoConnect = false)
                 }
                 bond == BluetoothDevice.BOND_NONE && before == BluetoothDevice.BOND_BONDING && pairing -> {
                     pairing = false
+                    main.removeCallbacks(pairTimeout)
                     set(Link.PAIR_FAILED)
                 }
             }
@@ -95,6 +133,8 @@ class GlyphLink(
 
     fun stop() {
         wanted = false
+        pairing = false
+        repairing = false
         main.removeCallbacksAndMessages(null)
         closeGatt()
         set(Link.OFF)
@@ -105,12 +145,33 @@ class GlyphLink(
         runCatching { context.unregisterReceiver(bondReceiver) }
     }
 
-    /** Try again now, after a failed pairing or a long wait. */
+    /** Start over from nothing: what closing and opening the app used to do. */
     fun retry() {
         val dev = device ?: return
-        wanted = true
+        main.removeCallbacksAndMessages(null)
+        pairing = false
+        repairing = false
+        repairs = 0
         closeGatt()
+        state = Link.OFF
         start(dev.address, dev.bondState == BluetoothDevice.BOND_NONE)
+    }
+
+    /**
+     * The app was opened. GLYPH only waited for is tried now; a pairing
+     * removed in the watch's settings meanwhile is made again.
+     */
+    fun kick() {
+        val dev = device ?: return
+        when (state) {
+            Link.WAITING, Link.OFF -> if (wanted) open(autoConnect = false)
+            Link.FORGOTTEN -> if (dev.bondState == BluetoothDevice.BOND_NONE) {
+                wanted = true
+                repairs = 0
+                pair()
+            }
+            else -> Unit
+        }
     }
 
     fun send(line: String): Boolean {
@@ -123,14 +184,22 @@ class GlyphLink(
     private fun set(s: Link) {
         if (s == state) return
         state = s
+        if (s != Link.CONNECTING) main.removeCallbacks(setupTimeout)
         onLink(s)
     }
 
+    // A link that is open stays open: the pairing runs over it, and the
+    // subscription it refused carries on once it is done.
     private fun pair() {
         val dev = device ?: return
         pairing = true
         set(Link.PAIRING)
-        if (dev.bondState != BluetoothDevice.BOND_BONDING && !dev.createBond()) {
+        main.removeCallbacks(pairTimeout)
+        main.postDelayed(pairTimeout, PAIR_TIMEOUT_MS)
+        if (dev.bondState == BluetoothDevice.BOND_BONDED) {
+            pairing = false
+            open(autoConnect = false)
+        } else if (dev.bondState != BluetoothDevice.BOND_BONDING && !dev.createBond()) {
             pairing = false
             set(Link.PAIR_FAILED)
         }
@@ -145,6 +214,12 @@ class GlyphLink(
         set(if (autoConnect) Link.WAITING else Link.CONNECTING)
         cacheRefreshed = false
         gatt = dev.connectGatt(context, autoConnect, callback, BluetoothDevice.TRANSPORT_LE)
+        if (!autoConnect) armSetupTimeout()
+    }
+
+    private fun armSetupTimeout() {
+        main.removeCallbacks(setupTimeout)
+        main.postDelayed(setupTimeout, SETUP_TIMEOUT_MS)
     }
 
     private fun closeGatt() {
@@ -190,8 +265,30 @@ class GlyphLink(
         g.javaClass.getMethod("refresh").invoke(g) as? Boolean ?: false
     }.getOrDefault(false)
 
+    // BluetoothDevice.removeBond() is not public either; where the watch
+    // refuses it, the user removes GLYPH in the Bluetooth settings instead.
+    private fun unpair(dev: BluetoothDevice): Boolean = runCatching {
+        dev.javaClass.getMethod("removeBond").invoke(dev) as? Boolean ?: false
+    }.getOrDefault(false)
+
+    /** GLYPH no longer knows this watch's pairing: drop ours too and pair again. */
+    private fun lostPairing(dev: BluetoothDevice) {
+        closeGatt()
+        if (repairs < 1 && unpair(dev)) {
+            repairs++
+            repairing = true
+            pairing = false
+            set(Link.PAIRING)
+            main.removeCallbacks(pairTimeout)
+            main.postDelayed(pairTimeout, PAIR_TIMEOUT_MS)
+        } else {
+            wanted = false
+            set(Link.FORGOTTEN)
+        }
+    }
+
     private fun online(g: BluetoothGatt) {
-        everOnline = true
+        repairs = 0
         g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
         set(Link.ONLINE)
     }
@@ -217,11 +314,12 @@ class GlyphLink(
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
                         set(Link.CONNECTING)
+                        armSetupTimeout()
                         // Room for a whole line in one notification.
                         if (!g.requestMtu(247)) g.discoverServices()
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
-                        if (!wanted || state == Link.OUTDATED || state == Link.FORGOTTEN) {
+                        if (!wanted || state == Link.OUTDATED || state == Link.FORGOTTEN || pairing || repairing) {
                             closeGatt()
                             return@post
                         }
@@ -229,7 +327,7 @@ class GlyphLink(
                         // drop, then the patient system wait.
                         closeGatt()
                         set(Link.WAITING)
-                        main.postDelayed({ if (wanted && gatt == null) open(autoConnect = true) }, 1500)
+                        main.postDelayed({ if (wanted && gatt == null && state == Link.WAITING) open(autoConnect = true) }, 1500)
                     }
                 }
             }
@@ -250,17 +348,12 @@ class GlyphLink(
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
             main.post {
                 if (g != gatt) return@post
+                val dev = device
                 when {
                     status == BluetoothGatt.GATT_SUCCESS -> online(g)
-                    status in AUTH_ERRORS -> {
-                        val dev = device
-                        if (dev != null && dev.bondState == BluetoothDevice.BOND_BONDED) {
-                            // We have a pairing, GLYPH does not: it was told to forget.
-                            wanted = false
-                            closeGatt()
-                            set(Link.FORGOTTEN)
-                        } else pair()
-                    }
+                    status in AUTH_ERRORS && dev != null ->
+                        // We have a pairing, GLYPH does not: it was told to forget.
+                        if (dev.bondState == BluetoothDevice.BOND_BONDED) lostPairing(dev) else pair()
                     else -> g.disconnect()
                 }
             }

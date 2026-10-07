@@ -19,14 +19,12 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import com.mqr1oo.glyph.watch.ui.BooksScreen
 import com.mqr1oo.glyph.watch.ui.ConnectScreen
-import com.mqr1oo.glyph.watch.ui.ControlsScreen
 import com.mqr1oo.glyph.watch.ui.FindScreen
 import com.mqr1oo.glyph.watch.ui.GlyphScreen
 import com.mqr1oo.glyph.watch.ui.GlyphTheme
 import com.mqr1oo.glyph.watch.ui.HomeScreen
 import com.mqr1oo.glyph.watch.ui.MessagesScreen
 import com.mqr1oo.glyph.watch.ui.NoticeHost
-import com.mqr1oo.glyph.watch.ui.PingScreen
 import com.mqr1oo.glyph.watch.ui.ReaderScreen
 import com.mqr1oo.glyph.watch.ui.ReplyScreen
 import com.mqr1oo.glyph.watch.ui.SosAlertScreen
@@ -43,7 +41,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requested = intent?.getStringExtra(EXTRA_SCREEN)
         setContent { GlyphApp(requested) { requested = null } }
-        if (!Glyph.demo && Glyph.savedAddress(this) != null && hasLinkPermissions(this)) Glyph.start(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -54,6 +51,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Glyph.setVisible(true)
+        // Opening the app links now: GLYPH is tried at once, never only waited for.
+        if (hasLinkPermissions(this)) Glyph.start(this)
     }
 
     override fun onPause() {
@@ -89,9 +88,7 @@ fun GlyphApp(requested: String?, onShown: () -> Unit) {
                 composable("reply") { ReplyScreen(nav) }
                 composable("sos") { SosScreen() }
                 composable("sos-alert") { SosAlertScreen(nav) }
-                composable("ping") { PingScreen() }
                 composable("glyph") { GlyphScreen(nav) }
-                composable("controls") { ControlsScreen() }
                 composable("books") { BooksScreen(nav) }
                 composable("reader") { ReaderScreen() }
             }
@@ -108,7 +105,13 @@ fun GlyphApp(requested: String?, onShown: () -> Unit) {
 
             LaunchedEffect(requested) {
                 if (requested != null && (Glyph.savedAddress(context) != null || Glyph.demo)) {
-                    nav.navigate(requested) { launchSingleTop = true }
+                    // Older names: the ping is on Team now, the controls on GLYPH.
+                    val screen = when (requested) {
+                        "ping" -> "team"
+                        "controls" -> "glyph"
+                        else -> requested
+                    }
+                    nav.navigate(screen) { launchSingleTop = true }
                     onShown()
                 }
             }

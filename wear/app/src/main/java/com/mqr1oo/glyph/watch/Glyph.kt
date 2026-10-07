@@ -83,7 +83,6 @@ object Glyph {
 
     // GLYPH's own controls, as the phone app has them.
     fun press(key: String) = send("W_KEY:$key")
-    fun goTo(page: Int) = send("W_GO:$page")
     fun setPower(mode: Int) = send("W_PWR:$mode")
     fun setSecure(on: Boolean) = send("W_SEC:" + if (on) 1 else 0)
     fun setRecording(on: Boolean) = send("W_REC:" + if (on) 1 else 0)
@@ -105,7 +104,11 @@ object Glyph {
         send("W_RATE:" + if (on) 5 else 30)
     }
 
-    fun retry() { link?.retry() }
+    /** Start the link over from nothing; with no link yet, start it. */
+    fun retry(context: Context) {
+        val l = link
+        if (l != null) l.retry() else start(context)
+    }
 
     // ------------------------------------------------------------ the chosen GLYPH
 
@@ -117,8 +120,12 @@ object Glyph {
         start(context)
     }
 
+    /**
+     * Keeps the link running; also each time the app is opened, when the
+     * service tries GLYPH at once instead of waiting for it (LinkService).
+     */
     fun start(context: Context) {
-        if (savedAddress(context) == null) return
+        if (demo || savedAddress(context) == null) return
         context.startForegroundService(Intent(context, LinkService::class.java))
     }
 

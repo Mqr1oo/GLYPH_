@@ -86,6 +86,13 @@ class LinkService : LifecycleService() {
         }
     }
 
+    // Every start after the first is the app being opened: GLYPH only
+    // waited for is tried now (GlyphLink.kick).
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        link?.kick()
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onDestroy() {
         if (Glyph.link === link) Glyph.link = null
         link?.release()

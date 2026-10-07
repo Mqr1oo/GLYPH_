@@ -3819,8 +3819,11 @@ function thinRoute(points, max) {
 // target 'mem': into GLYPH's memory, shown whole on its map at once (no card
 // needed). 'sd': onto its card only, for later; nothing opens. Firmware
 // before 04.10.26 (no "routemem") keeps every route on the card and shows it.
-// The route whose relief goes to GLYPH once the route itself is there.
+// The relief that follows the route in the same send: made before the
+// route leaves, uploaded as soon as the route is on GLYPH.
 let terrainPending = null;
+// Why a route went without relief, said once it is there.
+let terrainNote = '';
 
 async function sendRouteToDevice(target) {
     if (!isConnected) { showToast('Connect to GLYPH first', 'warning'); return; }
@@ -3858,9 +3861,26 @@ async function sendRouteToDevice(target) {
         return;
     }
 
-    terrainPending = mode === 'sd' ? null : forDevice;
-    startFileUpload(name, bytes, name + ' · ' + forDevice.length + ' points · '
-        + Math.max(1, Math.round(bytes.length / 1024)) + ' KB', 'route', mode);
+    // Route and relief go together, in one send: the heights for its area
+    // are fetched first (a few seconds, needs internet once), then the route
+    // and its relief go up one after the other under the same bar.
+    terrainPending = null;
+    terrainNote = '';
+    const label = name + ' · ' + forDevice.length + ' points · ' + Math.max(1, Math.round(bytes.length / 1024)) + ' KB';
+    const withRelief = mode !== 'sd' && deviceCaps.has('terrain') && typeof makeTerrainForRoute === 'function';
+    if (withRelief) {
+        up = { preparing: true };                 // no second send meanwhile
+        const bar = document.getElementById('up-bar');
+        bar.classList.remove('hidden');
+        document.getElementById('up-name').innerText = 'Preparing the relief for ' + name.replace(/\.kml$/i, '') + '…';
+        document.getElementById('up-fill').style.width = '0%';
+        const relief = await makeTerrainForRoute(forDevice);
+        up = null;
+        if (!isConnected) { bar.classList.add('hidden'); showToast('Connect to GLYPH first', 'warning'); return; }
+        if (relief.bytes) terrainPending = relief;
+        else if (relief.offline) terrainNote = 'without relief: no internet for the heights';
+    }
+    startFileUpload(name, bytes, label + (terrainPending ? ' · then the relief' : ''), 'route', mode);
 }
 
 // Sends a file to the card, chunk by chunk, each one acknowledged. Routes
@@ -3942,21 +3962,26 @@ function finishUploadUI(name) {
     up = null;
     hideUploadBar(u);
     if (name === 'terrain.glc') {
-        showToast('Relief is on GLYPH\'s map', 'success');
+        const msg = 'Route and relief sent — GLYPH is showing them';
+        showToast(msg, 'success');
+        notify('done', 'Route sent', msg, { tag: 'glyph-up' });
         logEvent('file', 'uploaded the relief for the route');
+        if (isConnected) setTimeout(requestSDList, 400);
         return;
     }
-    // A route GLYPH now shows: its relief follows (glyph-terrain.js).
-    const reliefFor = terrainPending;
+    // The route is on GLYPH: its relief goes right after, under the same bar.
+    const relief = terrainPending;
     terrainPending = null;
-    if (reliefFor && !(u && u.mode === 'sd') && typeof sendTerrainForRoute === 'function') {
-        setTimeout(() => sendTerrainForRoute(reliefFor), 800);
+    if (relief && isConnected && !(u && u.mode === 'sd')) {
+        logEvent('file', 'uploaded ' + name);
+        startFileUpload('terrain.glc', relief.bytes, relief.label, 'route', 'mem');
+        return;
     }
     const isBook = /^books\//.test(name);
     const onCard = u && u.mode === 'sd';
     const msg = isBook ? 'Book is on GLYPH — open it under Books'
               : onCard ? 'Saved on GLYPH\'s card — choose it there under Routes'
-              : 'Route sent — GLYPH is showing it whole';
+              : 'Route sent — GLYPH is showing it whole' + (terrainNote ? ' (' + terrainNote + ')' : '');
     showToast(msg, 'success');
     notify('done', isBook ? 'Book sent' : onCard ? 'Route saved' : 'Route sent', msg, { tag: 'glyph-up' });
     logEvent('file', 'uploaded ' + name);
@@ -3968,8 +3993,11 @@ function failUpload(why) {
     const u = up;
     if (u) clearTimeout(u.timer);
     up = null;
+    terrainPending = null;
     hideUploadBar(u);
-    showToast('Upload failed: ' + why, 'error');
+    // The route got there; only its relief did not.
+    if (u && u.name === 'terrain.glc') showToast('Route sent, but not its relief: ' + why, 'warning');
+    else showToast('Upload failed: ' + why, 'error');
 }
 
 function cancelUpload() {
