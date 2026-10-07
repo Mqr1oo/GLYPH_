@@ -9,6 +9,24 @@
 // Two things must stay or the stall returns: accuracy from getHorizontalAccEst()
 // (hAcc is already in NAV-PVT, no extra I2C), and setAutoPVT(true), which keeps
 // getPVT() non-blocking.
+// The three buttons, from whichever board has them. Call with the I2C
+// mutex held. False when the read failed (the reading is then unchanged).
+bool readButtons(bool &a, bool &b, bool &c) {
+    if (pcfButtons) {
+        if (Wire.requestFrom((int)PCF_BUTTONS_ADDR, 1) != 1) return false;
+        const uint8_t v = Wire.read();
+        a = !(v & 0x01);
+        b = !(v & 0x02);
+        c = !(v & 0x04);
+        return true;
+    }
+    mButtons.update();
+    a = mButtons.isPressed(0);
+    b = mButtons.isPressed(1);
+    c = mButtons.isPressed(2);
+    return true;
+}
+
 void buttonTask(void * pvParameters) {
     TickType_t xLastWakeTime = xTaskGetTickCount();
     bool lastA = false, lastB = false, lastC = false;
@@ -17,10 +35,8 @@ void buttonTask(void * pvParameters) {
         if (buttons_ok) {
             // 60 ms is enough: no holder keeps the I2C mutex longer than ~30 ms.
             if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(60)) == pdTRUE) {
-                mButtons.update();
-                bool a = mButtons.isPressed(0);
-                bool b = mButtons.isPressed(1);
-                bool c = mButtons.isPressed(2);
+                bool a = lastA, b = lastB, c = lastC;
+                readButtons(a, b, c);
                 xSemaphoreGive(i2cMutex);
 
                 raw_A = a;
