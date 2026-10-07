@@ -11,6 +11,8 @@ other layers.
 import json
 import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -45,6 +47,10 @@ FREEROUTING = [r"C:\Program Files\Android\Android Studio\jbr\bin\java.exe", "-ja
                os.path.join(TOOLS, "freerouting-1.9.0.jar")]
 
 X0, Y0 = 100.0, 100.0          # the board's top left corner on the sheet
+ANTENNA_SIDE = 2.8             # mm kept clear beside the ESP32's antenna
+REMOVED = []
+ROUTE_TRIES = 6
+KICAD_CLI = os.path.join(os.path.dirname(sys.executable), "kicad-cli.exe")   # beside KiCad's python
 CORNER = 2.0                    # outline corner radius
 GND_PLANE = pcbnew.In1_Cu
 
@@ -185,15 +191,18 @@ def box_of(t, gap=0.25):
             pcbnew.ToMM(bb.GetRight()) - X0 + gap, pcbnew.ToMM(bb.GetBottom()) - Y0 + gap)
 
 
-def label(board, fp, words, side):
+def label(board, fp, words, side, angle=0):
     """The part's name beside its courtyard (the part on the board): N, S,
-    E or W of it."""
+    E or W of it; at 90 degrees it reads up the part's side."""
     rs = [(max(r[0], 0.0), max(r[1], 0.0), min(r[2], design.BOARD_W), min(r[3], design.BOARD_H))
           for r in rects_of(fp, pcbnew.F_CrtYd)]
     rs = [r for r in rs if r[0] < r[2] and r[1] < r[3]]
     x0, y0 = min(r[0] for r in rs), min(r[1] for r in rs)
     x1, y1 = max(r[2] for r in rs), max(r[3] for r in rs)
     h = LABEL_SIZE / 2 + LABEL_GAP
+    if angle:
+        x = x1 + h if side == "E" else x0 - h
+        return text(board, words, x, (y0 + y1) / 2, LABEL_SIZE, bold=True, angle=angle)
     x, y, align = {"N": ((x0 + x1) / 2, y0 - h, "center"), "S": ((x0 + x1) / 2, y1 + h, "center"),
                    "W": (x0 - LABEL_GAP, (y0 + y1) / 2, "right"),
                    "E": (x1 + LABEL_GAP, (y0 + y1) / 2, "left")}[side]
@@ -260,6 +269,37 @@ def zone(board, net, layer, priority=0):
         poly.Append(mm(X0 + x), mm(Y0 + y))
     board.Add(z)
     return z
+
+
+def antenna_on_board(fp):
+    """The ESP32 module's footprint as for an antenna out past the edge: a
+    keepout and a courtyard 45 mm wide and 20 mm beyond it. On this board
+    the module sits whole, its antenna end at the edge: the courtyard
+    becomes the module, the keepout comes back smaller (ANTENNA_SIDE) from
+    main(), and the silk stops short of the edge. What comes off is kept
+    in REMOVED: Python freeing it breaks pcbnew's wrappers."""
+    for z in list(fp.Zones()):
+        fp.Remove(z)
+        REMOVED.append(z)
+    for g in list(fp.GraphicalItems()):
+        if g.GetLayer() == pcbnew.F_CrtYd:
+            fp.Remove(g)
+            REMOVED.append(g)
+        elif g.GetLayer() == pcbnew.F_SilkS and g.GetClass() == "PCB_SHAPE" and min(
+                g.GetStart().y, g.GetEnd().y) < mm(-9.9):
+            if g.GetStart().x == g.GetEnd().x and max(g.GetStart().y, g.GetEnd().y) > mm(-8.0):
+                for set_, get in ((g.SetStart, g.GetStart), (g.SetEnd, g.GetEnd)):
+                    if get().y < mm(-9.9):
+                        set_(pcbnew.VECTOR2I(get().x, mm(-9.0)))
+            else:
+                fp.Remove(g)
+                REMOVED.append(g)
+    r = pcbnew.PCB_SHAPE(fp, pcbnew.SHAPE_T_RECT)
+    r.SetStart(pcbnew.VECTOR2I(mm(-7.95), mm(-10.0)))
+    r.SetEnd(pcbnew.VECTOR2I(mm(7.95), mm(10.5)))
+    r.SetLayer(pcbnew.F_CrtYd)
+    r.SetWidth(mm(0.05))
+    fp.Add(r)
 
 
 def pad_of(fp, number):
@@ -362,11 +402,18 @@ def place_near(fp, anchor, occupied, report):
     raise SystemExit("no room for " + fp.GetReference())
 
 
-def fanout(board, gnd, skip=()):
+def rule_areas(board):
+    """Every keepout: the board's and the footprints' own."""
+    return [z for z in list(board.Zones()) + [z for fp in board.GetFootprints() for z in fp.Zones()]
+            if z.GetIsRuleArea()]
+
+
+def fanout(board, gnd, skip=(), avoid=()):
     """Every ground pin on top gets its own via down to the plane before
     routing, beside it (or in it, for a big pad) on a short track:
     Freerouting leaves ground pins to the pour, and the pour cannot reach
-    them all. Returns how many, and the pins left without one."""
+    them all. No via in the avoid boxes (board mm): the plane will not be
+    there. Returns how many, and the pins left without one."""
     gc = gnd.GetNetCode()
     clear, r, w = mm(0.2), mm(0.3), mm(0.2)
     others = []                  # (polygon, layer) of every pad on another net
@@ -380,7 +427,7 @@ def fanout(board, gnd, skip=()):
                for p in fp.Pads() if p.GetNetCode() == gc and p.GetAttribute() == pcbnew.PAD_ATTRIB_SMD
                and p.IsOnLayer(pcbnew.F_Cu)]
     own = [p.GetEffectivePolygon(pcbnew.F_Cu) for _, p in gnd_smd]
-    banned = [z.Outline() for z in board.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
+    banned = [z.Outline() for z in rule_areas(board) if z.GetDoNotAllowVias()]
     vias = [t.GetPosition() for t in board.GetTracks() if t.GetClass() == "PCB_VIA"]
     lines = [(pcbnew.SEG(t.GetStart(), t.GetEnd()), t.GetWidth() // 2) for t in board.GetTracks()
              if t.GetClass() == "PCB_TRACK" and t.GetNetCode() != gc]
@@ -388,8 +435,12 @@ def fanout(board, gnd, skip=()):
     lo_x, lo_y = mm(X0) + edge + r, mm(Y0) + edge + r
     hi_x, hi_y = mm(X0 + design.BOARD_W) - edge - r, mm(Y0 + design.BOARD_H) - edge - r
 
+    boxes = [(mm(X0 + x0) - r, mm(Y0 + y0) - r, mm(X0 + x1) + r, mm(Y0 + y1) + r) for x0, y0, x1, y1 in avoid]
+
     def via_ok(v, pad_poly):
         if not (lo_x <= v.x <= hi_x and lo_y <= v.y <= hi_y):
+            return False
+        if any(bx[0] <= v.x <= bx[2] and bx[1] <= v.y <= bx[3] for bx in boxes):
             return False
         if any((v.x - q.x) ** 2 + (v.y - q.y) ** 2 < (2 * r + clear) ** 2 for q in vias):
             return False
@@ -402,10 +453,13 @@ def fanout(board, gnd, skip=()):
         # not on another ground pin (only its own)
         return not any(o.Collide(v, r) for o in own if o is not pad_poly)
 
+    no_tracks = [z.Outline() for z in rule_areas(board) if z.GetDoNotAllowTracks() and z.IsOnLayer(pcbnew.F_Cu)]
+
     def track_ok(a, v):
         seg = pcbnew.SEG(a, v)
         tc = mm(0.15)                       # the default track clearance
         return (not any(o.Collide(seg, w // 2 + tc) for o in others)
+                and not any(b.Collide(seg, w // 2) for b in no_tracks)
                 and not any(seg.Distance(sg) < w // 2 + tc + hw for sg, hw in lines))
 
     count, left = 0, []
@@ -444,6 +498,120 @@ def fanout(board, gnd, skip=()):
     return count, left
 
 
+def escape(board, net, points, width, via_size=None):
+    """A short track out of a pin Freerouting cannot get at (boxed in by
+    its neighbours or the ground vias), through the points given, ending on
+    a via when via_size is given: the router then meets it there. Says so
+    if it would touch another net."""
+    clear = mm(0.15)
+    segs = [pcbnew.SEG(a, b) for a, b in zip(points, points[1:])]
+    for fp in board.GetFootprints():
+        for p in fp.Pads():
+            if p.GetNetCode() != net.GetNetCode() and p.IsOnLayer(pcbnew.F_Cu):
+                poly = p.GetEffectivePolygon(pcbnew.F_Cu)
+                if any(poly.Collide(sg, mm(width) // 2 + clear) for sg in segs) or (
+                        via_size and poly.Collide(points[-1], mm(via_size[0]) // 2 + clear)):
+                    print("escape for %s touches %s.%s" % (net.GetNetname(), fp.GetReference(), p.GetNumber()))
+    for a, b in zip(points, points[1:]):
+        track(board, net, a, b, width)
+    if via_size:
+        via(board, net, pcbnew.ToMM(points[-1].x) - X0, pcbnew.ToMM(points[-1].y) - Y0, *via_size)
+
+
+def prune(board, skip_net=None, only_net=None):
+    """What the router left hanging off the pre-routed stubs it went round:
+    a track end that meets no pad, via, track or pour of its net is cut
+    back to the last thing that does meet the track (the router often joins
+    a stub part way along), or the track goes if nothing does; a via must
+    join two layers. skip_net (ground, before its pour) is left alone;
+    only_net, after the pour, is the only one looked at. Returns how many
+    were cut."""
+    cut = 0
+
+    def along(t, q):                      # 0 at the start, 1 at the end
+        s, e = t.GetStart(), t.GetEnd()
+        dx, dy = e.x - s.x, e.y - s.y
+        n = dx * dx + dy * dy
+        return 0.0 if n == 0 else min(1.0, max(0.0, ((q.x - s.x) * dx + (q.y - s.y) * dy) / n))
+
+    while True:
+        by_net, pads = {}, {}
+        for t in board.GetTracks():
+            code = t.GetNetCode()
+            if (skip_net is None or code != skip_net.GetNetCode()) and (
+                    only_net is None or code == only_net.GetNetCode()):
+                by_net.setdefault(code, []).append(t)
+        pours = {}
+        for z in board.Zones():
+            if not z.GetIsRuleArea() and (only_net is not None and z.GetNetCode() == only_net.GetNetCode()):
+                for layer in z.GetLayerSet().Seq():
+                    pours.setdefault(layer, []).append(z.GetFilledPolysList(layer))
+        for fp in board.GetFootprints():
+            for p in fp.Pads():
+                pads.setdefault(p.GetNetCode(), []).append(p)
+        changed = False
+        for code, items in by_net.items():
+            for t in items:
+                if t.GetClass() != "PCB_TRACK":
+                    c = t.GetPosition()
+                    layers = {o.GetLayer() for o in items if o.GetClass() == "PCB_TRACK" and o.HitTest(c, 0)}
+                    layers.update(l for l, fs in pours.items() if any(f.Contains(c) for f in fs))
+                    for p in pads.get(code, ()):
+                        if p.HitTest(c):
+                            layers.update(l for l in (pcbnew.F_Cu, pcbnew.B_Cu) if p.IsOnLayer(l))
+                    if len(layers) < 2:
+                        board.Remove(t)
+                        cut += 1
+                        changed = True
+                        break
+                    continue
+                layer = t.GetLayer()
+                ps = [p for p in pads.get(code, ()) if p.IsOnLayer(layer)]
+                os_ = [o for o in items if o is not t and o.IsOnLayer(layer)]
+
+                fills = pours.get(layer, ())
+
+                def meets(q):
+                    return (any(p.HitTest(q) for p in ps) or any(o.HitTest(q, 0) for o in os_)
+                            or any(f.Contains(q) for f in fills))
+
+                if meets(t.GetStart()) and meets(t.GetEnd()):
+                    continue
+                # where along the track something of its net meets it
+                hits = []
+                for o in os_:
+                    for q in ((o.GetStart(), o.GetEnd()) if o.GetClass() == "PCB_TRACK" else (o.GetPosition(),)):
+                        if t.HitTest(q, 0):
+                            hits.append(along(t, q))
+                for p in ps:
+                    if p.GetEffectivePolygon(layer).Collide(pcbnew.SEG(t.GetStart(), t.GetEnd()), t.GetWidth() // 2):
+                        hits.append(along(t, p.GetPosition()))
+                if meets(t.GetStart()):           # the end hangs: back to the farthest meeting
+                    far = max(hits, default=0.0)
+                    keep_from, keep_to = t.GetStart(), far
+                else:                             # the start hangs
+                    far = min(hits, default=1.0)
+                    keep_from, keep_to = t.GetEnd(), 1.0 - far
+                length = t.GetLength()
+                if keep_to * length < mm(0.01):
+                    board.Remove(t)
+                else:
+                    s0, e0 = t.GetStart(), t.GetEnd()
+                    f = far
+                    q = pcbnew.VECTOR2I(int(s0.x + (e0.x - s0.x) * f), int(s0.y + (e0.y - s0.y) * f))
+                    if keep_from == s0:
+                        t.SetEnd(q)
+                    else:
+                        t.SetStart(q)
+                cut += 1
+                changed = True
+                break
+            if changed:
+                break
+        if not changed:
+            return cut
+
+
 def stitch(board, gnd, step=1.0, spacing=2.5):
     """Ground vias wherever all four layers are poured ground around the
     spot: they tie every piece of the top pour to the plane on layer 2
@@ -453,7 +621,7 @@ def stitch(board, gnd, step=1.0, spacing=2.5):
         if not z.GetIsRuleArea() and z.GetNetCode() == gnd.GetNetCode():
             for layer in z.GetLayerSet().Seq():
                 fills.append(z.GetFilledPolysList(layer))
-    banned = [z.Outline() for z in board.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
+    banned = [z.Outline() for z in rule_areas(board) if z.GetDoNotAllowVias()]
     placed = [t.GetPosition() for t in board.GetTracks()
               if t.GetClass() == "PCB_VIA" and t.GetNetCode() == gnd.GetNetCode()]
     ring = [(math.cos(a * math.pi / 4), math.sin(a * math.pi / 4)) for a in range(8)]
@@ -543,6 +711,8 @@ def main():
                 m = pcbnew.FP_3DMODEL()
                 m.m_Filename = path
                 models.push_back(m)
+        if name == "ESP32-S2-MINI-1":
+            antenna_on_board(fp)
         fp.SetReference(p["ref"])
         fp.SetValue(p["value"])
         fp.SetFPIDAsString(p["fp"])
@@ -592,6 +762,13 @@ def main():
         occupied.extend(grow(r, margin_for(p["ref"])) for r in rs)
     if problems:
         print("\n".join(sorted(set(problems))))
+
+    # The ESP32's antenna (the module's end, 4.5 mm, at the top edge): no
+    # copper on any layer under it nor ANTENNA_SIDE to each side, and no part.
+    u1 = next(p for p in design.PARTS if p["ref"] == "U1")["pcb"]
+    ant = (u1[0] - 7.7 - ANTENNA_SIDE, 0.0, u1[0] + 7.7 + ANTENNA_SIDE, u1[1] - 5.25)
+    keepout(board, *ant, (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu))
+    occupied.append(ant)
 
     # Words on the board: each part's name, the buttons', the board's; the
     # small parts keep clear of them.
@@ -677,13 +854,42 @@ def main():
         side = 1 if c.x > fps["U6"].GetPosition().x else -1
         track(board, p.GetNet(), c, pcbnew.VECTOR2I(c.x + side * mm(0.7), c.y), 0.2)
 
+    # Ways out for the pins the router left boxed in: the charger's SYS
+    # pair (between BAT and ground) and TS (between ILIM and QON) each down
+    # a via; the 9-axis sensors' supply pins straight to their own
+    # decoupling capacitors, clear of their ground vias.
+    def at(pad, dx=0.0, dy=0.0):
+        c = pad.GetPosition()
+        return pcbnew.VECTOR2I(c.x + mm(dx), c.y + mm(dy))
+
+    u8 = fps["U8"]
+    s15, s16 = at(pad_of(u8, "15")), at(pad_of(u8, "16"))
+    sys_mid = pcbnew.VECTOR2I((s15.x + s16.x) // 2, (s15.y + s16.y) // 2)
+    power = design.NET_CLASSES["Power"]
+    escape(board, pad_of(u8, "15").GetNet(), [sys_mid, pcbnew.VECTOR2I(sys_mid.x + mm(1.0), sys_mid.y)],
+           power["track"], power["via"])
+    ts = pad_of(u8, "11")
+    escape(board, ts.GetNet(), [at(ts), at(ts, 0, 1.05)], 0.2, (0.6, 0.3))
+    supply = design.NET_CLASSES["Supply"]["track"]
+    p8, c24 = pad_of(fps["U4"], "8"), pad_of(fps["C24"], "1")
+    escape(board, p8.GetNet(), [at(p8), at(c24)], supply)
+    p5, p6, c26 = pad_of(fps["U5"], "5"), pad_of(fps["U5"], "6"), pad_of(fps["C26"], "1")
+    track(board, p5.GetNet(), at(p5), at(p6), 0.2)
+    # down from pin 5, between C25 and C26, round to C26's supply pad
+    x_gap = (pcbnew.ToMM(pad_of(fps["C25"], "2").GetPosition().x) + 0.28
+             + pcbnew.ToMM(pad_of(fps["C26"], "2").GetPosition().x) - 0.28) / 2
+    p5x, p5y = pcbnew.ToMM(p5.GetPosition().x), pcbnew.ToMM(p5.GetPosition().y)
+    c26y = pcbnew.ToMM(c26.GetPosition().y)
+    escape(board, p5.GetNet(), [at(p5), at(p5, 0, 0.55), pcbnew.VECTOR2I(mm(x_gap), mm(p5y + 1.0)),
+                                pcbnew.VECTOR2I(mm(x_gap), mm(c26y)), at(c26)], supply)
+
     # Tracks and vias 0.35 mm off the edge (the pour keeps 0.3 by itself).
     w, h, e = design.BOARD_W, design.BOARD_H, 0.35
     for x0, y0, x1, y1 in ((0, 0, w, e), (0, h - e, w, h), (0, 0, e, h), (w - e, 0, w, h)):
         keepout(board, x0, y0, x1, y1, every, pour=False)
 
     # Ground pins down to the plane now, before the router comes.
-    n, left = fanout(board, gnd, skip=("J8",))
+    n, left = fanout(board, gnd, skip=("J8",), avoid=(coil,))
     print("ground vias beside the pins: %d; none fits for %s" % (n, ", ".join(left) or "none"))
 
     # Ground as a plane on layer 2: Freerouting takes every ground pin
@@ -692,22 +898,73 @@ def main():
     pcbnew.SaveBoard(PCB, board)
 
     # Routing and the pour work on the board as saved and read back: the
-    # Specctra export stops on a board only built in memory.
-    board = pcbnew.LoadBoard(PCB)
-    if route:
-        if not pcbnew.ExportSpecctraDSN(board, DSN):
-            raise SystemExit("DSN export failed")
-        print("routing with Freerouting...", flush=True)
-        if os.path.exists(SES):
-            os.remove(SES)
-        subprocess.run(FREEROUTING + ["-de", DSN, "-do", SES, "-mp", "60", "-dct", "0"], check=True, timeout=3600)
-        if not os.path.exists(SES):
-            raise SystemExit("Freerouting wrote no session")
-        if not pcbnew.ImportSpecctraSES(board, SES):
-            raise SystemExit("SES import failed")
+    # Specctra export stops on a board only built in memory. Freerouting
+    # does not route the same board the same way twice: a try that leaves
+    # a connection open (KiCad's DRC says) is set aside and the board routed
+    # again from the unrouted copy; the best try is kept.
+    pre = os.path.join(ROOT_DIR, "build", "pre")
+    for ext in (".kicad_pro", ".kicad_dru"):
+        shutil.copy(os.path.join(ROOT_DIR, NAME + ext), pre + ext)
+    shutil.copy(PCB, pre + ".kicad_pcb")
+    tries = ROUTE_TRIES if route else 1
+    best = None
+    for attempt in range(1, tries + 1):
+        board = pcbnew.LoadBoard(pre + ".kicad_pcb")
+        if route:
+            if not pcbnew.ExportSpecctraDSN(board, DSN):
+                raise SystemExit("DSN export failed")
+            print("routing with Freerouting, try %d of %d..." % (attempt, tries), flush=True)
+            if os.path.exists(SES):
+                os.remove(SES)
+            # -mt 0: no optimising pass after the routing; Freerouting 1.9's
+            # optimiser can leave two nets' tracks crossing.
+            subprocess.run(FREEROUTING + ["-de", DSN, "-do", SES, "-mp", "60", "-mt", "0", "-dct", "0"],
+                           check=True, timeout=3600)
+            if not os.path.exists(SES):
+                raise SystemExit("Freerouting wrote no session")
+            if not pcbnew.ImportSpecctraSES(board, SES):
+                raise SystemExit("SES import failed")
+            print("hanging tracks and vias cut back:", prune(board, skip_net=board.FindNet("/GND")))
+        pour(board, coil)
+        pcbnew.SaveBoard(PCB, board)
+        if not route:
+            break
+        problems, opens = drc()
+        print("try %d: %d DRC problems, %d open:" % (attempt, problems, len(opens)))
+        for o in opens:
+            print("   ", o)
+        if best is None or (problems, len(opens)) < best[0]:
+            best = ((problems, len(opens)), attempt)
+            shutil.copy(PCB, os.path.join(ROOT_DIR, "build", "best.kicad_pcb"))
+        if problems == 0 and not opens:
+            break
+    if route and best[1] != attempt:
+        shutil.copy(os.path.join(ROOT_DIR, "build", "best.kicad_pcb"), PCB)
+        print("kept try", best[1])
+    print("wrote", PCB)
 
-    # Ground poured on the outer layers and layer 3, last, around the tracks;
-    # none under the lightning coil.
+
+def drc():
+    """KiCad's DRC on the saved board: how many errors (warnings, such as
+    a thin neck of ground pour, do not count), and what is left
+    unconnected (one line each)."""
+    rpt = os.path.join(ROOT_DIR, "build", "drc-try.rpt")
+    subprocess.run([KICAD_CLI, "pcb", "drc", "-o", rpt, PCB], check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    text = open(rpt, encoding="utf-8").read()
+    violations = text.split("** Found")[1] if "** Found" in text else ""
+    violations = violations.split("unconnected pads")[0]
+    problems = len(re.findall(r"; error\n", violations))
+    opens = []
+    for block in text.split("[unconnected_items]")[1:]:
+        items = re.findall(r"@\((.*?)\): (.*)", block)[:2]
+        opens.append(" / ".join(i[1].strip() for i in items))
+    return problems, opens
+
+
+def pour(board, coil):
+    """Ground poured on the outer layers and layer 3, last, around the
+    tracks; none under the lightning coil; stitched to the plane."""
     keepout(board, *coil, (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu), tracks=False, vias=False)
     gnd = board.FindNet("/GND")
     for layer in (pcbnew.F_Cu, pcbnew.In2_Cu, pcbnew.B_Cu):
@@ -724,8 +981,13 @@ def main():
         z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
     board.BuildConnectivity()
     pcbnew.ZONE_FILLER(board).Fill(board.Zones())
-    pcbnew.SaveBoard(PCB, board)
-    print("wrote", PCB)
+    # A ground via the pours left on one layer (where the pour was kept off,
+    # under the coil) goes, with what hangs off it.
+    n = prune(board, only_net=gnd)
+    if n:
+        print("ground vias and stubs left alone by the pour, cut:", n)
+        board.BuildConnectivity()
+        pcbnew.ZONE_FILLER(board).Fill(board.Zones())
 
 
 if __name__ == "__main__":

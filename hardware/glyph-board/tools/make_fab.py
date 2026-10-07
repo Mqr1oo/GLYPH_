@@ -55,7 +55,8 @@ def main():
             w.writerow([r["Ref"], r["PosX"] + "mm", r["PosY"] + "mm",
                         "Top" if r["Side"] == "top" else "Bottom", r["Rot"]])
 
-    # BOM: one line per kind of part, with the manufacturer part to match at LCSC.
+    # BOM: one line per kind of part, with the manufacturer part and its LCSC
+    # number (JLCPCB matches the part by it; blank: JLCPCB's Global Sourcing).
     groups = {}
     for p in design.PARTS:
         if not p["mpn"]:
@@ -64,9 +65,9 @@ def main():
         groups.setdefault(key, []).append(p["ref"])
     with open(os.path.join(FAB, NAME + "-bom.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["Comment", "Designator", "Footprint", "Quantity", "MPN"])
+        w.writerow(["Comment", "Designator", "Footprint", "Quantity", "MPN", "LCSC Part #"])
         for (value, fp, mpn), refs in sorted(groups.items(), key=lambda kv: kv[1][0]):
-            w.writerow([value, ",".join(refs), fp.split(":")[1], len(refs), mpn])
+            w.writerow([value, ",".join(refs), fp.split(":")[1], len(refs), mpn, design.LCSC.get(mpn, "")])
 
     run("sch", "export", "pdf", "--output", os.path.join(ROOT, NAME + "-schematic.pdf"), SCH)
     for side in ("top", "bottom"):

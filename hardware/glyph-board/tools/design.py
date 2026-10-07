@@ -46,6 +46,62 @@ R0402 = "Resistor_SMD:R_0402_1005Metric"
 R0603 = "Resistor_SMD:R_0603_1608Metric"
 JST4 = "Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal"
 
+# The LCSC part (JLCPCB's stock) for each manufacturer part, checked
+# 2026-10-07; none for the ones JLCPCB must buy elsewhere (Global Sourcing).
+LCSC = {
+    "Espressif ESP32-S3-MINI-1-N4R2": "C3013941",
+    "Samsung CL10A106KP8NNNC": "C19702",
+    "Samsung CL05B104KO5NNNC": "C1525",
+    "Samsung CL05A105KA5NQNC (25 V)": "C52923",
+    "Samsung CL10A475KO8NNNC": "C19666",
+    "Samsung CL05B473KO5NNNC": "C307434",
+    "Samsung CL21A106KAYNNNE (25 V)": "C15850",
+    "Samsung CL21A475KAQNNNE (25 V)": "C1779",
+    "Murata GCM1555C1H911JA16D (C0G)": "C2941944",
+    "UNI-ROYAL 0402WGF1002TCE": "C25744",
+    "UNI-ROYAL 0402WGF1001TCE": "C11702",
+    "UNI-ROYAL 0402WGF2002TCE": "C25765",
+    "UNI-ROYAL 0402WGF5101TCE": "C25905",
+    "UNI-ROYAL 0402WGF1800TCE": "C38941",
+    "UNI-ROYAL 0402WGF5231TCE": "C25907",
+    "UNI-ROYAL 0402WGF3012TCE": "C29402",
+    "UNI-ROYAL 0402WGF2201TCE": "C25879",
+    "UNI-ROYAL 0402WGF1003TCE": "C25741",
+    "UNI-ROYAL 0402WGF4701TCE": "C25900",
+    "UNI-ROYAL 0402WGF4702TCE": "C25792",
+    "UNI-ROYAL 0603WAF270JT5E": "C25190",
+    "UNI-ROYAL 0603WAFR470T5E": "C23411",
+    "Murata NCP18XH103F03RB": "C13564",
+    "Hubei KENTO KT-0603G": "C12624",
+    "Hubei KENTO KT-0603R": "C2286",
+    "C&K PTS810SJM250SMTRLFS": "C116501",
+    "C&K PCM12SMTR": "C221841",
+    "Korean Hroparts TYPE-C-31-M-12": "C165948",
+    "STMicroelectronics USBLC6-2SC6": "C7519",
+    "WCH CH221K": "C5125736",
+    "Texas Instruments BQ25895RTWR": "C80200",
+    "Cenker CKCS4030-2.2uH/M (Isat > 4 A)": "C354584",
+    "Sunlord SWPA3012S680MT": "C83421",
+    "Richtek RT9080-33GJ5": "C841192",
+    "Ai-Thinker Ra-01SH (LCSC C2764087)": "C2764087",
+    "Texas Instruments SN74LVC1G04DBVR": "C7827",
+    "u-blox SAM-M8Q-0-10 (SAM-M10Q fits too)": "C5447387",
+    "ST LSM6DSOXTR": "C481766",
+    "ST LIS3MDLTR": "C478483",
+    "Sensirion SHT40-AD1B-R3": "C2848306",
+    "ST LPS22HBTR (LPS22DF and LPS22HH fit the same pads)": "C94049",
+    "NXP PCF8574TS/3": "C57790",
+    "JST SM04B-SRSS-TB": "C51940130",
+    "Sciosense AS3935-BQFT": "C3178344",
+    "SGX Sensortech MiCS-5524": "C3659348",
+    "Vishay Si1308EDL-T1-GE3": "C469327",
+    "Hirose DM3AT-SF-PEJM5": "C114218",
+    "0.5 mm 24P back-flip FPC, top contact (as the LilyGO's)": "C262567",
+    "onsemi MBR0530T1G": "C82046",
+    "2.54 mm 2x4 SMD pin header": "C192300",
+    "Amphenol 132289 (SMA jack, edge mount, 1.6 mm board)": "C3172723",
+}
+
 PARTS = []
 GROUPS = []          # (title, first part index) for the schematic
 
@@ -61,7 +117,7 @@ def part(ref, sym, value, fp, mpn, pins, pcb=None, near=None, label=None):
 
 def cap(ref, value, a, b, near, size="0402", pcb=None):
     fp, mpn = {
-        ("910pF", "0402"): (C0402, "Murata GRM1555C1H911JA01D (C0G)"),
+        ("910pF", "0402"): (C0402, "Murata GCM1555C1H911JA16D (C0G)"),
         ("100nF", "0402"): (C0402, "Samsung CL05B104KO5NNNC"),
         ("47nF", "0402"): (C0402, "Samsung CL05B473KO5NNNC"),
         ("1uF", "0402"): (C0402, "Samsung CL05A105KA5NQNC (25 V)"),
@@ -95,18 +151,18 @@ part("U1", "RF_Module:ESP32-S3-MINI-1", "ESP32-S3-MINI-1-N4R2", "RF_Module:ESP32
       "32": "IO36", "33": "LED_IO37", "34": "IO38", "35": "BQ_SCL", "36": "BQ_SDA", "37": "BQ_INT",
       "38": "IO42", "39": "SDA", "40": "SCL", "41": "NC", "42": "GND", "43": "GND", "44": "NC",
       "45": "EN", **{str(n): "GND" for n in range(46, 66)}},
-     # The antenna end hangs 4.5 mm over the top edge: Espressif's layout
-     # with nothing under the antenna (the board edge is the module's line).
-     pcb=(31.5, 5.25, 0, "F"), label=("ESP32-S3", "S"))
+     # The whole module on the board, its antenna end at the top edge, no
+     # copper under the antenna nor 2.8 mm to its sides (make_pcb.py).
+     pcb=(31.5, 10.1, 0, "F"), label=("ESP32-S3", "S"))
 cap("C1", "10uF", "+3V3", "GND", "U1.3", "0603")
 cap("C2", "100nF", "+3V3", "GND", "U1.3")
 res("R1", "10k", "+3V3", "EN", "U1.45")
 cap("C3", "1uF", "EN", "GND", "U1.45")
 res("R2", "10k", "+3V3", "IO0", "U1.4")
 part("SW2", "Switch:SW_Push", "RESET", "Button_Switch_SMD:SW_SPST_PTS810", "C&K PTS810SJM250SMTRLFS",
-     {"1": "EN", "2": "GND"}, pcb=(35.5, 19.6, 0, "F"), label=("RST", "S"))
+     {"1": "EN", "2": "GND"}, pcb=(33.0, 24.2, 0, "F"), label=("RST", "S"))
 part("SW3", "Switch:SW_Push", "BOOT", "Button_Switch_SMD:SW_SPST_PTS810", "C&K PTS810SJM250SMTRLFS",
-     {"1": "IO0", "2": "GND"}, pcb=(27.5, 19.6, 0, "F"), label=("BOOT", "S"))
+     {"1": "IO0", "2": "GND"}, pcb=(26.0, 24.2, 0, "F"), label=("BOOT", "S"))
 res("R3", "1k", "LED_IO37", "LED_USER", "U1.33")
 part("D1", "Device:LED", "green", "LED_SMD:LED_0603_1608Metric", "Hubei KENTO KT-0603G",
      {"1": "GND", "2": "LED_USER"}, near="R3.2")
@@ -148,7 +204,7 @@ part("U8", "Battery_Management:BQ25895RTW", "BQ25895", "Package_DFN_QFN:Texas_RT
       "7": "BQ_INT", "8": "GND", "9": "GND", "10": "BQ_ILIM", "11": "BQ_TS", "12": "NC",
       "13": "BAT", "14": "BAT", "15": "SYS", "16": "SYS", "17": "GND", "18": "GND", "19": "BQ_SW",
       "20": "BQ_SW", "21": "BQ_BTST", "22": "BQ_REGN", "23": "BQ_PMID", "24": "NC", "25": "GND"},
-     pcb=(15.6, 15.0, 0, "F"), label=("CHARGER", "S"))
+     pcb=(15.6, 15.0, 0, "F"), label=("CHARGER", "E", 90))
 # The inductor right over the switching pins (19, 20).
 part("L2", "Device:L", "2.2uH", "Inductor_SMD:L_Cenker_CKCS4030", "Cenker CKCS4030-2.2uH/M (Isat > 4 A)",
      {"1": "BQ_SW", "2": "SYS"}, pcb=(18.6, 9.6, 0, "F"))
@@ -165,7 +221,7 @@ res("R9", "5.23k", "BQ_REGN", "BQ_TS", "U8.11")
 res("R10", "30.1k", "BQ_TS", "GND", "U8.11")
 # On the board over the cell: the charger's temperature.
 part("TH1", "Device:Thermistor_NTC", "10k NTC", "Resistor_SMD:R_0603_1608Metric", "Murata NCP18XH103F03RB",
-     {"1": "BQ_TS", "2": "GND"}, pcb=(34.0, 27.0, 90, "F"))
+     {"1": "BQ_TS", "2": "GND"}, pcb=(29.5, 28.4, 90, "F"))
 res("R11", "2.2k", "SYS", "CHG_LED", "U8.4")
 part("D2", "Device:LED", "red", "LED_SMD:LED_0603_1608Metric", "Hubei KENTO KT-0603R",
      {"1": "BQ_STAT", "2": "CHG_LED"}, near="R11.2")
@@ -177,18 +233,18 @@ res("R14", "10k", "+3V3", "BQ_INT", "U1.37")
 group("Battery, switch, regulators")
 # Underneath, its middle under the lower half of the board: only flat
 # (SMD) parts above it, nothing whose pins come through.
-part("BT1", "Device:Battery_Cell", "18650", "Battery:BatteryHolder_MPD_BH-18650-PC", "MPD BH-18650-PC2",
+part("BT1", "Device:Battery_Cell", "18650", "Battery:BatteryHolder_MPD_BH-18650-PC", "MPD BH-18650-PC",
      {"1": "BAT", "2": "GND"}, pcb=(5.55, 36.0, 180, "B"))
 # SYS off, the cell still charges: the switch cuts the regulators only.
 part("SW1", "Switch:SW_SPDT", "ON/OFF", "Button_Switch_SMD:SW_SPDT_PCM12", "C&K PCM12SMTR",
-     {"1": "SYS_ON", "2": "SYS", "3": "NC"}, pcb=(16.5, 3.5, 180, "F"), label=("ON/OFF", "S"))
+     {"1": "SYS_ON", "2": "SYS", "3": "NC"}, pcb=(16.3, 3.5, 180, "F"), label=("ON/OFF", "S"))
 # The firmware's battery reading: half the cell on IO1 (BATTERY_DIVIDER 2).
 res("R15", "100k", "BAT", "VBAT_ADC", "U1.5")
 res("R16", "100k", "VBAT_ADC", "GND", "U1.5")
 cap("C13", "100nF", "VBAT_ADC", "GND", "U1.5")
 # The LilyGO's two RT9080s: one for everything, one for the radio (IO35).
 part("U10", "Regulator_Linear:AP2112K-3.3", "RT9080-33", "Package_TO_SOT_SMD:SOT-23-5", "Richtek RT9080-33GJ5",
-     {"1": "SYS_ON", "2": "GND", "3": "SYS_ON", "4": "NC", "5": "+3V3"}, pcb=(41.6, 20.0, 0, "F"))
+     {"1": "SYS_ON", "2": "GND", "3": "SYS_ON", "4": "NC", "5": "+3V3"}, pcb=(42.6, 20.6, 0, "F"))
 cap("C14", "10uF", "SYS_ON", "GND", "U10.1", "0603")
 cap("C15", "10uF", "+3V3", "GND", "U10.5", "0603")
 part("U11", "Regulator_Linear:AP2112K-3.3", "RT9080-33", "Package_TO_SOT_SMD:SOT-23-5", "Richtek RT9080-33GJ5",
@@ -208,7 +264,7 @@ part("U2", "GLYPH:Ra-01SH", "Ra-01SH", "RF_Module:Ai-Thinker-Ra-01-LoRa", "Ai-Th
      pcb=(70.0, 15.0, 270, "F"), label=("LoRa SX1262", "S"))
 # The LilyGO's antenna jack: SMA, on the edge, pointing up.
 part("J8", "Connector:Conn_Coaxial", "SMA", "Connector_Coaxial:SMA_Amphenol_132289_EdgeMount",
-     "SMA jack, edge mount for a 1.6 mm board (Amphenol 132289 or an LCSC SMA-KE)",
+     "Amphenol 132289 (SMA jack, edge mount, 1.6 mm board)",
      {"1": "RF_ANT", "2": "GND"}, pcb=(77.0, 2.64, 90, "F"), label=("ANT", "W"))
 cap("C18", "10uF", "VCC_RF", "GND", "U2.3", "0603")
 cap("C19", "100nF", "VCC_RF", "GND", "U2.3")
@@ -255,8 +311,8 @@ part("U6", "Sensor_Humidity:SHT4x", "SHT40", "Sensor_Humidity:Sensirion_DFN-4_1.
 cap("C27", "100nF", "+3V3", "GND", "U6.3")
 # Barometer beside it: altitude, the weather's trend. SA0 low: 0x5C; CS
 # high: I2C.
-part("U14", "Sensor_Pressure:LPS22DF", "LPS22DF", "Package_LGA:ST_HLGA-10_2x2mm_P0.5mm_LayoutBorder3x2y",
-     "ST LPS22DFTR (LPS22HHTR fits too)",
+part("U14", "Sensor_Pressure:LPS22DF", "LPS22HB", "Package_LGA:ST_HLGA-10_2x2mm_P0.5mm_LayoutBorder3x2y",
+     "ST LPS22HBTR (LPS22DF and LPS22HH fit the same pads)",
      {"1": "+3V3", "2": "SCL", "3": "GND", "4": "SDA", "5": "GND", "6": "+3V3", "7": "NC", "8": "GND",
       "9": "GND", "10": "+3V3"},
      pcb=(67.2, 45.0, 0, "F"), label=("BARO", "N"))
@@ -324,7 +380,8 @@ part("J2", "Connector:Micro_SD_Card_Det_Hirose_DM3AT", "microSD", "Connector_Car
      "Hirose DM3AT-SF-PEJM5",
      {"1": "SD_DAT2", "2": "SD_CS", "3": "SPI_MOSI", "4": "+3V3", "5": "SPI_SCK", "6": "GND", "7": "SD_MISO",
       "8": "SD_DAT1", "9": "NC", "10": "NC", "11": "GND"},
-     pcb=(24.5, 39.07, 0, "F"), label=("microSD", "W"))
+     # On the left edge under the USB-C, the card going in from the side.
+     pcb=(8.7, 25.8, 270, "F"), label=("microSD", "E", 90))
 cap("C29", "100nF", "+3V3", "GND", "J2.4")
 cap("C30", "10uF", "+3V3", "GND", "J2.4", "0603")
 res("R21", "10k", "+3V3", "SD_DAT1", "J2.8")
@@ -344,11 +401,13 @@ EPD = {"1": "EPD_VCOM", "2": "EPD_PREVGL", "3": "EPD_VSL", "4": "EPD_PREVGH", "5
        "21": "EPD_VGL", "22": "EPD_RESE", "23": "EPD_GDR", "24": "NC", "MP": "GND"}
 part("J3", "Connector_Generic_MountingPin:Conn_01x24_MountingPin", "E-paper 24P",
      "Connector_FFC-FPC:Jushuo_AFC07-S24FCA-00_1x24-1MP_P0.50_Horizontal",
-     "0.5 mm 24P back-flip FPC, top contact (as the LilyGO's)", EPD, pcb=(42.5, 43.85, 0, "F"),
-     label=('E-PAPER 2.13"', "N"))
+     "0.5 mm 24P back-flip FPC, top contact (as the LilyGO's)", EPD,
+     # Its mouth turned to the middle of the board, the panel's cable coming
+     # in over the board; its pins to the bottom edge, with room behind them.
+     pcb=(42.5, 42.75, 180, "F"), label=('E-PAPER 2.13"', "S"))
 part("Q1", "Transistor_FET:Si1308EDL", "Si1308EDL", "Package_TO_SOT_SMD:SOT-323_SC-70", "Vishay Si1308EDL-T1-GE3",
      {"1": "EPD_GDR", "2": "EPD_RESE", "3": "EPD_SW"}, near="J3.23")
-part("L1", "Device:L", "68uH", "Inductor_SMD:L_Cenker_CKCS3012", "Cenker CKCS3012-68uH/M",
+part("L1", "Device:L", "68uH", "Inductor_SMD:L_Cenker_CKCS3012", "Sunlord SWPA3012S680MT",
      {"1": "+3V3", "2": "EPD_SW"}, near="Q1.3")
 res("R24", "0.47R", "EPD_RESE", "GND", "Q1.2", "0603")
 res("R25", "10k", "EPD_GDR", "GND", "Q1.1")
@@ -372,16 +431,16 @@ group("GPIO header, mounting")
 part("J7", "Connector_Generic:Conn_02x04_Odd_Even", "GPIO", "Connector_PinHeader_2.54mm:PinHeader_2x04_P2.54mm_Vertical_SMD",
      "2.54 mm 2x4 SMD pin header",
      {"1": "+3V3", "2": "GND", "3": "IO12", "4": "IO17", "5": "IO18", "6": "IO36", "7": "IO38", "8": "IO42"},
-     pcb=(41.5, 29.5, 0, "F"), label=("GPIO", "N"))
+     pcb=(42.0, 29.5, 0, "F"), label=("GPIO", "N"))
 # Three M2 holes where nothing is under the board; the SMA jack's nut
 # holds the fourth corner to the case.
-for ref, x, y in (("H1", 2.6, 2.6), ("H2", 81.6, 21.6), ("H3", 2.6, 21.6)):
+for ref, x, y in (("H1", 2.6, 2.6), ("H2", 81.6, 21.6), ("H3", 20.6, 20.9)):
     part(ref, "Mechanical:MountingHole", "M2", "MountingHole:MountingHole_2.2mm_M2", "", {}, pcb=(x, y, 0, "F"))
 
 # Words on the silkscreen besides the parts' names: (text, x, y, size, side).
 WORDS = [
     ("9-AXIS IMU", 62.25, 30.6, 0.9, "F"),
-    ("1=3V3", 41.5, 36.0, 0.7, "F"),
+    ("1=3V3", 42.0, 36.0, 0.7, "F"),
     ("GLYPH v2", 42.0, 12.0, 3.0, "B"),
     ("18650 underneath, + at the USB-C end", 42.0, 20.0, 1.0, "B"),
 ]

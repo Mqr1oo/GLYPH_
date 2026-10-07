@@ -16829,7 +16829,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "MPD BH-18650-PC2"
+		(property "MPN" "MPD BH-18650-PC"
 			(at 30.48 367.03 0)
 			(effects
 				(font
@@ -18817,7 +18817,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "SMA jack, edge mount for a 1.6 mm board (Amphenol 132289 or an LCSC SMA-KE)"
+		(property "MPN" "Amphenol 132289 (SMA jack, edge mount, 1.6 mm board)"
 			(at 116.84 419.1 0)
 			(effects
 				(font
@@ -21317,7 +21317,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "LPS22DF"
+		(property "Value" "LPS22HB"
 			(at 290.83 628.65 0)
 			(effects
 				(font
@@ -21353,7 +21353,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "ST LPS22DFTR (LPS22HHTR fits too)"
+		(property "MPN" "ST LPS22HBTR (LPS22DF and LPS22HH fit the same pads)"
 			(at 288.29 613.41 0)
 			(effects
 				(font
@@ -23865,7 +23865,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "Murata GRM1555C1H911JA01D (C0G)"
+		(property "MPN" "Murata GCM1555C1H911JA16D (C0G)"
 			(at 154.94 702.31 0)
 			(effects
 				(font
@@ -26582,7 +26582,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "Cenker CKCS3012-68uH/M"
+		(property "MPN" "Sunlord SWPA3012S680MT"
 			(at 100.33 932.18 0)
 			(effects
 				(font
