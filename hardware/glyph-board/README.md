@@ -114,8 +114,13 @@ then the scripts no longer apply.
 1. Upload `fab/glyph-board-gerbers.zip`: 4 layers, 1.6 mm, any colour.
 2. PCB Assembly, **Standard** (the holder is through-hole), top side: upload
    `fab/glyph-board-bom.csv` and `fab/glyph-board-cpl.csv`. The BOM's
-   `LCSC Part #` column names every part JLCPCB stocks (checked 2026-10-07);
-   check the chips' rotation in the preview.
+   `LCSC Part #` column names every part JLCPCB stocks (checked 2026-10-07).
+   The placement file already turns the parts whose JLCPCB model sits
+   differently from KiCad's footprint (`JLC_TURN` in `make_fab.py`: the two
+   SOT-23-6, the SOT-23-5, the SSOP-20, the compass, both SOT-323 and the
+   SMA jack). In the preview, check every chip's pin-1 dot against the
+   silkscreen triangle and the diodes' cathode bars against the closed end
+   of their outline before going on.
 3. The three with no LCSC number, JLCPCB's Global Sourcing buys for the
    order (from DigiKey/Mouser, 1-2 weeks more): the MA5532 coil, the 18650
    holder, and the AS3935 (LCSC lists it, out of stock).
