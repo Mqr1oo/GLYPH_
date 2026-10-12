@@ -79,6 +79,7 @@ struct GlyphMessage {
 #include "../Arduino/glyph_kml_parser.h"
 #include "../Arduino/glyph_license_core.h"
 #include "../Arduino/glyph_map_core.h"
+#include "../Arduino/glyph_sat_core.h"
 #include "mbedtls/base64.h"
 
 // ---------------------------------------------------------------------------
@@ -737,6 +738,60 @@ static void testMapCore() {
 }
 
 // ---------------------------------------------------------------------------
+// Raportul prin satelit (glyph_sat_core.h)
+//
+// Valorile asteptate sunt calculate separat, cu crypto din Node (aceleasi ca in
+// sos-worker/test/sat.test.mjs): daca aparatul si serverul ar intelege altfel
+// cei 16 octeti, unul dintre teste pica.
+// ---------------------------------------------------------------------------
+static std::string toHex(const uint8_t* b, size_t n) {
+    static const char* d = "0123456789abcdef";
+    std::string s;
+    for (size_t i = 0; i < n; i++) { s += d[b[i] >> 4]; s += d[b[i] & 15]; }
+    return s;
+}
+
+static void testSatReport() {
+    GROUP("Raportul prin satelit");
+
+    byte team[32];
+    myTeam = "ALPHA"; invalidateTeamKey(); getAESKey(team);
+    uint8_t key[16];
+    CHECK(satDeriveKey(team, key), "cheia de satelit se poate face");
+    CHECK(toHex(key, 16) == "b9fd66a3c3f8e7e9cee6890cd0dec318", "cheia de satelit e cea pe care o calculeaza si serverul");
+
+    SatReport r = satMakeReport(SAT_SOS, 45.123456, -73.654321, true, 87, 7);
+    uint8_t plain[12];
+    memcpy(plain, &r, 12);
+    CHECK(toHex(plain, 12) == "8087b002cf1f9cfb070001d7", "12 octeti, little-endian, in ordinea stiuta de server");
+
+    uint8_t sealed[16];
+    CHECK(satSeal(r, key, sealed), "raportul se cripteaza");
+    CHECK(toHex(sealed, 16) == "a53958aa36da41d1b248470d064e4439", "blocul criptat e exact cel asteptat de server");
+
+    SatReport back;
+    CHECK(satOpen(sealed, key, back), "se deschide cu aceeasi cheie");
+    CHECK(back.lat_e6 == 45123456 && back.lon_e6 == -73654321, "pozitia ramane exacta la a sasea zecimala");
+    CHECK(back.counter == 7 && back.type == SAT_SOS && back.battery == (SAT_FIX_BIT | 87), "contorul, tipul si bateria raman");
+
+    uint8_t bent[16];
+    for (int bit = 0; bit < 128; bit += 13) {
+        memcpy(bent, sealed, 16);
+        bent[bit / 8] ^= (uint8_t)(1 << (bit % 8));
+        CHECK(!satOpen(bent, key, back), "un singur bit schimbat strica raportul");
+    }
+
+    uint8_t other[16];
+    memcpy(other, key, 16);
+    other[0] ^= 1;
+    CHECK(!satOpen(sealed, other, back), "alta cheie nu-l deschide");
+
+    SatReport low = satMakeReport(SAT_OK, -90.0, 180.0, false, 140, 65535);
+    CHECK(low.lat_e6 == -90000000 && low.lon_e6 == 180000000, "capetele lumii incap");
+    CHECK(low.battery == 100, "bateria se opreste la 100 si fara GPS bitul 7 e 0");
+}
+
+// ---------------------------------------------------------------------------
 int main() {
     std::cout << "GLYPH - teste native\n";
 
@@ -751,6 +806,7 @@ int main() {
     testKmlParser();
     testLicense();
     testMapCore();
+    testSatReport();
 
     std::cout << "\n----------------------------------------\n";
     if (g_failures == 0) {

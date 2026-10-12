@@ -47,6 +47,12 @@ jobs:
           chmod +x test/run.sh
           ./test/run.sh
 
+      # Serverul care primeste SOS-ul prin satelit: aceiasi octeti ca testul
+      # "Raportul prin satelit" de mai sus.
+      - name: Testele serverului SOS
+        working-directory: sos-worker
+        run: npm test
+
   wear:
     name: Aplicatia de ceas
     # Aplicatia Wear OS din wear/: testele parserului si un APK de proba,
