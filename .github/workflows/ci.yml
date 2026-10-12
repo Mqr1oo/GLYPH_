@@ -36,11 +36,17 @@ jobs:
   tests:
     name: Teste native
     runs-on: ubuntu-latest
+    # Pe 2026-10-07 un mirror Ubuntu n-a mai raspuns si "apt-get update" a
+    # stat blocat 6 ore. Acum se opreste dupa 15 minute, iar apt renunta la un
+    # mirror dupa 30 de secunde si mai incearca de 3 ori.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
       - name: Instaleaza mbedtls
-        run: sudo apt-get update && sudo apt-get install -y libmbedtls-dev
+        run: |
+          APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          sudo apt-get $APT update && sudo apt-get $APT install -y libmbedtls-dev
 
       - name: Ruleaza testele
         run: |
