@@ -1,0 +1,33 @@
+name: Satellite watch
+
+# In fiecare luni dimineata: a aparut un satelit LoRa care asculta de la sol
+# (de care ar avea nevoie un SOS gratuit prin satelit)? Daca da, se deschide un
+# issue care te mentioneaza, iar GitHub iti trimite email. Vezi tools/sat-watch.mjs.
+#
+# Proba: Actions -> Satellite watch -> Run workflow, bifeaza "test".
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'Deschide si un issue de proba, ca sa vezi ca vine emailul'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cauta sateliti noi
+        run: node tools/sat-watch.mjs ${{ inputs.test && '--test' || '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
