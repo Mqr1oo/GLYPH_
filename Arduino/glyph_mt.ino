@@ -55,7 +55,7 @@ static uint8_t  mtHeldLen = 0;
 static uint32_t mtHeldAt = 0;
 
 bool mtActive() {
-    return health.radioOk && licenseValid && currentPowerMode != STEALTH_MODE;
+    return health.radioOk && currentPowerMode != STEALTH_MODE;
 }
 
 // The team's key and its channel hash. 0 and LongFast's hash mean other things.
@@ -245,7 +245,7 @@ static uint32_t mtUnixTime() {
 }
 
 static bool mtOwnPosition(int32_t &lat, int32_t &lon) {
-    if (!hasGpsFix || simActive) return false;
+    if (!liveGnssFix()) return false;
     double la, lo;
     getGpsPosition(la, lo);
     lat = (int32_t)lround(la * 1e7);
@@ -318,10 +318,19 @@ static uint32_t mtExactAddress(const String &id) {
 
 // A phone message must never become keyboard input, a setup value or a
 // broadcast after a mode change. Older devices reject unknown CMD_ lines.
-bool mtPhoneText(const String &cmd) {
+bool mtPhoneText(const String &input) {
+    String cmd = input, ref;
+    if (input.startsWith("CMD_TX:")) {
+        const int stop = input.indexOf('|', 7);
+        if (stop < 9 || stop > 27) return true;
+        ref = input.substring(7, stop);
+        for (size_t i = 0; i < ref.length(); ++i) if (!isalnum((unsigned char)ref[i])) return true;
+        cmd = "CMD_TEXT:" + input.substring(stop + 1);
+    }
     const bool keyRequest = cmd.startsWith("CMD_KEY:");
     if (!keyRequest && !cmd.startsWith("CMD_TEXT:")) return false;
     if (currentPowerMode == STEALTH_MODE || !health.radioOk || inSetupPage()) {
+        if (ref.length()) notifyPhone("SYS_TXSTATUS:" + ref + "|failed");
         notifyPhone("[SYS] Transmit failed: radio unavailable or device in setup");
         return true;
     }
@@ -338,11 +347,13 @@ bool mtPhoneText(const String &cmd) {
     const bool dm = mtExactAddress(target) != 0;
     if (!body.length() || body.length() > MT_MAX_TEXT || (!dm &&
         (target != String(chatMode()) || body.startsWith("/dm ")))) {
+        if (ref.length()) notifyPhone("SYS_TXSTATUS:" + ref + "|failed");
         notifyPhone("[SYS] Transmit failed: check destination and message");
         sendChatMode();
         return true;
     }
-    mtSendText(dm ? "/dm " + target + " " + body : body);
+    if (!mtSendText(dm ? "/dm " + target + " " + body : body, ref) && ref.length())
+        notifyPhone("SYS_TXSTATUS:" + ref + "|failed");
     return true;
 }
 
@@ -381,7 +392,7 @@ static uint32_t mtTakeRecipient(String &text) {
 // "/dm Ana see you there", to one node. What became of it follows:
 // "[TX]: ..." when it leaves the antenna, SYS_ACK when a teammate or the
 // recipient got it, or, in public, when another node passed it on.
-bool mtSendText(String text) {
+bool mtSendText(String text, String ref) {
     text.trim();
     uint32_t to = MT_BROADCAST;
     const uint8_t *shared = nullptr;
@@ -418,6 +429,7 @@ bool mtSendText(String text) {
         t = mtQueueOwn(to, data, d, shared, shared ? 0 : toGroup ? groupHash() : MT_HASH, true, MT_HOPS);
     }
     if (!t) { notifyPhone("[SYS] Transmit failed: the radio is busy, try again"); return false; }
+    t->phoneRef = ref;
     t->text = true;
     t->direct = shared != nullptr;
     t->tries = MT_TRIES;
@@ -461,9 +473,11 @@ static void mtSendSlot(MtTx &t) {
     radioListen();
     if (st == RADIOLIB_ERR_NONE) {
         if (t.relay) mtRelayed++; else mtSent++;
-        if (t.text && !t.onAir) notifyPhone("[TX]: " + t.echo);
+        if (t.text && !t.onAir) notifyPhone(t.phoneRef.length() ?
+            "SYS_TXSTATUS:" + t.phoneRef + "|sent" : "[TX]: " + t.echo);
         t.onAir = true;
     } else if (t.text && !t.onAir && t.tries <= 1) {
+        if (t.phoneRef.length()) notifyPhone("SYS_TXSTATUS:" + t.phoneRef + "|failed");
         notifyPhone("[SYS] Transmit failed (" + String(st) + ")");
         pushLoraHistory("!! [" + formatLocalTime() + "] NOT SENT: " + mtScreenText(t.echo));
         requestUIUpdate = true;
@@ -616,6 +630,7 @@ static void mtHeardBack(const MtHeader &h) {
         if (!t.used || t.relay || t.id != h.id) continue;
         if (t.direct || t.team) { t.tries = 0; return; }   // on its way; who got it will answer
         if (t.text) {
+            if (t.phoneRef.length()) notifyPhone("SYS_TXSTATUS:" + t.phoneRef + "|relayed");
             String by = "a Meshtastic node";
             for (const auto &n : mtNodes) if (n.num && (n.num & 0xFF) == h.relay) by = mtName(n.num);
             char ctr[10];
@@ -631,7 +646,11 @@ static void mtHeardBack(const MtHeader &h) {
 // A teammate's ack: its message needs no more copies.
 void mtTeamAcked(uint32_t counter) {
     for (auto &t : mtQueue) {
-        if (t.used && t.team && t.text && t.counter == counter) { t.used = false; t.echo = ""; }
+        if (t.used && t.team && t.text && t.counter == counter) {
+            if (t.phoneRef.length()) notifyPhone("SYS_TXSTATUS:" + t.phoneRef + "|heard");
+            t.used = false;
+            t.echo = "";
+        }
     }
 }
 
@@ -640,6 +659,8 @@ static void mtOnRouting(const MtHeader &h, const MtData &d) {
         if (!t.used || t.relay || t.id != d.requestId || t.to != h.from) continue;
         const uint32_t err = mtParseRoutingError(d.payload, d.len);
         const String who = mtName(h.from);
+        if (t.text && t.phoneRef.length())
+            notifyPhone("SYS_TXSTATUS:" + t.phoneRef + (err == MT_ERR_NONE ? "|heard" : "|rejected"));
         if (t.text && err == MT_ERR_NONE) {
             char ctr[10];
             snprintf(ctr, sizeof(ctr), "%08lX", (unsigned long)t.id);
@@ -747,7 +768,7 @@ static bool mtDeliver(const uint8_t *pkt, size_t len, const MtHeader &h) {
             }
         }
     } else if (d.port == MT_PORT_TEXT) {
-        mtShowText(h.from, d.payload, d.len, forUs, group);
+        mtShowText(h.from, d.payload, d.len, direct, group);
         // Someone without a name yet: ask once who it is.
         if (node && !node->user.longName[0] && !node->asked && millis() - mtIntroLast > 5000) {
             node->asked = true;

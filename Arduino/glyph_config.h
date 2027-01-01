@@ -10,10 +10,6 @@ static const unsigned long MOVEMENT_KEEPALIVE_MS = 30000;
 static const unsigned long STANDBY_WAKE_MOVEMENT_MS = 2000;
 
 static const uint32_t DEEP_SLEEP_INTERVAL_MS = 8UL * 60UL * 1000UL;
-// A GLYPH that is not activated and has no phone linked sleeps after this
-// (glyph_license.ino). A button wakes it, still on the activation screen.
-static const unsigned long LOCKED_IDLE_SLEEP_MS = 10UL * 60UL * 1000UL;
-
 // Long enough to catch a button held or the device picked up; every
 // millisecond of it repeats every 8 minutes of deep sleep.
 static const unsigned long WAKE_CHECK_WINDOW_MS = 2000;

@@ -7,10 +7,10 @@
     "app_sha256  checked by the device before it switches to a downloaded image",
     "built       publication date, YYYY-MM-DD"
   ],
-  "version": "01.01.27.5",
+  "version": "02.01.27",
   "size": 4194304,
-  "app_size": 1783520,
-  "app_sha256": "ceabdfd721e731023a108be412b72c862e5186f0da402b29c5028adb5805d7cc",
+  "app_size": 1782096,
+  "app_sha256": "5922fed06bb5528ec8fe0bdedbafab0d6c47d47cae38d7b5e10475851bb6c54d",
   "built": "2027-01-02",
-  "notes": ""
+  "notes": "No activation. Meshtastic message status by packet, fresh GPS only, GNSS altitude and accuracy."
 }

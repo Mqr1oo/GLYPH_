@@ -18,7 +18,6 @@
 //   W_PONG:<name>|<rssi>|<snr>   an answer to W_PING
 //   W_SOS:<sos>|<n>              SOS changed, as in W_ST
 //   W_INFO:<text>                what GLYPH said about a command from the watch
-//   W_LOCK                       not activated: the phone app activates it
 //   W_END                        the answer to W_STATE is complete
 //   W_ENV:<temp>|<hum>|<health>|<sd 0/1>|<uptime s>   with every W_ST
 //   W_BOOK:<i>|<count>|<title>   the books on the card (count 0: none)
@@ -224,7 +223,6 @@ static void handleWatchLine(String line) {
     }
     watchCmdAt = millis();
     pingActivity();
-    if (!licenseValid) { watchSend("W_LOCK"); return; }
     if (line == "W_STATE")             sendWatchState();
     else if (line.startsWith("W_SEND:")) watchSendMessage(line.substring(7));
     else if (line == "W_SOS:1")        startSosBroadcast();
@@ -254,7 +252,7 @@ void serviceWatch() {
         watchRateMs = 15000;
         watchLastTick = millis();
     }
-    if (licenseValid && millis() - watchLastTick >= watchRateMs) {
+    if (millis() - watchLastTick >= watchRateMs) {
         watchLastTick = millis();
         sendWatchTick();
     }

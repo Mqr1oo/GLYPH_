@@ -80,9 +80,9 @@ fun HomeScreen(nav: NavHostController) {
         if (s.locked) {
             item {
                 InfoCard(Modifier.padding(bottom = 6.dp)) {
-                    Text("Not activated", style = MaterialTheme.typography.titleSmall, color = GlyphColors.Warn)
+                    Text("Update GLYPH", style = MaterialTheme.typography.titleSmall, color = GlyphColors.Warn)
                     Text(
-                        "Open the GLYPH app on your phone once to activate it.",
+                        "Install current firmware via USB.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

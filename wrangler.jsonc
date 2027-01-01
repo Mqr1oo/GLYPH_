@@ -1,29 +1,10 @@
-// The GLYPH website on Cloudflare: the static site, plus the activation API.
-// `npx wrangler deploy` (and Cloudflare's build on every push to main) runs
-// tools/build-site.js first, which collects the public pages into _site/.
-// Only /api/* reaches the Worker (worker/index.js); everything else is a
-// static file, served as before.
 {
   "name": "glyph",
   "compatibility_date": "2026-10-01",
-  "main": "worker/index.js",
-  "build": {
-    "command": "node tools/build-site.js"
-  },
+  "build": { "command": "node tools/build-site.js" },
   "assets": {
     "directory": "./_site",
-    "binding": "ASSETS",
     "html_handling": "none",
-    "not_found_handling": "none",
-    "run_worker_first": ["/api/*"]
-  },
-  // Activation codes and the signing key (worker/migrations/).
-  "d1_databases": [
-    {
-      "binding": "LICENSES",
-      "database_name": "glyph-licenses",
-      "database_id": "f7da6cdd-59fe-4f3b-a2e5-ebc52b7da066",
-      "migrations_dir": "worker/migrations"
-    }
-  ]
+    "not_found_handling": "none"
+  }
 }

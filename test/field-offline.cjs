@@ -103,7 +103,7 @@ const server = http
           "SYS_SEC:0",
           "SYS_CHAT:0",
           "SYS_CAPS:mt|med|mtnet|grp|safe|addr",
-          "SYS_ACC:4.7|120|4.5|8.0",
+          "SYS_ACC:4.7|120|4.5|8.0|896.4|8.1|1.26|3",
           "SYS_GPS:45.816123,25.678901",
           "SYS_ENV:12.4,71",
           "SYS_SATS:12",
@@ -115,6 +115,12 @@ const server = http
         ].forEach(rx);
       });
       await snap("gps");
+      assert.equal(await p.textContent("#sky-alt"), "896 m");
+      assert(await p.isVisible("#course-needle"));
+      assert(await p.evaluate(() => daylight({lat:0,lng:0},Date.UTC(2026,2,20,12)).startsWith("Sunset in ~6h")));
+      await p.click("#course-dial");
+      assert((await p.textContent("#info-detail")).includes("1.26"));
+      await p.keyboard.press("Escape");
       assert((await p.textContent("#field-course")).includes("120°"));
       await p.click("#card-safety .info-dot");
       assert(await p.isVisible("#field-info"));
@@ -145,6 +151,41 @@ const server = http
         (await p.evaluate(() => lines)).includes("CMD_TEXT:!00000002|Salut"),
       );
       await snap("dm");
+      assert(await p.evaluate(async () => {
+        rx("SYS_CAPS:mt|med|mtnet|grp|safe|addr|txref");
+        await sendQuick("Arrived");
+        await sendQuick("Wait for me");
+        const ids = lines.filter(l => l.startsWith("CMD_TX:")).map(l => l.slice(7).split("|")[0]);
+        if (ids.length !== 2) return false;
+        const state = id => document.querySelector('[data-msgid="' + id + '"] .msg-status')?.textContent;
+        rx("SYS_TXSTATUS:" + ids[1] + "|sent");
+        rx("SYS_TXSTATUS:" + ids[0] + "|heard");
+        rx("SYS_ACK:Ana|Ana: 12345678>M");
+        const ok = state(ids[0]) === "radio ACK" && state(ids[1]) === "sent on air";
+        rx("SYS_TXSTATUS:" + ids[1] + "|relayed");
+        rx("SYS_CAPS:mt|med|mtnet|grp|safe|addr");
+        return ok && state(ids[1]) === "relayed";
+      }));
+      assert(await p.evaluate(() => {
+        // Meshtastic apponly_pb2.ChannelSet.SerializeToString(), public + two test groups + LoRa config.
+        const proto = GROUP_LINK + "CgMSAQEKGBIQAAECAwQFBgcICQoLDA0ODxoETm9yZAonEiAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHxoDU3VkEgIIAQ==";
+        const opts = groupChannels(proto);
+        if (opts.length !== 2 || opts[0].key.length !== 16 || opts[1].key.length !== 32) return false;
+        document.getElementById("group-link").value = proto;
+        joinGroup();
+        const select = document.getElementById("group-choice");
+        if (select.hidden || select.options[2].text !== "#2 · Sud" || select.value !== "") return false;
+        select.value = "1";
+        joinGroup();
+        resetChannelChoice();
+        const bytes = name => groupBytes(groupLink(newGroup(name)).split("#")[1].replace(/-/g, "+").replace(/_/g, "/"));
+        const all = [10,3,18,1,1,...bytes("Nord"),...bytes("Sud")];
+        const link = GROUP_LINK + groupB64(all);
+        return groupChannels(link).map(g => g.name).join() === "Nord,Sud"
+          && !readGroupLink(link) && !groupChannels(GROUP_LINK + groupB64(all.slice(0,-1))).length
+          && !document.getElementById("lic-setup");
+      }));
+      assert(await p.evaluate(() => lines.some(l => l === "CMD_GRP:Sud|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")));
       await p.evaluate(async () => {
         await sendQuick("Send position");
       });
@@ -230,14 +271,20 @@ const server = http
           () => !!document.querySelector(".msg.sos:not([hidden])"),
         ),
       );
-      await p.evaluate(() => switchTab("tab-files"));
+      await p.evaluate(() => {
+        storeAreas([{n:45.83,s:45.8,w:25.65,e:25.69,layer:"vector",tiles:185,at:Date.now()}]);
+        switchTab("tab-files");
+      });
+      assert(await p.isVisible("#area-list button"));
       await snap("files");
-      await p.evaluate(() => switchTab("tab-map"));
+      await p.click("#area-list button");
       await p.waitForTimeout(1000);
       await snap("map");
       assert(await p.isVisible("#grid-info"));
+      assert(await p.evaluate(() => getComputedStyle(fieldEl("map-grid")).backgroundImage.includes("gradient")));
       await p.evaluate(async () => {
         rx("SYS_GPS:NO FIX");
+        if (!fieldEl("course-needle").classList.contains("hidden") || !fieldEl("sky-row").classList.contains("hidden")) throw Error("stale GNSS");
         if (!fieldEl("rescue-pos").textContent.includes("Last known"))
           throw Error("stale fix");
         rx("SYS_CAPS:mt|med");

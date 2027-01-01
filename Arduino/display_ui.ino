@@ -1024,35 +1024,6 @@ void renderSosScreen() {
     u8g2Fonts.print(stop);
 }
 
-// Not activated yet (glyph_license.ino): how to activate, and the chip ID
-// the app and the activation server know this GLYPH by.
-void renderLocked() {
-    const int w = display.width(), h = GLASS_H;
-    display.fillScreen(GxEPD_WHITE);
-    display.fillRect(0, 0, w, 34, GxEPD_BLACK);
-    u8g2Fonts.setForegroundColor(GxEPD_WHITE);
-    u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
-    u8g2Fonts.setFont(u8g2_font_helvB18_tf);
-    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width("GLYPH")) / 2, 26);
-    u8g2Fonts.print("GLYPH");
-
-    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-    const char *lines[] = { "Not activated", "Open the GLYPH app, connect,", "and enter your code." };
-    u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(lines[0])) / 2, 58);
-    u8g2Fonts.print(lines[0]);
-    u8g2Fonts.setFont(u8g2_font_helvB08_tf);
-    for (int i = 1; i < 3; i++) {
-        u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(lines[i])) / 2, 64 + i * 14);
-        u8g2Fonts.print(lines[i]);
-    }
-    String id = "ID " + chipId();
-    u8g2Fonts.setFont(u8g2_font_6x12_tf);
-    u8g2Fonts.setCursor((w - u8g2Fonts.getUTF8Width(id.c_str())) / 2, h - 8);
-    u8g2Fonts.print(id);
-}
-
 // PHONE: the pairing code on/off, Forget phone, and who is paired.
 int phoneMenuRow = 0;
 bool phoneForgetArmed = false;
@@ -1257,7 +1228,6 @@ void updateUI() {
         case PAGE_BOOK_LIST: renderBookList(); break;
         case PAGE_READER: renderReader(); break;
         case PAGE_MENU_PHONE: renderMenuPhone(); break;
-        case PAGE_LOCKED: renderLocked(); break;
         case PAGE_MEDICAL: renderMedical(); break;
         case PAGE_SAFETY: renderSafety(); break;
         case PAGE_PEOPLE: renderPeople(); break;

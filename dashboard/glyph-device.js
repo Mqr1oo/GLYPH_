@@ -24,11 +24,11 @@ let setupDismissed = false;   // "Later" on this link: do not reopen by itself
 // ---------------------------------------------------------------- lines
 // Called by handleIncomingData for every line; true when the line was ours.
 function deviceLine(val) {
-    if (val.startsWith('SYS_LIC:')) { licenseLine(val.substring(8)); return true; }
+    if (val.startsWith('SYS_LIC:')) { if (!val.startsWith('SYS_LIC:ok|')) showAlert('Update GLYPH', 'Install current firmware by USB to use this older board.'); return true; }
     if (val.startsWith('SYS_SETUP:')) {
         devStage = val.substring(10).trim();
         if (devStage === 'done') { if (setup.waiting) finishSetupDone(); }
-        else if (!setup.open && !setupDismissed && devLicensed !== false) openSetup();
+        else if (!setup.open && !setupDismissed) openSetup();
         renderDeviceGroup();
         return true;
     }
@@ -105,7 +105,7 @@ function deviceLine(val) {
 function deviceOnConnected() {
     clockSent = false;
     setupDismissed = false;
-    licenseOnConnected();
+
     scheduleLive(true);
 }
 
@@ -115,7 +115,7 @@ function deviceOnDisconnected() {
     // on the next link if the phone has no copy.
     glyphRouteAsked = null;
     clearTimeout(routeStopTimer);
-    licenseOnDisconnected();
+
     if (setup.open && !setup.only) closeSetup();
     renderDeviceGroup();
     renderRouteProgress();
@@ -355,7 +355,7 @@ function renderDeviceGroup() {
     const group = document.getElementById('card-device');
     if (!group) return;
     const known = !!devCfg;
-    group.classList.toggle('hidden', !known && !devPair && !devChip);
+    group.classList.toggle('hidden', !known && !devPair);
     if (known) {
         document.getElementById('dev-name').textContent = devCfg.name || 'not set';
         document.getElementById('dev-lang').textContent = SETUP_LANGS[devCfg.lang] || '?';

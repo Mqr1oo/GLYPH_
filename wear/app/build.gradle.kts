@@ -16,8 +16,8 @@ android {
         // Wear OS 4 and later: Bluetooth permissions without location.
         minSdk = 33
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.0.6"
     }
 
     // The Google Play upload key, from wear/keystore.properties (never in git;

@@ -64,7 +64,6 @@ struct GlyphMessage {
 #include "../Arduino/glyph_mt_core.h"
 #include "../Arduino/glyph_protocol.ino"
 #include "../Arduino/glyph_kml_parser.h"
-#include "../Arduino/glyph_license_core.h"
 #include "../Arduino/glyph_map_core.h"
 #include "../Arduino/glyph_medical_core.h"
 #include "../Arduino/glyph_safety_core.h"
@@ -573,48 +572,6 @@ static void testKmlParser() {
 }
 
 // ---------------------------------------------------------------------------
-// Activarea: semnatura serverului (worker/index.js, WebCrypto ECDSA P-256,
-// r||s) trebuie sa treaca de verificarea mbedtls de pe aparat. Cheia de aici e
-// una de unica folosinta, facuta la fel ca a serverului; nu e cea reala.
-static void testLicense() {
-    std::cout << "\n[Activare]\n";
-    const char *pubHex = "04259232bf912a2770830f161f6e1fcf167765a0de01fe7e995bb1ce0940768386"
-                         "aefaf94a387503d983eba05fc1cf945a71463e2a0233f5969a131d21c38b2d98";
-    const char *sigB64 = "9WfEZA17kLGSn8U2uCY6QtJbFX0D+7dS12bqFLxhPdWgEMzoAq3XwSzdi06+YoaQ8FP+4tMjMeujU8L9WyS2zw==";
-
-    uint8_t pub[65];
-    for (int i = 0; i < 65; i++) {
-        unsigned v = 0;
-        sscanf(pubHex + i * 2, "%2x", &v);
-        pub[i] = (uint8_t)v;
-    }
-    uint8_t sig[64];
-    size_t len = 0;
-    int rc = mbedtls_base64_decode(sig, sizeof(sig), &len,
-                                   (const unsigned char *)sigB64, strlen(sigB64));
-    CHECK(rc == 0 && len == 64, "semnatura are 64 de octeti (r||s)");
-
-    CHECK(glyphLicenseVerify("A1B2C3D4E5F6", sig, 64, pub), "activarea pentru cipul ei e acceptata");
-    CHECK(!glyphLicenseVerify("FFEEDDCCBBAA", sig, 64, pub), "aceeasi activare pe alt cip e respinsa");
-    CHECK(!glyphLicenseVerify("a1b2c3d4e5f6", sig, 64, pub), "ID-ul cipului se scrie cu majuscule");
-    CHECK(!glyphLicenseVerify("A1B2C3D4E5", sig, 64, pub), "ID-ul cipului are 12 cifre hex");
-    CHECK(!glyphLicenseVerify("A1B2C3D4E5F6", sig, 63, pub), "semnatura scurta e respinsa");
-
-    uint8_t bad[64];
-    memcpy(bad, sig, 64);
-    bad[10] ^= 0x01;
-    CHECK(!glyphLicenseVerify("A1B2C3D4E5F6", bad, 64, pub), "un bit schimbat in semnatura o strica");
-
-    uint8_t otherPub[65];
-    memcpy(otherPub, pub, 65);
-    otherPub[64] ^= 0x01;
-    CHECK(!glyphLicenseVerify("A1B2C3D4E5F6", sig, 64, otherPub), "alta cheie publica nu o accepta");
-
-    CHECK(glyphChipIdValid("0123456789AB"), "un ID valid");
-    CHECK(!glyphChipIdValid("0123456789AG"), "litere in afara hex sunt respinse");
-}
-
-// ---------------------------------------------------------------------------
 // Harta: fisierul cu relief (curbe de nivel) si liniile punctate/intrerupte.
 //
 // Fisierul il face aplicatia; aici construim unul la fel, octet cu octet, si
@@ -829,7 +786,6 @@ int main() {
     testSender();
     testReplayProtection();
     testKmlParser();
-    testLicense();
     testMapCore();
     testSatReport();
     testMedical();

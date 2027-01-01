@@ -9,6 +9,21 @@ No SIM card, no mobile signal, no servers.
 > This is the source. App releases, the guide and photos are at
 > [github.com/Mqr1oo/GLYPH](https://github.com/Mqr1oo/GLYPH).
 
+## Meshtastic compatibility
+
+Use the same LongFast preset, region and frequency slot. Start with a public test
+message, then select the node by its full ID under Private. Exchange NodeInfo
+before sending a direct message. A missing key never causes a public retry.
+For a shared channel, paste a Meshtastic link and select one named channel
+(16 or 32 byte key, up to 11 UTF-8 bytes for the name, hashes 0 and 8 reserved).
+GLYPH keeps its radio settings and supports one such group at a time.
+Team mode is specific to GLYPH. The phone uses the GLYPH Bluetooth protocol.
+
+On firmware 02.01.27 with the updated app, "sent on air" means the local radio
+transmitted. "relayed" means another node repeated the packet. "radio ACK"
+means a radio replied. None of these indicates that a person read the message.
+SOS is a radio message and does not call emergency services.
+
 ## What it does
 
 - **Meshtastic, always**: every GLYPH is a node on the default Meshtastic
@@ -105,7 +120,7 @@ compiled there.
 | Path | What it is |
 |---|---|
 | `Arduino/` | Firmware: radio, mesh, crypto, GPS, e-ink UI, SD, BLE, Wi-Fi update |
-| `dashboard/` | The phone app, a PWA on Web Bluetooth and Leaflet: `glyph.html` (markup), `glyph.css`, `glyph.js`, `glyph-lock.js` (access screen), `sw.js` (offline), `vendor/` (Leaflet and the fonts, kept here so nothing loads from a CDN) |
+| `dashboard/` | The phone app, a PWA on Web Bluetooth and Leaflet: `glyph.html` (markup), `glyph.css`, `glyph.js`, `sw.js` (offline), `vendor/` (Leaflet and the fonts, kept here so nothing loads from a CDN) |
 | `flasher/` | USB installer (ESP Web Tools): `index.html`, `flasher.css`, `flasher.js`; the published images and `publish.py` |
 | `KML/` | Stand-alone route creator and viewer: `index.html`, `kml.css`, `kml.js` |
 | `test/` | Native tests for the pure firmware logic: time, distance, crypto, packets, KML |

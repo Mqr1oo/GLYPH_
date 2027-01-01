@@ -110,6 +110,9 @@ void sensorTask(void * pvParameters) {
                                            (double)myGNSS.getLongitude() / 1e7,
                                            myGNSS.getAltitudeMSL() / 1e3);
                             lastSIV = myGNSS.getSIV();
+                            gnssFixType = myGNSS.getFixType(0);
+                            gnssVerticalError = myGNSS.getVerticalAccEst(0) / 1000.0f;
+                            gnssPdop = myGNSS.getPDOP(0);
 
                             lastAccuracy = myGNSS.getHorizontalAccEst() / 1000.0f;   // mm -> meters
 

@@ -621,7 +621,7 @@ void sendTelemetryBLE() {
         // Fixed buffers, not String concatenation: this runs every few seconds
         // while the phone is connected and was a main source of heap
         // fragmentation, which showed up as a random reset after hours.
-        char buf[64];
+        char buf[112];
 
         // The gaps are required: the BLE queue is small and back-to-back
         // notifications were lost.
@@ -633,14 +633,17 @@ void sendTelemetryBLE() {
         snprintf(buf, sizeof(buf), "SYS_CHG:%d", batteryCharging() ? 1 : 0);
         notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
 
-        snprintf(buf, sizeof(buf), "SYS_SATS:%u", (unsigned)lastSIV);
+        snprintf(buf, sizeof(buf), "SYS_SATS:%u", (unsigned)(liveGnssFix() ? lastSIV : 0));
         notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
 
         if (liveGnssFix()) {
             double bLat, bLon;
-            getGpsPosition(bLat, bLon);
-            snprintf(buf, sizeof(buf), "SYS_ACC:%.1f|%.1f|%.1f|%.1f", lastAccuracy,
-                     gpsCourseValid() ? currentHeading : -1.0f, currentSpeed, courseError);
+            float altMsl;
+            getGpsPosition(bLat, bLon, altMsl);
+            // Keep the first four fields stable for earlier phone builds.
+            snprintf(buf, sizeof(buf), "SYS_ACC:%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.2f|%u", lastAccuracy,
+                     gpsCourseValid() ? currentHeading : -1.0f, currentSpeed, courseError,
+                     altMsl, gnssVerticalError, gnssPdop * .01, (unsigned)gnssFixType);
             notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
             snprintf(buf, sizeof(buf), "SYS_GPS:%.6f,%.6f", bLat, bLon);
         } else {

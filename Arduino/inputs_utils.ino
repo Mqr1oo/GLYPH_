@@ -8,34 +8,6 @@ double getTraveledDistance() {
 }
 
 bool processVirtualCommand(String cmd) {
-    // Activation first; until then only what activating, pairing and
-    // updating need (glyph_license.ino).
-    if (handleLicenseCommand(cmd)) return true;
-    if (!licenseValid && !allowedWhileLocked(cmd)) { sendLicenseState(); return true; }
-
-    if (cmd.equalsIgnoreCase("bypass")) {
-        currentLang = 1; 
-        prefs.putInt("lang", currentLang);
-
-        currentFreq = 868.0;
-        prefs.putFloat("freq", currentFreq);
-        prefs.putString("version", OS_VERSION);
-
-        beginRadio(currentFreq);
-
-        myName = "username";
-        prefs.putString("name", myName);
-
-        setUtcMinutes(120);
-
-        currentState = PAGE_MENU_MAIN;
-        fullRefreshNeeded = false;
-        requestUIUpdate = true;
-        
-        notifyPhone("[GLYPH] Setup BYPASSED!");
-        return true;
-    }
-
     if (handlePairCommand(cmd)) return true;
     if (handleSetupCommand(cmd)) return true;
 
@@ -118,7 +90,6 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
 
     if (cmd == "CMD_STATE") {
-        sendLicenseState(); delay(BLE_NOTIFY_GAP_MS);
         sendChatMode(); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone(sosActive() ? "SYS_SOS:1|" + String(sosRounds()) :
                     sosArmed() ? "SYS_SOS:2|" + String(sosSecondsToNext()) : String("SYS_SOS:0|0"));
@@ -154,7 +125,7 @@ bool processVirtualCommand(String cmd) {
         // no repeater mode to offer.
         // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
         // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|mtnet|grp|safe|addr"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|terrain|routeclear|mt|med|mtnet|grp|safe|addr|txref"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -167,11 +138,8 @@ bool processVirtualCommand(String cmd) {
         delay(BLE_NOTIFY_GAP_MS);
         // The wizard page, the settings and pairing; then the end marker, so
         // the app knows the whole answer arrived.
-        // Not activated: no wizard yet, the app activates it first.
-        if (licenseValid) {
-            sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
-            sendCfg();             delay(BLE_NOTIFY_GAP_MS);
-        }
+        sendSetupStage();      delay(BLE_NOTIFY_GAP_MS);
+        sendCfg();             delay(BLE_NOTIFY_GAP_MS);
         sendPairState();       delay(BLE_NOTIFY_GAP_MS);
         mtSendShareState();    delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_STATE_END"); delay(BLE_NOTIFY_GAP_MS);

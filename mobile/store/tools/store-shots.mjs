@@ -26,7 +26,6 @@ await page.addStyleTag({ content: '#toasts{display:none!important}' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 await page.evaluate(() => {
-  const ov = document.getElementById('glyph-security-overlay'); if (ov) ov.style.display = 'none';
   window.sendCmd = async () => true;
   window.bleWrite = async () => true;
   window.armLegacyProbe = () => {};
@@ -37,7 +36,7 @@ await page.evaluate(() => {
    'SYS_BATT:86', 'SYS_SATS:11', 'SYS_ENV:9.6,64', 'SYS_GPS:46.61420,12.29610', 'SYS_HEALTH:OK', 'SYS_SD:1',
    'SYS_REC:0', 'SYS_TEAMNAME:ALPINE', 'SYS_SEC:1', 'SYS_PWR:0',
    'SYS_MATE:MAYA|46.62510|12.30210|40', 'SYS_MATE:SAM|46.60390|12.28200|95', 'SYS_STATE_END'].forEach(feed);
-  for (const id of ['setup', 'usb-setup', 'lic-setup', 'pair-banner', 'custom-modal']) {
+  for (const id of ['setup', 'usb-setup', 'pair-banner', 'custom-modal']) {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   }
   const box = document.getElementById('chat-box');

@@ -21,33 +21,61 @@ function groupLink(g) {
         .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// Reads such a link; null when it holds no private channel. Of several
-// channels the first one with a real key is taken.
-function readGroupLink(text) {
-    const m = String(text).trim().match(/#([A-Za-z0-9_\-+/=]+)$/);
-    if (!m) return null;
-    let b;
-    try { b = groupBytes(m[1].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '')); } catch (e) { return null; }
-    const fields = (buf) => {
-        const out = [];
+// Parse the ChannelSet locally. Never apply the sender's LoRa configuration.
+function groupChannels(text) {
+    const m = String(text).trim().match(/^https?:\/\/(?:www\.)?meshtastic\.org\/e\/?(?:\?[^#]*)?#([A-Za-z0-9_\-+/=]+)$/i);
+    if (!m || m[1].length > 8192) return [];
+    function fields(buf) {
         let i = 0;
-        const num = () => { let v = 0, s = 1, c; do { c = buf[i++]; v += (c & 127) * s; s *= 128; } while (c > 127 && i < buf.length); return v; };
+        const num = () => {
+            let v = 0;
+            for (let shift = 0; shift <= 63 && i < buf.length; shift += 7) {
+                const b = buf[i++];
+                v += (b & 127) * 2 ** shift;
+                if (b < 128) return v;
+            }
+            throw Error('Invalid varint');
+        };
+        const out = [];
         while (i < buf.length) {
-            const k = num(), w = k & 7, f = Math.floor(k / 8);
-            if (w === 0) num();
-            else if (w === 2) { const n = num(); out.push([f, buf.subarray(i, i + n)]); i += n; }
-            else if (w === 5) i += 4;
-            else if (w === 1) i += 8;
-            else return out;
+            const tag = num(), field = Math.floor(tag / 8);
+            if (!field || tag > 0xffffffff) throw Error('Invalid tag');
+            switch (tag & 7) {
+                case 0: num(); break;
+                case 1: i += 8; break;
+                case 2: {
+                    const len = num();
+                    out.push([field, buf.subarray(i, i + len)]);
+                    i += len;
+                    break;
+                }
+                case 5: i += 4; break;
+                default: throw Error('Unsupported wire type');
+            }
+            if (i > buf.length) throw Error('Truncated field');
         }
         return out;
-    };
-    for (const [f, ch] of fields(b)) {
-        if (f !== 1) continue;
-        const parts = fields(ch), key = (parts.find(p => p[0] === 2) || [])[1], name = (parts.find(p => p[0] === 3) || [])[1];
-        if (key && name && (key.length === 16 || key.length === 32)) return { name: new TextDecoder().decode(name), key: Uint8Array.from(key) };
     }
-    return null;
+    try {
+        const bytes = groupBytes(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+        const options = [];
+        let slot = 0;
+        for (const [field, channel] of fields(bytes)) {
+            if (field !== 1) continue;
+            const index = slot++;
+            const parts = new Map(fields(channel)), key = parts.get(2), raw = parts.get(3);
+            if (!key || ![16,32].includes(key.length) || !raw?.length || raw.length > 11) continue;
+            const name = new TextDecoder('utf-8', {fatal:true}).decode(raw);
+            if (!name.trim() || /[|\x00-\x1f]/.test(name) || [0,8].includes(groupNumber(name,key))) continue;
+            options.push({name, key, index});
+        }
+        return options;
+    } catch { return []; }
+}
+
+function readGroupLink(text) {
+    const channels = groupChannels(text);
+    return channels.length === 1 ? channels[0] : null;
 }
 
 function newGroup(name) {
@@ -68,7 +96,10 @@ function groupLine(val) {
     if (!group || !document.getElementById('group-dialog').open) {
         document.getElementById('group-qr').replaceChildren();
     } else renderGroupSheet();
-    if (group && document.getElementById('group-dialog').open) document.getElementById('group-link').value='';
+    if (group && document.getElementById('group-dialog').open) {
+        document.getElementById('group-link').value = '';
+        resetChannelChoice();
+    }
     syncComposer();
     return true;
 }
@@ -124,10 +155,27 @@ function createGroup() {
     keepGroup(newGroup(name));
 }
 
+const channelChoice = document.getElementById('group-choice');
+function resetChannelChoice() {
+    channelChoice.hidden = true;
+    channelChoice.replaceChildren();
+}
+document.getElementById('group-link').addEventListener('input', resetChannelChoice);
+document.getElementById('group-dialog').addEventListener('close', resetChannelChoice);
+
 function joinGroup() {
-    const g = readGroupLink(document.getElementById('group-link').value);
-    if (!g || /[|\x00-\x1f]/.test(g.name) || new TextEncoder().encode(g.name).length > 11) { showToast('That is not a link to a private Meshtastic channel', 'warning'); return; }
-    keepGroup(g);
+    const channels = groupChannels(document.getElementById('group-link').value);
+    if (!channels.length) { showToast('No compatible private channel in this link', 'warning'); return; }
+    if (channels.length > 1 && channelChoice.hidden) {
+        channelChoice.replaceChildren(new Option('Choose a channel', ''));
+        channels.forEach((g, i) => channelChoice.add(new Option('#' + g.index + ' · ' + g.name, String(i))));
+        channelChoice.hidden = false;
+        channelChoice.focus();
+        return;
+    }
+    const selected = channels.length === 1 ? channels[0] : channels[channelChoice.value];
+    if (selected) keepGroup(selected);
+    else channelChoice.focus();
 }
 
 function shareGroup() {

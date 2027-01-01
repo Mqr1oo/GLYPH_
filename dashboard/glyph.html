@@ -23,32 +23,6 @@
 </head>
 <body>
 
-<!-- ====================== ECRAN DE BLOCARE ====================== -->
-<div id="glyph-security-overlay">
-  <div class="lock-card">
-    <img src="logo.svg" alt="GLYPH">
-    <div class="lock-title">GLYPH</div>
-    <div class="lock-sub" id="glyph-lock-sub">Enter the access code</div>
-
-    <input type="password" id="glyph-pass-input" autocomplete="off" autocorrect="off"
-           autocapitalize="off" spellcheck="false" placeholder="Access code">
-
-    <label class="lock-show">
-      <input type="checkbox" id="glyph-show-code"> Show code
-    </label>
-
-    <button id="glyph-unlock-btn">Unlock</button>
-    <p id="glyph-error-msg"></p>
-
-    <p class="lock-note">
-      This keeps casual visitors out. It runs in your browser, so anyone who reads
-      the page source can work around it &mdash; a gate, not a security boundary.
-    </p>
-  </div>
-</div>
-
-<script src="glyph-lock.js"></script>
-
 <!-- ====================== ANTET ====================== -->
 <header>
   <div class="brand">
@@ -93,9 +67,20 @@
 
     <div class="field-hero">
       <div class="field-line"><span id="field-state">GLYPH · OFFLINE</span><button onclick="document.getElementById('btn-connect').click()" id="field-connect">Connect</button></div>
-      <h1 id="field-fix">Find your position</h1>
+      <div class="fix-row">
+        <div><h1 id="field-fix">Find your position</h1>
       <div id="field-course" class="hidden"></div>
       <div id="field-age">Connect GLYPH for GPS readings</div>
+        </div>
+        <button id="course-dial" aria-label="GPS course and accuracy" onclick="showNavigation()">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="44" stroke="currentColor" fill="none" stroke-width="5" stroke-dasharray="1.2 4.56"/>
+            <text x="50" y="23">N</text><text x="81" y="54">E</text><text x="50" y="85">S</text><text x="19" y="54">W</text>
+            <circle cx="50" cy="50" r="5" fill="currentColor"/>
+            <path id="course-needle" class="hidden" fill="currentColor" d="M50 28 62 68 50 61 38 68Z"/>
+          </svg>
+        </button>
+      </div>
       <div class="field-line shortcuts">
         <button id="btn-copy-pos" onclick="copyPosition()" disabled>Copy GPS</button>
         <button onclick="markBase()" id="mark-base" disabled>Set base</button>
@@ -103,6 +88,11 @@
       </div>
       <span hidden id="val-gps"></span>
     </div>
+    <button class="hidden sky-row" id="sky-row" onclick="showNavigation()">
+      <span id="alt-read"><svg viewBox="0 0 24 24"><path d="m2 19 9-15 5 9 2-3 5 9ZM8 10l3 2 3-2"/></svg><span id="sky-alt"></span></span>
+      <span><svg viewBox="0 0 24 24"><path d="M2 17h20M6 21h12M6 17a6 6 0 0 1 12 0M12 2v6m-3-3 3 3 3-3M2 10l2 2m18-2-2 2"/></svg><span id="sky-sun"></span></span>
+      <svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg>
+    </button>
     <div class="card hidden" id="base-panel">
       <button onclick="clearBase()" class="link-btn">Clear</button>
       <b id="base-vector"></b><small id="base-note"></small>
@@ -130,7 +120,7 @@
       <div class="tile t-sats">
         <div class="tile-label">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7 9 3 5 7l4 4M17 11l4 4-4 4-4-4M8 12l4 4M16 8l3-3M9 21a6 6 0 0 0-6-6"/></svg>
-          GPS satellites
+          Satellites
         </div>
         <div class="tile-value" id="val-sats">0</div>
         <div class="tile-sub" id="val-fix">offline</div>
@@ -217,6 +207,7 @@
       </div>
     </div>
 
+    <div id="mesh-line"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8 7a7 7 0 0 0 0 10m8-10a7 7 0 0 1 0 10M5 4a11 11 0 0 0 0 16M19 4a11 11 0 0 1 0 16"/></svg><span id="mesh-band">Meshtastic</span><button onclick="openPeople()" id="mesh-peers">People</button></div>
     <button class="route-label hidden" id="group-bar" onclick="openGroup()">Group · Show QR or manage</button>
     <button class="route-label hidden" id="dm-bar" onclick="openPeople()"></button>
     <button class="route-label hidden" id="incoming-dm" onclick="openInbox()">New private message</button>
@@ -249,7 +240,7 @@
   <!-- ---------------- HARTA / RUTE ---------------- -->
   <div id="tab-map" class="tab-pane flush">
     <div class="map-wrap">
-      <div id="map"></div>
+      <div id="map"></div><div id="map-grid" aria-hidden="true"></div>
       <button id="grid-info" class="hidden" onclick="fitBase()">No map detail · north up</button>
 
       <div class="map-stats">
@@ -435,9 +426,13 @@
     </div>
 
     <div id="file-tools" class="field-line">
-      <button onclick="switchTab('tab-map');showToast('Frame the area, then tap the folded map to save it')">Save a map ↗</button>
-      <button onclick="markBase()" id="file-base">Save GPS base</button>
+      <button onclick="switchTab('tab-map');showToast('Frame the area, then tap the folded map to save it')"><svg viewBox="0 0 24 24"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>Offline map</button>
+      <button onclick="markBase()" id="file-base"><svg viewBox="0 0 24 24"><path d="M5 22V3h14l-3 5 3 5H5"/></svg>Set base</button>
     </div>
+    <section id="saved-maps" class="group hidden">
+      <div class="group-head">Saved areas</div>
+      <div class="card" id="area-list"></div>
+    </section>
     <section class="group files-view hidden" data-view="phone">
       <div class="group-head"><span>Recorded on this phone</span>
         <button class="link-btn" onclick="exportLog()">Export log</button>
@@ -510,7 +505,7 @@
       <h1>Settings</h1>
     </div>
 
-    <input type="search" class="input-box" id="settings-search" placeholder="Find a setting…" aria-label="Find a setting" oninput="findSettings()">
+    <label class="setting-query"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" class="input-box" id="settings-search" placeholder="Find a setting…" aria-label="Find a setting" oninput="findSettings()"></label>
     <small class="hidden" id="settings-empty">No settings match.</small>
     <!-- Until GLYPH answers, one line says so, not a label on every section. -->
     <div class="link-banner" id="control-link-banner">
@@ -524,13 +519,6 @@
     <section class="group hidden" id="card-device">
       <div class="group-head"><span>Device</span></div>
       <div class="card action-list">
-        <button class="action hidden" id="row-chip" onclick="licenseRowTap()">
-          <span class="ico sq green">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>
-          </span>
-          <span>GLYPH ID<span class="sub mono" id="dev-chip-sub"></span></span>
-          <span class="action-val" id="dev-chip">--</span>
-        </button>
         <button class="action hidden" id="btn-dev-setup" onclick="openSetup()">
           <span class="ico sq blue">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>
@@ -957,13 +945,6 @@
         </div>
         <div class="dl-track"><div class="dl-fill" id="usb-fill"></div></div>
       </div>
-      <!-- Asked once: the activation code that comes with a GLYPH (glyph-license.js). -->
-      <div class="usb-code hidden" id="usb-code-row">
-        <label for="usb-code">Activation code</label>
-        <input type="text" id="usb-code" class="input-box code-input" autocomplete="off" autocapitalize="characters"
-               autocorrect="off" spellcheck="false" placeholder="GLYPH-XXXX-XXXX-XXXX-XXXX">
-        <span class="usb-code-help">It came with your GLYPH. Checking it needs internet, once.</span>
-      </div>
       <label class="usb-factory">
         <input type="checkbox" id="usb-factory"> Erase everything on GLYPH (factory reset)
       </label>
@@ -980,32 +961,6 @@
     <div class="setup-error hidden" id="usb-note" role="status" aria-live="polite"></div>
     <button type="button" class="btn primary wide setup-next" id="btn-usb-flash" onclick="startUsbFlash()">Install</button>
     <button type="button" class="setup-link center hidden" id="usb-ready" onclick="closeUsbSetup()">My GLYPH already has it</button>
-  </div>
-</div>
-
-<!-- Activating a GLYPH: one code per GLYPH, asked once (glyph-license.js). -->
-<div class="setup lic-setup" id="lic-setup" aria-hidden="true" role="dialog" aria-labelledby="lic-title">
-  <div class="setup-top">
-    <button class="setup-link" type="button" onclick="laterLicenseSheet()">Later</button>
-    <span class="setup-link" aria-hidden="true"></span>
-  </div>
-  <div class="setup-body">
-    <section class="setup-step active">
-      <div class="setup-tick lic-key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M17 6l3 3M14.5 8.5l2.5 2.5"/></svg></div>
-      <h2 id="lic-title">Activate your GLYPH</h2>
-      <p>Enter the activation code that came with it. The code becomes this GLYPH's for good: it will not activate another one.</p>
-      <div class="usb-code">
-        <label for="lic-code">Activation code</label>
-        <input type="text" id="lic-code" class="input-box code-input" autocomplete="off" autocapitalize="characters"
-               autocorrect="off" spellcheck="false" placeholder="GLYPH-XXXX-XXXX-XXXX-XXXX">
-      </div>
-      <div class="lic-id">This GLYPH <b id="lic-chip">…</b></div>
-      <p class="lic-small">Activation needs internet once. After that GLYPH works anywhere, with no signal.</p>
-    </section>
-  </div>
-  <div class="setup-foot">
-    <div class="setup-error hidden" id="lic-note" role="status" aria-live="polite"></div>
-    <button type="button" class="btn primary wide setup-next" id="btn-lic" onclick="submitLicenseSheet()">Activate</button>
   </div>
 </div>
 
@@ -1088,6 +1043,7 @@
     <button onclick="createGroup()">Create private channel</button>
     <p>Or join an existing channel</p>
     <input class="input-box" id="group-link" placeholder="Paste Meshtastic link" autocomplete="off" aria-label="Channel link">
+    <select id="group-choice" class="input-box" aria-label="Meshtastic channel" hidden></select>
     <button onclick="joinGroup()">Join group</button>
   </div>
   <div id="group-has" class="hidden"><p>Scan in Meshtastic. Anyone with this code or link can read the group.</p>
@@ -1117,6 +1073,5 @@
 <script src="glyph-group.js"></script>
 <script src="glyph-safety.js"></script>
 <script src="field.js"></script>
-<script src="glyph-license.js"></script>
 </body>
 </html>

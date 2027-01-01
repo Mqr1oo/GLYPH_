@@ -12,21 +12,38 @@ function recentFix() {
 }
 function updateField() {
     const fresh = recentFix();
-    const course = fresh && lastReading.course;
+    fieldEl('mesh-band').textContent = isConnected && deviceCaps.has('mt') ? 'Meshtastic · LongFast' : 'Meshtastic';
+    fieldEl('mesh-peers').textContent = people.size ? 'People ('+people.size+')' : 'People';
+    const course = fresh && Date.now()-lastReading.at < 12000 ? lastReading.course : -1;
+    const validCourse = Number.isFinite(course) && course >= 0 && course < 360;
+    fieldEl('course-needle').classList.toggle('hidden', !validCourse);
+    fieldEl('course-needle').setAttribute('transform', 'rotate('+(validCourse ? course : 0)+' 50 50)');
+    fieldEl('course-dial').classList.toggle('valid', validCourse);
+    fieldEl('sky-row').classList.toggle('hidden', !fresh);
+    if (fresh) {
+        const altitude = altitudeLabel(lastReading);
+        fieldEl('alt-read').classList.toggle('hidden', !altitude);
+        fieldEl('sky-alt').textContent = altitude;
+        fieldEl('sky-sun').textContent = daylight(lastReading);
+    } else {
+        fieldEl('val-sats').textContent = '–';
+        if (isConnected) setFixText('searching', 'warn');
+    }
     const nav = fieldEl('field-course');
     nav.classList.toggle('hidden',!fresh || !Number.isFinite(lastReading.accuracy));
     if (fresh && Number.isFinite(lastReading.accuracy)) {
-        const hasCourse = Number.isFinite(course) && course >= 0;
+        const hasCourse = validCourse && Number.isFinite(lastReading.speed);
         nav.textContent = 'GPS ~'+Math.ceil(lastReading.accuracy)+' m'+(hasCourse
             ? ' · '+Math.round(course)%360+'° · '+lastReading.speed.toFixed(1)+' km/h' : '');
     }
     if (!fresh && lastDeviceFix) lastDeviceFix = null;
     if (!fresh && deviceMarker) { deviceMarker.remove(); deviceMarker=null; }
     if (!fresh && baseLine) baseLine.remove();
-    fieldEl('field-state').textContent = isConnected ? 'GPS  /  '+(fresh ? 'FIX' : 'WAITING') : 'GPS  /  DISCONNECTED';
-    fieldEl('field-connect').textContent = isConnected ? 'Linked' : 'Connect';
+    fieldEl('field-state').textContent = isConnected ? 'GNSS  /  '+(fresh ? 'LIVE' : 'SEARCHING') : 'GNSS  /  OFFLINE';
+    fieldEl('field-connect').classList.toggle('hidden', isConnected);
     fieldEl('field-fix').textContent = fresh ? coords(lastReading) : isConnected ? 'Waiting for GPS' : 'Find your position';
-    fieldEl('field-age').textContent = lastReading ? (fresh ? 'Received ' : 'Last known · '+coords(lastReading)+' · ')+stamp(lastReading) : 'Connect outdoors for a GPS fix';
+    fieldEl('field-age').textContent = fresh ? 'Updated '+Math.floor((Date.now()-lastReading.at)/1000)+' s ago' :
+        lastReading ? 'Last known · '+coords(lastReading)+' · '+stamp(lastReading) : isConnected ? 'Move to open sky' : 'Connect GLYPH outdoors';
     fieldEl('file-base').disabled = fieldEl('btn-copy-pos').disabled = fieldEl('mark-base').disabled = !fresh;
     fieldEl('mark-base').textContent = basePoint ? 'Reset base' : 'Set base';
     fieldEl('base-panel').classList.toggle('hidden', !basePoint);
@@ -233,6 +250,7 @@ function drawBase() {
     }).addTo(map);
 }
 function fitBase() {
+    if (basePoint) { followDevice = false; updateFollowButton(); }
     if (basePoint && recentFix()) map.fitBounds([basePoint,lastDeviceFix],{padding:[65,100],maxZoom:17});
     else if (basePoint) map.setView(basePoint,15);
     else showToast('Save a base on Home to see your return bearing');
@@ -246,12 +264,26 @@ function setupFieldMap() {
             const missing = vectorMaps && !isSatellite ? missingDetail() :
                 !fieldEl('map').querySelector('.leaflet-tile-loaded');
             fieldEl('grid-info').classList.toggle('hidden',!missing);
-            fieldEl('grid-info').textContent = 'N ↑ · No map detail'+(basePoint?' · Show base':'');
+            const el = fieldEl('map-grid');
+            el.classList.toggle('grid-only',missing);
+            if (!missing) return;
+            const size = map.getSize(), center = size.divideBy(2);
+            const mpp = map.distance(map.containerPointToLatLng(center),
+                map.containerPointToLatLng(center.add([1,0])));
+            if (!(mpp > 0)) return;
+            const target = 64*mpp, decade = 10 ** Math.floor(Math.log10(target));
+            const step = [1,2,5,10].find(n => n*decade >= target)*decade;
+            const pixels = step/mpp;
+            const anchor = map.latLngToContainerPoint(basePoint ? [basePoint.lat,basePoint.lng] : [0,0]);
+            el.style.setProperty('--step',pixels+'px');
+            el.style.setProperty('--origin',(anchor.x % pixels)+'px '+(anchor.y % pixels)+'px');
+            fieldEl('grid-info').textContent = 'N ↑ · No map · ~'+(step>=1000 ? step/1000+' km' : Math.round(step)+' m')+'/cell'+(basePoint?' · Base ↗':'');
         },450);
     }
     inspectDetail = inspectMap;
     for (const layer of [streetLayer,satelliteLayer]) layer.on('tileerror load tileload',inspectMap);
-    map.on('moveend layeradd',inspectMap);
+    map.on('movestart',()=>fieldEl('map-grid').classList.remove('grid-only'));
+    map.on('moveend layeradd resize',inspectMap);
     window.addEventListener('offline',inspectMap);
     drawBase(); inspectMap();
 }
@@ -263,7 +295,13 @@ for (const section of document.querySelectorAll('#tab-control > section.group'))
     if (!head || head.querySelector('button')) continue;
     const btn = document.createElement('button');
     btn.className = 'settings-row';
+    const icon = section.querySelector('.sq svg')?.cloneNode(true) || document.createElementNS('http://www.w3.org/2000/svg','svg');
+    if (!icon.childElementCount || section.id === 'card-shortcuts') {
+        icon.setAttribute('viewBox','0 0 24 24');
+        icon.innerHTML = '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M3 7h6m4 0h8M3 17h11m4 0h3M9 4v6m7 4v6"/>';
+    }
     btn.textContent = head.textContent.trim();
+    if (icon) { icon.setAttribute('aria-hidden','true'); btn.prepend(icon); }
     head.replaceChildren(btn);
     section.classList.add('foldable','folded');
     btn.setAttribute('aria-expanded','false');
@@ -309,7 +347,7 @@ for (const section of document.querySelectorAll('section.group')) {
     addInfo(head,head.textContent.trim(),()=>notes.map(n=>n.textContent.trim()).join(' '));
 }
 addInfo(fieldEl('card-safety').querySelector('.group-head'),'Safety timer','Check in before time runs out. After a 3-minute warning, GLYPH sends a radio SOS even without your phone. The timer can override Stealth.');
-addInfo(document.querySelector('.comms-top'),'Messages','Public reaches the open channel. Team uses your GLYPH team. Group uses a shared Meshtastic key. Private addresses one node. Verify its ID with the person. A key alone does not prove identity. Sent on air means the radio transmitted.');
+addInfo(document.querySelector('.comms-top'),'Messages','Public reaches the open channel. Team uses your GLYPH team. Group uses a shared Meshtastic key. Private addresses one node. Verify its ID with the person. A key alone does not prove identity. Sent on air means the radio transmitted. Relayed means another node repeated it. A radio ACK never proves a person read it.');
 addInfo(document.querySelector('#tab-files .page-head'),'Offline files','Tracks stay on the phone. SD card and Books use Bluetooth. Save detailed maps before leaving coverage.');
 addInfo(document.querySelector('#tab-control .page-head'),'Settings','Tap a section to expand it or search by name. Connect GLYPH to see supported features. Find the guide and USB install under App.');
 addInfo(fieldEl('offline-note'),'Offline map','Use saved areas and local town search. Automatic routing needs internet. Straight lines may cross obstacles.');
@@ -342,3 +380,38 @@ function missingDetail() {
 }
 
 updateField();
+
+// NOAA fractional-year approximation. Evaluate the solar day at this longitude,
+// including at the date line. Time comes from the phone, coordinates from GNSS.
+function daylight(point, now = Date.now()) {
+    const day = 86400000, rad = Math.PI/180, {lat,lng} = point;
+    const start = Math.floor(now/day + lng/360)*day;
+    const year = new Date(start).getUTCFullYear();
+    const jan = Date.UTC(year,0,1);
+    const g = 2*Math.PI*(start-jan)/(Date.UTC(year+1,0,1)-jan);
+    const c = Math.cos, s = Math.sin;
+    const eq = 229.18*(.000075+.001868*c(g)-.032077*s(g)-.014615*c(2*g)-.040849*s(2*g));
+    const dec = .006918-.399912*c(g)+.070257*s(g)-.006758*c(2*g)+.000907*s(2*g)-.002697*c(3*g)+.00148*s(3*g);
+    const ratio = (c(90.833*rad)-s(lat*rad)*s(dec))/(c(lat*rad)*c(dec));
+    if (Math.abs(ratio) > 1) return 'No sunset today';
+    const noon = start + (720-4*lng-eq)*60000;
+    const half = Math.acos(ratio)/rad*240000;
+    const mins = Math.ceil((noon+half-now)/60000);
+    if (now < noon-half || mins <= 0) return 'Sun below horizon';
+    return 'Sunset in ~'+Math.floor(mins/60)+'h '+String(mins%60).padStart(2,'0')+'m';
+}
+function altitudeLabel(p) {
+    return p.fixType === 3 && Number.isFinite(p.altitude) && p.vertical >= 0 ?
+        Math.round(p.altitude)+' m' : '';
+}
+function showNavigation() {
+    const p = lastReading;
+    if (!recentFix()) return explain('GPS course','Connect GLYPH outdoors. Walk steadily to see your direction of travel. The dial points north up and does not track phone rotation.');
+    const details = [coords(p), 'Received '+stamp(p)];
+    if (altitudeLabel(p)) details.push('Altitude MSL  '+altitudeLabel(p)+' ± '+Math.ceil(p.vertical)+' m');
+    if (p.pdop > 0) details.push('Satellite geometry · PDOP '+p.pdop.toFixed(2)+' (lower is better)');
+    if (p.course >= 0 && Date.now()-p.at < 12000) details.push('Course over ground  '+Math.round(p.course)%360+'° true ± '+Math.ceil(p.error)+'°');
+    details.push('North is up. The arrow shows travel direction only while moving.',
+        'Sunset uses the phone clock and a flat horizon. Mountains can block sunlight earlier.');
+    explain('GNSS details', details.join('\n'));
+}

@@ -57,7 +57,7 @@ data class BookPage(val title: String, val percent: Int, val text: String)
 data class GlyphState(
     val link: Link = Link.OFF,
     val ready: Boolean = false,          // the answer to W_STATE is complete
-    val locked: Boolean = false,         // not activated yet
+    val locked: Boolean = false,         // legacy firmware
     val name: String = "",
     val team: String = "",
     val version: String = "",

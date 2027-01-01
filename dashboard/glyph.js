@@ -85,7 +85,9 @@ const MAX_CHAT_MESSAGES = 300; // FIX: chat-ul crestea la infinit (memorie)
 let lastHealthState = 'OK';
 let isSecureMode = false;
 let currentTeam = 'ALPHA';
-let lastOutgoingId = null;
+try {
+    for (const key of ['glyph_license_code','glyph_license_chips','glyph_unlocked_v2']) localStorage.removeItem(key);
+} catch {}
 let isCharging = false;
 let lastBatteryPct = null;
 let sdPresent = true;
@@ -437,8 +439,8 @@ function handleIncomingData(event) {
         return;
     }
     if (val.startsWith("SYS_ACC:")) {
-        const [accuracy,course,speed,error] = val.slice(8).split('|').map(Number);
-        pendingNav = {accuracy,course,speed,error};
+        const [accuracy,course,speed,error,altitude,vertical,pdop,fixType] = val.slice(8).split('|').map(Number);
+        pendingNav = {accuracy,course,speed,error,altitude,vertical,pdop,fixType,received:Date.now()};
         return;
     }
     if (val.startsWith("SYS_GPS:")) {
@@ -446,7 +448,7 @@ function handleIncomingData(event) {
         const noFix = gpsData.includes("NO FIX");
         setGpsText(gpsData, noFix);
         lastDeviceFix = parseFixFromTelemetry(gpsData);
-        if (lastDeviceFix) lastReading = {...lastDeviceFix, ...pendingNav, at: Date.now()};
+        if (lastDeviceFix) lastReading = {...lastDeviceFix, ...(pendingNav && Date.now()-pendingNav.received < 3500 ? pendingNav : {}), at: Date.now()};
         pendingNav = null;
         if (!lastDeviceFix && deviceMarker) { deviceMarker.remove(); deviceMarker = null; }
         setFixText(noFix ? 'searching…' : 'fix', noFix ? 'warn' : 'good');
@@ -621,9 +623,20 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_WOTA:"))       { noteOtaProgress(parseInt(val.substring(9), 10)); return; }
 
     // ---- confirmare venita pe radio de la un coechipier ----
-    if (val.startsWith("SYS_ACK:")) {
-        const p = val.substring(8).split('|');
-        if (p.length >= 2) noteRadioAck(p[0], p.slice(1).join('|'));
+    if (val.startsWith('SYS_TXSTATUS:')) {
+        const match = /^SYS_TXSTATUS:(M[a-z0-9]{1,19})\|(sent|heard|relayed|failed|rejected)$/.exec(val);
+        if (match && deviceCaps.has('txref')) {
+            const [, id, status] = match;
+            if (writingTx.has(id)) { writingTx.set(id, status); return; }
+            clearTimeout(pendingTx.get(id)?.timer);
+            pendingTx.delete(id);
+            setMsgStatus(id, status);
+        }
+        return;
+    }
+    // Older radios supply no phone message ID. Never guess which message was acknowledged.
+    if (val.startsWith('SYS_ACK:')) {
+        if (!deviceCaps.has('txref')) showToast('Radio confirmation');
         return;
     }
 
@@ -663,7 +676,7 @@ function handleIncomingData(event) {
     if (val.startsWith("[SYS] Transmit failed")
         || val.startsWith("[SYS] Encryption failed")
         || val.startsWith("[SYS] Radio unavailable")) {
-        failOldestOutgoing();
+        if (!deviceCaps.has('txref')) failOldestOutgoing();
         appendMsg(val, 'rx');
         return;
     }
@@ -746,10 +759,7 @@ function appendMsg(text, type, opts) {
             // confirma ca a plecat chiar pe radio.
             const st = document.createElement('span');
             st.className = 'msg-status ' + (opts.status || 'pending');
-            st.innerText = opts.status === 'sent' ? 'sent on air'
-                         : opts.status === 'failed' ? 'NOT SENT'
-                         : opts.status === 'unknown' ? 'no confirmation'
-                         : 'sending…';
+            st.innerText = txLabel(opts.status);
             div.appendChild(st);
         }
     }
@@ -913,13 +923,18 @@ async function sendMessageText(text) {
     }
     const id = newMsgId();
     const target = destination();
-    const wire = deviceCaps.has('addr')
+    const wire = deviceCaps.has('txref')
+        ? 'CMD_TX:' + id + '|' + (directId || String(chatMode)) + '|' + body
+        : deviceCaps.has('addr')
         ? 'CMD_TEXT:' + (directId || String(chatMode)) + '|' + body
         : text;
-    if (await sendCmd(wire)) {
-        appendMsg(text, 'tx', { id, target, status: 'pending' });
-        trackOutgoing(id, text);
-        lastOutgoingId = id;
+    writingTx.set(id, null);
+    const delivered = await sendCmd(wire);
+    const early = writingTx.get(id);
+    writingTx.delete(id);
+    if (delivered || early) {
+        appendMsg(text, 'tx', { id, target, status: early || 'pending' });
+        if (!early) trackOutgoing(id, text);
         logEvent('tx', target === 'public' ? text : '[private]');
         feedTrip('tx');
         return true;
@@ -1780,6 +1795,27 @@ function refreshAreasRow() {
     const row = document.getElementById('btn-clear-areas');
     if (!row) return;
     const list = loadAreas();
+    const areas = document.getElementById('area-list');
+    areas.replaceChildren();
+    document.getElementById('saved-maps').classList.toggle('hidden', !list.length);
+    for (const a of [...list].reverse()) {
+        if (![a.n,a.s,a.e,a.w].every(Number.isFinite)) continue;
+        const btn = document.createElement('button');
+        btn.className = 'action';
+        const title = document.createElement('span'), detail = document.createElement('span');
+        title.textContent = ((a.n+a.s)/2).toFixed(3)+', '+((a.e+a.w)/2).toFixed(3);
+        detail.className = 'sub';
+        detail.textContent = (a.layer === 'satellite' ? 'Imagery' : 'Map')+' · '+a.tiles+' tiles · '+new Date(a.at).toLocaleDateString();
+        title.append(detail);
+        btn.append(title);
+        btn.onclick = () => {
+            switchTab('tab-map');
+            followDevice = false; updateFollowButton();
+            if (isSatellite !== (a.layer === 'satellite')) toggleMapStyle();
+            requestAnimationFrame(() => map.fitBounds([[a.s,a.w],[a.n,a.e]], {padding:[24,36]}));
+        };
+        areas.append(btn);
+    }
     row.classList.toggle('hidden', !list.length);
     const tiles = list.reduce((n, a) => n + (a.tiles || 0), 0);
     document.getElementById('areas-sub').textContent =
@@ -2061,10 +2097,6 @@ if (NATIVE_USB) {
     loadAppFirmware();
 }
 
-document.getElementById('usb-code').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); startUsbFlash(); }
-});
-
 function setUsbNote(text, kind) {
     const el = document.getElementById('usb-note');
     el.textContent = text || '';
@@ -2085,9 +2117,6 @@ function openUsbSetup(first) {
     document.getElementById('usb-ready').classList.toggle('hidden', !first);
     document.getElementById('btn-usb-flash').textContent = 'Install';
     document.getElementById('usb-factory').checked = false;
-    // The activation code, asked once (glyph-license.js).
-    document.getElementById('usb-code-row').classList.toggle('hidden', usbCodeKnown());
-    document.getElementById('usb-code').value = '';
     setUsbNote('');
     el.classList.add('show');
     el.setAttribute('aria-hidden', 'false');
@@ -2110,7 +2139,6 @@ async function startUsbFlash() {
     if (!NATIVE_USB || usbFlashing) return;
     const setup = document.getElementById('usb-setup');
     if (setup.classList.contains('done')) { closeUsbSetup(); return; }
-    if (!await usbCodeOk()) return;
     let found = [];
     try { found = await GlyphNative.usb.devices(); } catch (e) {}
     if (!found.length) {
@@ -2401,7 +2429,7 @@ function ensurePinLayer() {
 
 function placeIcon(p) {
     const color = p.sos ? '#FF453A' : p.mine ? '#0A84FF' : '#FFB020';
-    const html = '<div class="place-pin' + (p.sos ? ' sos' : '') + '" style="--c:' + color + '">'
+    const html = '<div class="place-pin' + (p.sos ? ' sos' : p.mine ? ' mine' : '') + '" style="--c:' + color + '">'
         + '<span class="place-dot"></span>'
         + '<span class="place-name">' + escapeHtml(p.sos ? p.who + ' SOS' : p.who) + '</span></div>';
     return L.divIcon({ className: '', html, iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -8] });
@@ -3245,8 +3273,7 @@ function requestSDList() {
         if (sdListing) {
             sdListing = false;
             document.getElementById('sd-list').innerHTML =
-                '<div class="empty">No answer from the device.<br>'
-                + 'This needs the updated firmware — the older build has no SD commands.</div>';
+                '<div class="empty">No reply from GLYPH. Check the card and retry.</div>';
         }
     }, 8000);
 }
@@ -3508,6 +3535,8 @@ function alertOnce(key, on, text, level) {
 // =====================================================================
 
 const MAX_STORED_MESSAGES = 400;
+// A notification can beat the Bluetooth write response, especially over USB bridges.
+const writingTx = new Map();
 const pendingTx = new Map();       // id -> { text, timer }
 const TX_ACK_TIMEOUT_MS = 12000;
 
@@ -3528,14 +3557,16 @@ async function saveMessage(rec) {
     } catch (e) {}
 }
 
+function txLabel(status) {
+    return ({sent: 'sent on air', failed: 'NOT SENT', unknown: 'no confirmation',
+        heard: 'radio ACK', relayed: 'relayed', rejected: 'delivery error'})[status] || 'sending…';
+}
+
 function setMsgStatus(id, status) {
     const el = document.querySelector('[data-msgid="' + id + '"] .msg-status');
     if (el) {
         el.className = 'msg-status ' + status;
-        el.innerText = status === 'sent' ? 'sent on air'
-                     : status === 'failed' ? 'NOT SENT'
-                     : status === 'unknown' ? 'no confirmation'
-                     : 'sending…';
+        el.innerText = txLabel(status);
     }
     dbGetAll('messages').then(all => {
         const rec = all.find(m => m.id === id);
@@ -4189,35 +4220,6 @@ function cancelUpload() {
 // =====================================================================
 // CONFIRMARI VENITE PE RADIO
 //
-// Aparatul trimite SYS_ACK cand un coechipier a auzit mesajul nostru. E o
-// treapta peste "sent on air": aia inseamna ca radioul a emis, asta
-// inseamna ca l-a auzit cineva. Pentru un mesaj de pe munte, diferenta e
-// singurul lucru care conteaza.
-// =====================================================================
-
-const ackHeardBy = new Map();      // contor (hex) -> Set de nume
-
-function noteRadioAck(sender, body) {
-    // corpul: "NUME: 0000001A>DESTINATAR"
-    const m = String(body).match(/([0-9A-Fa-f]{8})>(.+)$/);
-    if (!m) return;
-    const ctr = m[1].toUpperCase();
-
-    if (!ackHeardBy.has(ctr)) ackHeardBy.set(ctr, new Set());
-    ackHeardBy.get(ctr).add(sender);
-    if (ackHeardBy.size > 60) ackHeardBy.delete(ackHeardBy.keys().next().value);
-
-    // Aparatul nu ne spune ce contor a primit mesajul nostru, deci legam
-    // confirmarea de cel mai recent mesaj trimis si inca neconfirmat.
-    const target = lastOutgoingId;
-    if (!target) return;
-    const names = [...ackHeardBy.get(ctr)].join(', ');
-    setMsgStatus(target, 'heard');
-    const el = document.querySelector('[data-msgid="' + target + '"] .msg-status');
-    if (el) el.innerText = 'heard by ' + names;
-    showToast(sender + ' received your message', 'success');
-    logEvent('ack', sender);
-}
 
 // =====================================================================
 // SOS: starea raportata de aparat
@@ -4662,9 +4664,7 @@ function noteUnknownCommand(name) {
 // serve it from localhost; neither is an address GLYPH can download from.
 // Off the site, firmware therefore comes from the site's full address.
 // The site (GitHub Pages, tools/build-site.js) holds the flasher and the
-// published firmware; GLYPH checks a download by its SHA-256, not by the
-// host it came from. Activation (glyph-license.js) stays on Cloudflare.
-const SITE_ORIGIN = 'https://glyph.cinevacuceva256.workers.dev';
+// published firmware; GLYPH checks a download by its SHA-256, not by the host.
 const SITE_ROOT   = 'https://mqr1oo.github.io/GLYPH_/';
 function siteUrl(path) { return SITE_ROOT + path; }
 const FW_APP_URL  = siteUrl('flasher/firmware.app.bin');   // Wi-Fi, ~1,4 MB
@@ -5190,9 +5190,8 @@ function maybeAskNotifyOnConnect() {
 function anyOverlayOpen() {
     if (document.querySelector('#custom-modal.show, [role="dialog"][aria-hidden="false"]')) return true;
     const coach = document.querySelector('#coach.show');
-    if (coach) return true;
-    const lock = document.getElementById('glyph-security-overlay');
-    return !!(lock && getComputedStyle(lock).display !== 'none');
+    return !!coach;
+
 }
 
 function askNotifyAfterLaunch(tries) {

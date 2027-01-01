@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v22';
+const CACHE_VERSION = 'v23';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -15,7 +15,6 @@ const ASSETS = [
   // them, plus the button photo the guided tour shows.
   './glyph.css',
   './glyph.js',
-  './glyph-lock.js',
   './buttons.jpg',
   './manifest.json',
   './icon-192.png',
@@ -33,7 +32,6 @@ const ASSETS = [
   './vendor/protomaps-leaflet/protomaps-leaflet.js',
   './places/places.txt',
   '../privacy.html',
-  './glyph-license.js',
   './books/index.json',   // the books it lists are added at install, see below
 
   // The map library and the fonts live next to the app now, not on a CDN, so

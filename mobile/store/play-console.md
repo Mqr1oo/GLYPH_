@@ -9,7 +9,7 @@ is in 1.3.0. The listing text is in `listing.md`.
    publish it, so the app's built-in firmware matches what GLYPH runs.
 2. **Fresh production build from main** (EAS profile `production`, an AAB;
    `autoIncrement` raises the version code). The AAB from 3 October predates
-   the USB access code, the header fix and repeater mode.
+   the USB installer, the header fix and repeater mode.
 3. **First upload by hand.** Google does not accept a brand-new app through
    the API, so download the AAB from the EAS build page and upload it to
    Testing → Internal testing in Play Console. After that, `eas submit`
@@ -55,13 +55,6 @@ No, the app has no ads.
 > Files (built-in books), and Control (settings). Connecting asks for
 > Bluetooth permission and searches for a GLYPH; with none nearby it keeps
 > searching, which is expected.
-> Installing firmware over USB-C needs a GLYPH plugged in and an access code
-> that comes with the GLYPH build files.
-
-If you want the reviewer to reach the USB install screen, put an access code
-in this field yourself. A short unlisted video of the app working with a real
-GLYPH (link in the instructions) helps the review.
-
 ### Content rating (IARC questionnaire)
 - Category: **Utility, Productivity, Communication, or Other**.
 - Violence, sex, language, drugs, gambling: No.
@@ -128,7 +121,6 @@ requests to public services, even when nothing reaches you.
 | --- | --- |
 | Does the app collect or share user data? | Yes |
 | Is all data encrypted in transit? | Yes (every service is HTTPS) |
-| Can users request deletion? | Yes: by writing to the contact address (you free the code: `UPDATE codes SET chip = NULL, activated_at = NULL WHERE label = '…'`) |
 
 Data types:
 
@@ -143,12 +135,7 @@ Why:
   search or the terrain contours (OSRM, Nominatim, Terrain Tiles). These
   services answer and keep nothing for the app. The user starts each of
   them, so it is not "sharing" in Google's sense.
-- **Device or other IDs**, two of them:
-  - Activation: the app sends the activation code and GLYPH's chip ID (12 hex
-    digits, from the ESP32) to your Worker, which stores the chip ID and the
-    date next to the code's hash in D1. You can link a code to the person you
-    gave it to, so treat it as linked to the user. Stored, not ephemeral.
-  - The update check (Expo) sends a random ID made at install, with the app
+- **Device or other IDs**. The update check (Expo) sends a random ID made at install, with the app
     version and Android. Expo works for you as a service provider, so it is
     not "sharing".
 - Not collected: messages, tracks, names and settings stay on the phone and

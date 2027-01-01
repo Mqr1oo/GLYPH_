@@ -61,7 +61,7 @@ fun GlyphScreen(nav: NavHostController) {
         if (online && s.locked) {
             item {
                 Text(
-                    "Activate GLYPH from the phone app first.",
+                    "Update GLYPH firmware via USB.",
                     style = MaterialTheme.typography.bodySmall,
                     color = GlyphColors.Warn,
                     textAlign = TextAlign.Center,

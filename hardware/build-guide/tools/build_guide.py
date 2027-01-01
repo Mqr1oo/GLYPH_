@@ -557,8 +557,7 @@ def finish():
       <li><b>Install the GLYPH app</b> on your Android phone, from Google Play or from
           github.com/Mqr1oo/GLYPH.</li>
       <li><b>Install the firmware:</b> plug GLYPH into the phone with a USB-C cable, then
-          open the app and follow <b>Install firmware</b>. It asks once for the access code
-          that came with your GLYPH files.</li>
+          open the app and follow <b>Install firmware</b>. Current firmware needs no activation.</li>
       <li><b>Connect</b> over Bluetooth and give your team a name and a key.</li>
     </ol>
     <p class="small">Every GLYPH in your team needs the same team key and the same radio band.</p>

@@ -12,7 +12,6 @@
 #include "mbedtls/aes.h"
 #include "mbedtls/md.h"    
 #include "mbedtls/base64.h"
-#include "glyph_license_core.h"
 #include "glyph_map_core.h"
 
 #include <BLEDevice.h>
@@ -46,7 +45,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "01.01.27.5";
+const String OS_VERSION = "02.01.27";
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -74,8 +73,7 @@ const String OS_VERSION = "01.01.27.5";
 #define I2C_SCL            44
 
 bool qwiic_ok = false;
-// True once this GLYPH carries a valid activation (glyph_license.ino).
-bool licenseValid = false;
+String chipId();
 bool buttons_ok = false;
 // The GLYPH carrier board (hardware/glyph-carrier) has its A, B, C buttons
 // on a PCF8574 at 0x20, ports P0..P2, low while pressed; without it they
@@ -327,6 +325,9 @@ float batVoltage = 0.0;
 RTC_DATA_ATTR double lastLat = 0, lastLon = 0; 
 RTC_DATA_ATTR float lastAlt = 0;
 RTC_DATA_ATTR byte lastSIV = 0;
+float gnssVerticalError = -1;
+uint16_t gnssPdop = 0;
+uint8_t gnssFixType = 0;
 RTC_DATA_ATTR float lastAccuracy = 0.0; 
 bool hasGpsFix = false;
 float courseError = 360;
@@ -433,8 +434,8 @@ bool mtActive();
 bool mtWork();
 void mtPoll();
 void serviceMt();
-bool mtSendText(String text);
-int  mtSendSos(const String &text, bool toTeam, bool newRound);
+bool mtSendText(String text, String ref = "");
+int  mtSendSos(const String &text, int target, bool newRound);
 MtTx *mtQueueTeam(uint8_t type, const String &body, bool withPosition, uint8_t hops);
 void mtTeamAcked(uint32_t counter);
 uint8_t mtReplyHops(const MtHeader &h);
@@ -729,9 +730,6 @@ void setup() {
         applyPowerMode(currentPowerMode);
     }
 
-    // Not activated: the activation screen instead, until the app activates it.
-    licenseBegin();
-
     // Buttons run on their own task so they never queue behind GPS work.
     xTaskCreatePinnedToCore(buttonTask, "BTN_Task", 4096, NULL, 4, &buttonTaskHandle, 0);
     xTaskCreatePinnedToCore(sensorTask, "SENS_Task", 8192, NULL, 1, &sensorTaskHandle, 0);
@@ -753,7 +751,6 @@ static void confirmFirmware() {
 }
 
 void loop() {
-    if (!licenseValid) { serviceLocked(); return; }
     checkSerialInput(); 
     handleButtons(); 
     serviceSosBroadcast();   // advances the SOS broadcast one packet per pass
@@ -883,3 +880,14 @@ void loop() {
 }
 
 // Moved to core_helpers.ino as formatLocalTime(), which also rolls the date.
+
+String chipId() {
+    static char id[13] = "";
+    if (!id[0]) {
+        uint64_t mac = ESP.getEfuseMac();
+        for (int i = 0; i < 6; i++) {
+            snprintf(id + i * 2, 3, "%02X", (unsigned)((mac >> (8 * i)) & 0xFF));
+        }
+    }
+    return String(id);
+}

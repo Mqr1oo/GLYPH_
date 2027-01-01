@@ -29,8 +29,7 @@ enum SystemState {
     PAGE_READER,
     PAGE_MENU_PHONE,
     STANDBY_MODE,
-    PAGE_LOCKED,         // not activated yet (glyph_license.ino)
-    PAGE_MEDICAL,        // the medical card (glyph_medical.ino)
+    PAGE_MEDICAL = STANDBY_MODE + 2,        // the medical card (glyph_medical.ino)
     PAGE_SAFETY,         // the safety timer (glyph_safety.ino)
     PAGE_PEOPLE,         // people on Meshtastic (glyph_people.ino)
     PAGE_COMPASS
@@ -98,6 +97,7 @@ struct MtNode {
 
 // Packets waiting for their moment: this GLYPH's own and the relays.
 struct MtTx {
+    String phoneRef; // Local only, never sent over LoRa
     bool     used = false;
     bool     relay = false;
     bool     text = false;              // a message of the user's: report what happens to it
