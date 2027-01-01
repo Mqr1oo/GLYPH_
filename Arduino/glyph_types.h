@@ -51,7 +51,6 @@ struct Teammate {
     double lat;
     double lon;
     unsigned long lastSeen;
-    uint32_t lastCounter;   // last accepted counter, for replay rejection
 };
 
 // newSegment is true on the first point of each new <coordinates> block.

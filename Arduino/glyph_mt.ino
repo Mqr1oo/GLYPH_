@@ -205,6 +205,7 @@ MtTx *mtQueueTeam(uint8_t type, const String &body, bool withPosition, uint8_t h
 }
 
 static void mtIntroduce(uint32_t to, bool wantResponse) {
+    if (myName.length() == 0) return;       // not set up yet
     mtLoadKey();
     char shortName[5];
     mtCopyText(shortName, sizeof(shortName), (const uint8_t *)myName.c_str(), myName.length());

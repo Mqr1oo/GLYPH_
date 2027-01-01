@@ -136,16 +136,15 @@ void getGpsPosition(double &lat, double &lon) {
     getGpsPosition(lat, lon, ignored);
 }
 
-// Only called for authenticated messages (see the filter in loop()). The oldest
+// Only called for messages sealed with the team key (teamReceived). The oldest
 // entry is evicted when full; every entry has proven it holds the team key, so
 // a stranger cannot flood the table.
-void upsertTeammate(const String &name, double lat, double lon, uint32_t counter) {
+void upsertTeammate(const String &name, double lat, double lon) {
     for (int i = 0; i < teammateCount; i++) {
         if (teammates[i].name == name) {
             teammates[i].lat = lat;
             teammates[i].lon = lon;
             teammates[i].lastSeen = millis();
-            if (counter > 0) teammates[i].lastCounter = counter;
             return;
         }
     }
@@ -164,7 +163,6 @@ void upsertTeammate(const String &name, double lat, double lon, uint32_t counter
     teammates[slot].lat = lat;
     teammates[slot].lon = lon;
     teammates[slot].lastSeen = millis();
-    teammates[slot].lastCounter = counter;
 }
 
 // A single read on the ESP32-S3 ADC can jump by over 100 mV and its curve is not

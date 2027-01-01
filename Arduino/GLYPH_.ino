@@ -400,7 +400,7 @@ void getAESKey(byte* key);
 void applyRadioProfile();
 int beginRadio(float freq);
 void applyPowerMode(PowerMode mode);
-void upsertTeammate(const String &name, double lat, double lon, uint32_t counter);
+void upsertTeammate(const String &name, double lat, double lon);
 GlyphMessage parseTeamPlain(const uint8_t *in, size_t len);
 size_t buildTeamPlain(uint8_t *out, size_t cap, uint8_t type, uint32_t counter,
                       const String &body, double lat, double lon);
@@ -429,7 +429,7 @@ extern bool mtAttention;
 void teamReceived(const GlyphMessage &msg, const MtHeader &h, float snr, float rssi);
 void sendRangePing();
 void logRangeSample(const String &peer, float rssi, float snr, double peerLat, double peerLon);
-bool isReplay(const String &sender, uint32_t counter);
+bool takeCounter(const String &sender, uint32_t counter);
 void serviceSosBroadcast();
 void startSosBroadcast();
 bool sosActive();

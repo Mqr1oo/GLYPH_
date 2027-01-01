@@ -26,13 +26,13 @@ static void answerLater(MtTx *t) {
 // Pings and their answers carry the sender's position too: the team list and
 // the watch's radar move with them, so a ping finds the team.
 static void noteTeammate(const GlyphMessage &msg) {
-    if (msg.hasCoords && msg.sender.length() > 0) upsertTeammate(msg.sender, msg.lat, msg.lon, msg.counter);
+    if (msg.hasCoords && msg.sender.length() > 0) upsertTeammate(msg.sender, msg.lat, msg.lon);
 }
 
 // A packet sealed with the team key. Only those reach the team radar: anyone
 // else in range could otherwise place fake teammates on it.
 void teamReceived(const GlyphMessage &msg, const MtHeader &h, float snr, float rssi) {
-    if (!msg.valid || isReplay(msg.sender, msg.counter)) return;
+    if (!msg.valid || !takeCounter(msg.sender, msg.counter)) return;
     noteTeammate(msg);
 
     char buf[40];

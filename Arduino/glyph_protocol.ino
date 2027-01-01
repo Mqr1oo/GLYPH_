@@ -65,14 +65,37 @@ GlyphMessage parseTeamPlain(const uint8_t *in, size_t len) {
 
 // The counter lives inside the sealed part: the seal proves a message was not
 // altered, not that it is new, so without it a recorded packet replays
-// cleanly. Accept only a counter strictly above the last one seen. It never
-// starts over (nextTxCounter), so a lower one is always an old packet.
-bool isReplay(const String &sender, uint32_t counter) {
-    if (sender.length() == 0) return false;
-    for (int i = 0; i < teammateCount; i++) {
-        if (teammates[i].name == sender) return counter <= teammates[i].lastCounter;
+// cleanly. Relays and retries change the order packets arrive in, so the
+// last 32 counters of each sender are remembered one by one: each is taken
+// once, in any order, and anything older is refused. A sender's counter never
+// starts over (nextTxCounter).
+struct SenderWindow { String name; uint32_t last; uint32_t seen; };
+static const int SENDER_WINDOWS = 12;
+static SenderWindow senderWindows[SENDER_WINDOWS];
+static int senderWindowNext = 0;
+
+// True the first time a sender's counter is seen.
+bool takeCounter(const String &sender, uint32_t counter) {
+    for (SenderWindow &w : senderWindows) {
+        if (w.name.length() == 0 || w.name != sender) continue;
+        if (counter > w.last) {
+            const uint32_t step = counter - w.last;
+            w.seen = step < 32 ? (w.seen << step) | 1u : 1u;
+            w.last = counter;
+            return true;
+        }
+        const uint32_t back = w.last - counter;
+        if (back >= 32 || (w.seen >> back) & 1u) return false;
+        w.seen |= 1u << back;
+        return true;
     }
-    return false;   // unknown sender: nothing to compare against
+    if (sender.length() == 0) return true;      // nothing to compare against
+    SenderWindow &w = senderWindows[senderWindowNext];
+    senderWindowNext = (senderWindowNext + 1) % SENDER_WINDOWS;
+    w.name = sender;
+    w.last = counter;
+    w.seen = 1;
+    return true;
 }
 
 // A line of the messenger page (loraHistory) as the watch reads it,

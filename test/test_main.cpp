@@ -38,7 +38,6 @@ struct Teammate {
     String name;
     double lat = 0, lon = 0;
     unsigned long lastSeen = 0;
-    uint32_t lastCounter = 0;
 };
 Teammate teammates[MAX_TEAMMATES];
 int teammateCount = 0;
@@ -449,16 +448,17 @@ static void testSender() {
 static void testReplayProtection() {
     GROUP("Protectia la reluare");
 
-    teammateCount = 1;
-    teammates[0].name = "ana";
-    teammates[0].lastCounter = 100;
-
-    CHECK(!isReplay("ana", 101), "contor mai mare este acceptat");
-    CHECK(isReplay("ana", 100),  "acelasi contor este reluare");
-    CHECK(isReplay("ana", 50),   "contor mai mic este reluare");
-    CHECK(!isReplay("necunoscut", 5), "expeditor nou nu poate fi verificat");
-
-    teammateCount = 0;
+    CHECK(takeCounter("ana", 100), "primul mesaj al cuiva");
+    CHECK(!takeCounter("ana", 100), "acelasi contor inca o data: reluare");
+    CHECK(takeCounter("ana", 103), "unul mai nou");
+    CHECK(takeCounter("ana", 101), "ajuns tarziu, printr-un releu: tot nou");
+    CHECK(!takeCounter("ana", 101), "dar o singura data");
+    CHECK(!takeCounter("ana", 103), "cel mai nou, repetat");
+    CHECK(takeCounter("ana", 102), "golul se umple");
+    CHECK(!takeCounter("ana", 60), "prea vechi: refuzat");
+    CHECK(takeCounter("ana", 5000), "salt mare (baterie schimbata)");
+    CHECK(!takeCounter("ana", 103) && takeCounter("ana", 4999), "fereastra s-a mutat cu el");
+    CHECK(takeCounter("leo", 100), "fiecare are contorul lui");
 }
 
 // ---------------------------------------------------------------------------
