@@ -131,6 +131,11 @@ RTC_DATA_ATTR double sessionTotalDistance = 0.0;
 // redraws it only when the marker would move on the glass.
 double mapDrawnLat = 0, mapDrawnLon = 0, mapDrawnScale = 0;
 unsigned long mapDrawnAt = 0;
+bool mapHadFix = false, mapHasLast = false;
+double mapLastLat = 0, mapLastLon = 0;
+uint32_t mapLastAt = 0;
+RTC_DATA_ATTR uint8_t trailBreak[(MAX_BREADCRUMBS+7)/8] = {};
+bool sdGapPending = false;
 unsigned long recStartedMs = 0;       // millis() when the recording started
 // The phone asked GLYPH to stay awake while it is linked (CMD_HOLD:1), to
 // keep its notifications coming. Cleared when the link ends.
@@ -416,8 +421,9 @@ void forgetBookmark(const String &name);
 bool routeProgress(double lat, double lon, double &offKm, double &leftKm);
 int routeNearestIndex(double lat, double lon, double &distKm);
 void forgetTerrain(bool removeFile);
+bool sdMapBounds(double &south, double &west, double &north, double &east);
 bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat,
-                 int cx, int cy, int w, int h);
+                 int cx, int cy, int w, int h, bool roads);
 void drawKMLOverlay(double centerLat, double centerLon, float scale,
                     float cosLat, int cx, int cy, int walkedTo, int w, int h);
 void loadKMLCache();
@@ -809,12 +815,21 @@ void loop() {
             } 
         }
 
+        const bool gpsLive = liveGnssFix();
+        if (currentState == PAGE_MAP && (mapHadFix != (gpsLive || simActive) ||
+            (!gpsLive && !simActive && mapHasLast && millis()-mapDrawnAt >= 60000UL)))
+            requestUIUpdate = true;
+
         if (new_gps_data || simActive) {
             new_gps_data = false;
 
             double gLat, gLon; float gAlt;
             getGpsPosition(gLat, gLon, gAlt);
-            logGPS(gLat, gLon, gAlt);
+            if (gpsLive && lastAccuracy <= GPS_MAX_ACCURACY_M) {
+                mapLastLat = gLat; mapLastLon = gLon;
+                mapLastAt = lastGnssSampleMs; mapHasLast = true;
+            }
+            if (gpsLive || simActive) logGPS(gLat, gLon, gAlt);
 
             // Only pages that show the position redraw when it moves. Every
             // e-paper refresh costs power, and a menu or a book page looked

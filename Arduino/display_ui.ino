@@ -194,26 +194,37 @@ void renderMap() {
     // The track walked is drawn only while recording: kept between
     // sessions it showed GPS drift at home and old places as straight lines.
     const int trail = isRecording ? breadcrumbIdx : 0;
-    const bool hasMapContent = hasFix || trail > 0 || hasRoute;
+    mapHadFix = hasFix;
+    mapDrawnAt = millis();
+    double south=0, west=0, north=0, east=0;
+    const bool roads = sdMapBounds(south, west, north, east);
+    const bool last = !hasFix && mapHasLast;
+    const bool overview = roads && !hasRoute && !trail && (!hasFix && !last || zoom == ZOOM_FIT);
+    const bool hasMapContent = hasFix || last || trail > 0 || hasRoute || roads;
+    bool lastVisible = false, streetsVisible = false;
 
     // One coherent position read for the whole render, so the map cannot mix
     // a latitude from one fix with a longitude from the next.
     double posLat, posLon;
     getGpsPosition(posLat, posLon);
+    if (last) { posLat = mapLastLat; posLon = mapLastLon; }
+    else if (!hasFix && trail) { posLat = breadcrumbs[trail-1].lat; posLon = breadcrumbs[trail-1].lon; }
     double scale = 0;
 
     if (hasMapContent) {
         double centerLat = posLat;
         double centerLon = posLon;
-        if (!hasFix && hasRoute) {
+        if (!hasFix && !last && hasRoute) {
             centerLat = (kmlCacheMinLat + kmlCacheMaxLat) / 2.0;
             centerLon = (kmlCacheMinLon + kmlCacheMaxLon) / 2.0;
         }
 
-        if (zoom == ZOOM_FIT || zoom == ZOOM_ROUTE) {
+        if (overview || zoom == ZOOM_FIT || zoom == ZOOM_ROUTE) {
             double minLat, maxLat, minLon, maxLon;
 
-            if (zoom == ZOOM_ROUTE) {
+            if (overview) {
+                minLat = south; maxLat = north; minLon = west; maxLon = east;
+            } else if (zoom == ZOOM_ROUTE) {
                 // The whole route and nothing else: an old track or a fix far
                 // away used to shrink a route sent from the phone to a dot.
                 minLat = kmlCacheMinLat; maxLat = kmlCacheMaxLat;
@@ -276,10 +287,11 @@ void renderMap() {
         mapDrawnLat = posLat;
         mapDrawnLon = posLon;
         mapDrawnScale = scale;
-        mapDrawnAt = millis();
 
         // Relief from the app, dotted, under everything else.
-        if (!drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH)) drawGrid();
+        bool relief = drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH, false);
+        streetsVisible = roads && drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH, true);
+        if (!relief && !streetsVisible) drawGrid();
 
         // Drawn from RAM: the route stays on the map even if the card comes out.
         // On the route, the part behind you is solid and the part ahead dashed.
@@ -293,11 +305,11 @@ void renderMap() {
             drawKMLOverlay(centerLat, centerLon, scale, cosLat, mapCX, mapCY, walkedTo, contentW, scrH);
         }
 
-        // The track walked this session: solid, two pixels wide. A jump of
-        // more than 2 km is a gap (no fix for a while), not a straight walk.
+        // Match the segment breaks in the recording, even without a card.
         for (int i = 0; i + 1 < trail; i++) {
+            if (trailBreak[(i+1)/8] & (1u << ((i+1)%8))) continue;
             if (calculateDistance(breadcrumbs[i].lat, breadcrumbs[i].lon,
-                                  breadcrumbs[i + 1].lat, breadcrumbs[i + 1].lon) > 2.0) continue;
+                                  breadcrumbs[i + 1].lat, breadcrumbs[i + 1].lon) > .25) continue;
             float x0 = mapCX + (breadcrumbs[i].lon - centerLon) * scale * cosLat;
             float y0 = mapCY - (breadcrumbs[i].lat - centerLat) * scale;
             float x1 = mapCX + (breadcrumbs[i + 1].lon - centerLon) * scale * cosLat;
@@ -307,10 +319,17 @@ void renderMap() {
                              [&](int x, int y) { display.fillRect(x, y, 2, 2, GxEPD_BLACK); });
         }
 
-        if (hasFix) {
+        if (hasFix || last) {
             int userX = mapCX + (posLon - centerLon) * scale * cosLat;
             int userY = mapCY - (posLat - centerLat) * scale;
-            if (gpsCourseValid() && currentSpeed >= MAP_ARROW_MIN_KMH) {
+            if (userX < 4 || userX >= contentW-4 || userY < 24 || userY >= scrH-4) {
+                // Never wrap a far-away fix into the map via 16-bit pixel coordinates.
+            } else if (last) {
+                lastVisible = true;
+                display.fillCircle(userX,userY,6,GxEPD_WHITE);
+                display.drawLine(userX-4,userY-4,userX+4,userY+4,GxEPD_BLACK);
+                display.drawLine(userX-4,userY+4,userX+4,userY-4,GxEPD_BLACK);
+            } else if (gpsCourseValid() && currentSpeed >= MAP_ARROW_MIN_KMH) {
                 // Moving: an arrow the way you are heading, white-edged so it
                 // stays readable on top of the route.
                 const float a = currentHeading * PI / 180.0f;
@@ -350,11 +369,23 @@ void renderMap() {
         u8g2Fonts.setForegroundColor(GxEPD_BLACK);
         u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
         u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-        int tw = u8g2Fonts.getUTF8Width(tr_gps[currentLang]);
+        String warning = tr_gps[currentLang];
+        if (lastVisible) warning = "NO GPS  X " + String((millis()-mapLastAt)/60000UL) + "m ago";
+        else if (!hasMapContent) warning = "NO GPS   C: KML";
+        int tw = u8g2Fonts.getUTF8Width(warning.c_str());
         display.fillRect((contentW - tw)/2 - 2, 23, tw + 4, 16, GxEPD_WHITE);
         u8g2Fonts.setCursor((contentW - tw)/2, 35);
-        u8g2Fonts.print(tr_gps[currentLang]);
+        u8g2Fonts.print(warning);
     }
+    display.fillRect(contentW-34,22,33,13,GxEPD_WHITE);
+    u8g2Fonts.setFont(u8g2_font_5x7_tr);
+    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
+    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
+    u8g2Fonts.setCursor(contentW-32,32);
+    u8g2Fonts.print(simActive ? "SIM" : streetsVisible ? "SD" : "");
+    u8g2Fonts.setCursor(contentW-15,32);
+    u8g2Fonts.print("N");
+    display.fillTriangle(contentW-6,23,contentW-9,31,contentW-3,31,GxEPD_BLACK);
 
     display.fillRect(contentW, 0, rightPanelW, scrH, GxEPD_WHITE);
     display.drawLine(contentW, 0, contentW, scrH, GxEPD_BLACK);

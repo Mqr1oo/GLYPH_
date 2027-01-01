@@ -79,13 +79,43 @@ static void loadTerrain() {
     terrainLen = n;
 }
 
+// Separate SD layer, cached once per card. Never overwrite the flash relief.
+static uint8_t *roadBuf = nullptr;
+static size_t roadLen = 0;
+static GlcBox roadBox;
+static bool roadTried = false;
+
+bool sdMapBounds(double &south, double &west, double &north, double &east) {
+    if (!sdDetected) return false;
+    if (!roadTried) {
+        roadTried = true;
+        acquireSD();
+        File f = SD.open("/map.glc", FILE_READ);
+        if (!f) return false;
+        size_t n = f.size();
+        uint8_t *buf = n && n <= TERRAIN_MAX_BYTES ? (uint8_t*)malloc(n) : nullptr;
+        int lines, points;
+        bool ok = buf && f.read(buf,n)==n && glcValidate(buf,n,roadBox,lines,points) && lines;
+        f.close();
+        if (!ok) { free(buf); return false; }
+        roadBuf = buf;
+        roadLen = n;
+    }
+    if (!roadBuf) return false;
+    south = roadBox.south; west = roadBox.west;
+    north = roadBox.north; east = roadBox.east;
+    return true;
+}
+
 // Dotted contours, every fifth (the index contours) denser so it reads
 // darker, with its height written on it the way a paper map has it.
 // Returns true when any of it landed inside the w x h map area.
 bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat,
-                 int cx, int cy, int w, int h) {
-    if (!terrainTried) loadTerrain();
-    if (!terrainBuf) return false;
+                 int cx, int cy, int w, int h, bool roads) {
+    if (!roads && !terrainTried) loadTerrain();
+    const auto *layer = roads ? roadBuf : terrainBuf;
+    if (!layer) return false;
+    const GlcBox &terrainBox = roads ? roadBox : ::terrainBox;
 
     const double kx = scale * cosLat;
     // The whole area off screen: nothing to walk through.
@@ -111,10 +141,11 @@ bool drawTerrain(double centerLat, double centerLon, double scale, double cosLat
         x = (float)(cx + (lon - centerLon) * kx);
         y = (float)(cy - (lat - centerLat) * scale);
     };
-    glcForEachLine(terrainBuf, terrainLen, [&](uint8_t flags, int16_t elev, const uint8_t *pts, int n) {
-        const bool index = flags & GLC_INDEX;
+    glcForEachLine(layer, roads ? roadLen : terrainLen, [&](uint8_t flags, int16_t elev, const uint8_t *pts, int n) {
+        const bool index = !roads && (flags & GLC_INDEX);
         // two pixels in three for an index contour, one in three for the rest
-        const int on = index ? 2 : 1, off = index ? 1 : 2;
+        const int on = roads ? (flags == 2 ? 3 : flags == 3 ? 7 : 1) : index ? 2 : 1;
+        const int off = roads ? (flags == 1 ? 0 : 2) : index ? 1 : 2;
         int phase = 0;
         float px, py;
         project(pts, 0, px, py);
@@ -544,6 +575,19 @@ void logGPS(double lat, double lon, float alt) {
 
     // The trail on the map is the recording's: nothing is kept between
     // sessions (inputs_utils.ino clears it when a recording starts).
+    if (isRecording) {
+        if (breadcrumbIdx >= MAX_BREADCRUMBS) {
+            for (size_t i=0; i<sizeof(trailBreak); ++i)
+                trailBreak[i] = (trailBreak[i] >> 1) |
+                    (i+1 < sizeof(trailBreak) ? (trailBreak[i+1] << 7) : 0);
+        }
+        int j = breadcrumbIdx < MAX_BREADCRUMBS ? breadcrumbIdx : MAX_BREADCRUMBS-1;
+        const uint8_t mask = 1u << (j%8);
+        if (trackGap) trailBreak[j/8] |= mask;
+        else trailBreak[j/8] &= ~mask;
+        sdGapPending |= trackGap;
+        trackGap = false;
+    }
     if (!isRecording) {
         // nothing to keep
     } else if (breadcrumbIdx < MAX_BREADCRUMBS) {
@@ -571,9 +615,9 @@ void logGPS(double lat, double lon, float alt) {
             int tagIdx = tail.lastIndexOf(footer);
             if (tagIdx != -1) {
                 f.seek(searchPos + tagIdx);
-                if (trackGap) {
+                if (sdGapPending) {
                     f.print("</coordinates></LineString></Placemark>\n<Placemark><LineString><coordinates>\n");
-                    trackGap = false;
+                    sdGapPending = false;
                 }
                 f.print(String(lon, 7) + "," + String(lat, 7) + "," + String(alt, 1) + "\n"); 
                 f.print(KML_CLOSING); 
@@ -603,6 +647,9 @@ void checkSDHotplug() {
         if (root) { 
             root.close(); 
         } else { 
+            free(roadBuf);
+            roadBuf = nullptr;
+            roadTried = false;
             SD.end(); 
             sdDetected = false; 
             return; 

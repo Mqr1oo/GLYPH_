@@ -607,6 +607,12 @@ static void testMapCore() {
     std::vector<uint8_t> b = makeGlc();
     GlcBox box; int lines = 0, points = 0;
     CHECK(glcValidate(b.data(), b.size(), box, lines, points), "un fisier corect e acceptat");
+    auto emptyLine = b;
+    emptyLine.resize(27);
+    emptyLine[20] = 1;
+    emptyLine[25] = 0;
+    CHECK(!glcValidate(emptyLine.data(), emptyLine.size(), box, lines, points), "no empty polylines");
+    CHECK(glcValidate(b.data(), b.size(), box, lines, points), "reload valid layer");
     CHECK(lines == 2 && points == 5, "doua linii, cinci puncte");
     CHECK(std::fabs(box.south - 46.50f) < 1e-6 && std::fabs(box.east - 12.40f) < 1e-6, "cutia citita corect");
 

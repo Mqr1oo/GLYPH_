@@ -397,7 +397,7 @@ void handleButtons() {
                 if(isRecording) {
                     recStartedMs = millis();
                     trackSampleAt = 0;
-                    trackGap = false;
+                    trackGap = sdGapPending = false;
                     breadcrumbIdx = 0;
                     sessionTotalDistance = 0.0; 
                     lastLoggedLat = 0.0; 
