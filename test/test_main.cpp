@@ -8,6 +8,8 @@
 // Nu ai nevoie de aparat, de card SD sau de radio. Dureaza cateva secunde.
 
 #include "arduino_shim.h"
+typedef uint32_t TickType_t;      // FreeRTOS, pentru glyph_config.h
+#include "../Arduino/glyph_config.h"
 
 #include <cassert>
 #include <iostream>
@@ -38,7 +40,6 @@ struct Teammate {
     unsigned long lastSeen = 0;
     uint32_t lastCounter = 0;
 };
-static const int MAX_TEAMMATES = 5;
 Teammate teammates[MAX_TEAMMATES];
 int teammateCount = 0;
 
