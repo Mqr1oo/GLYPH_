@@ -1,5 +1,6 @@
 String getCardinalDirection(float heading, float speed) {
-    if (!hasGpsFix || speed < 1.0) return "-"; 
+    if (!gpsCourseValid() || speed < 1.0) return "-";
+    heading = fmodf(heading + 360, 360);
     if (heading >= 337.5 || heading < 22.5) return "N";
     if (heading >= 22.5 && heading < 67.5) return "NE";
     if (heading >= 67.5 && heading < 112.5) return "E";
@@ -309,7 +310,7 @@ void renderMap() {
         if (hasFix) {
             int userX = mapCX + (posLon - centerLon) * scale * cosLat;
             int userY = mapCY - (posLat - centerLat) * scale;
-            if (currentSpeed >= MAP_ARROW_MIN_KMH) {
+            if (gpsCourseValid() && currentSpeed >= MAP_ARROW_MIN_KMH) {
                 // Moving: an arrow the way you are heading, white-edged so it
                 // stays readable on top of the route.
                 const float a = currentHeading * PI / 180.0f;
@@ -732,6 +733,11 @@ static void drawMenuIcon(MainMenuId id, int x, int y, int size, uint16_t c) {
         if (big) display.drawRoundRect(X(x0) + 1, Y(y0) + 1, rw - 2, rh - 2, max(1, rad - 1), c);
     };
     switch (id) {
+        case MI_COMPASS:
+            circle(8,8,7);
+            line(4,12,6,6); line(6,6,12,4); line(12,4,10,10); line(10,10,4,12);
+            line(6,6,10,10);
+            break;
         case MI_MAP:      // a folded map
             line(1, 3, 6, 1); line(6, 1, 10, 3); line(10, 3, 15, 1); line(15, 1, 15, 13);
             line(15, 13, 10, 15); line(10, 15, 6, 13); line(6, 13, 1, 15); line(1, 15, 1, 3);
@@ -815,6 +821,7 @@ static String menuItemState(MainMenuId id) {
             return groupMode() ? mtScreenText(groupName()) : String(secureMode ? "TEAM" : "PUBLIC");
         case MI_CLOCK: return formatLocalTime();
         case MI_PEOPLE: return String(peopleCount()) + " HEARD";
+        case MI_COMPASS: return gpsCourseValid() ? String((int)lroundf(currentHeading+360)%360)+" DEG" : mag_ok ? "GPS+MAG" : "GPS";
         case MI_SAFE:  return safetyMenuState();
         case MI_MED:   return medicalFilled() ? "READY" : "EMPTY";
         case MI_TEAM:  return myTeam;
@@ -856,6 +863,7 @@ void renderMenuMain() {
             case MI_PHONE: titles[i] = tr_phone[currentLang]; break;
             case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
             case MI_PEOPLE: titles[i] = tr_people[currentLang]; break;
+            case MI_COMPASS: titles[i] = tr_compass[currentLang]; break;
             case MI_SAFE:  titles[i] = tr_safe[currentLang]; break;
             case MI_MED:   titles[i] = tr_med[currentLang]; break;
             case MI_UTC:   titles[i] = tr_set_utc[currentLang]; break;
@@ -928,14 +936,10 @@ void renderMenuMain() {
         u8g2Fonts.setCursor(px + (pw - u8g2Fonts.getUTF8Width(state.c_str())) / 2, py + 62);
         u8g2Fonts.print(state);
     }
-    // Where it sits: one dot per item, the chosen one filled.
-    const int dots = totalItems, dotGap = min(7, (pw - 8) / max(1, totalItems - 1));
-    int dx = px + (pw - (dots - 1) * dotGap) / 2;
-    const int dy = py + ph - 9;
-    for (int i = 0; i < dots; i++, dx += dotGap) {
-        if (i == mainMenuItem) display.fillCircle(dx, dy, 2, GxEPD_BLACK);
-        else display.fillRect(dx, dy, 2, 2, GxEPD_BLACK);
-    }
+    // The selected item and position in the menu.
+    const int track = pw - 16;
+    display.drawFastHLine(px + 8, py + ph - 10, track, GxEPD_BLACK);
+    display.fillRoundRect(px + 8 + (track - 9)*mainMenuItem/(totalItems-1), py+ph-12, 9,5,2,GxEPD_BLACK);
 }
 
 void renderMenuPower() {
@@ -1236,6 +1240,7 @@ void updateUI() {
     switch (currentState) {
         case PAGE_MAP: renderMap(); break;
         case PAGE_LORA: renderLoRa(); break;
+        case PAGE_COMPASS: renderCompass(); break;
         case PAGE_CLOCK: renderClock(); break;
         case PAGE_MENU_MAIN: renderMenuMain(); break;
         case PAGE_INIT_LANG: renderMenuLang(true); break;

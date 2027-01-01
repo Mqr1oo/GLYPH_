@@ -368,15 +368,15 @@ void reportDiagnostics() {
     String magNote;
     if (magAt1C || magAt1E) {
         magNote = String("answers at ") + (magAt1C ? "0x1C" : "0x1E")
-                + " - the chip is alive; the trouble is calibration or a magnet nearby";
+                + " - calibrate flat away from magnets";
     } else {
         magNote = "no answer at 0x1C or 0x1E - wrong address, bad solder joint, or dead chip";
     }
     notifyPhone("SYS_DIAG:compass|" + magNote);
     delay(BLE_NOTIFY_GAP_MS);
 
-    // This firmware never brings the compass up: mag_ok is not set true anywhere.
-    notifyPhone(String("SYS_DIAG:compass_init|") + (mag_ok ? "started" : "NOT started by this firmware"));
+    // The optional magnetometer sleeps outside the compass page.
+    notifyPhone(String("SYS_DIAG:compass_init|") + (mag_ok ? "started" : "sensor not detected"));
     delay(BLE_NOTIFY_GAP_MS);
 
     // Both ternary branches must be String; a const char* branch will not compile.

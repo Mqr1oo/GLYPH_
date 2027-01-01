@@ -112,6 +112,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd.startsWith("CMD_MTNET:"))  { mtSetNet(cmd.substring(10) == "1");           return true; }
     if (cmd.startsWith("CMD_MTPOS:"))  { mtSetShare(cmd.substring(10) == "1");         return true; }
     if (handleMedicalCommand(cmd) || handleGroupCommand(cmd) || handleSafetyCommand(cmd)) return true;
+    if (mtPhoneText(cmd)) return true;
     if (cmd == "CMD_NODES")          { mtSendNodes();                                return true; }
 
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
@@ -119,6 +120,9 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_STATE") {
         sendLicenseState(); delay(BLE_NOTIFY_GAP_MS);
         sendChatMode(); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone(sosActive() ? "SYS_SOS:1|" + String(sosRounds()) :
+                    sosArmed() ? "SYS_SOS:2|" + String(sosSecondsToNext()) : String("SYS_SOS:0|0"));
+        delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_TEAMNAME:" + myTeam);            delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_PWR:" + String((int)currentPowerMode)); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone(sdDetected ? "SYS_SD:1" : "SYS_SD:0"); delay(BLE_NOTIFY_GAP_MS);
@@ -150,7 +154,7 @@ bool processVirtualCommand(String cmd) {
         // no repeater mode to offer.
         // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
         // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|mtnet|grp|safe"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|mtnet|grp|safe|addr"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -782,6 +786,7 @@ void handleButtons() {
         else if (pC) { if (mainMenuItem < lastItem) mainMenuItem++; else mainMenuItem = 0; requestUIUpdate = true; fullRefreshNeeded = false; }
         else if (pB) {
             switch (MAIN_MENU[mainMenuItem]) {
+                case MI_COMPASS: currentState = PAGE_COMPASS; break;
                 case MI_MAP:   currentState = PAGE_MAP; break;
                 case MI_RADIO:
                     currentState = PAGE_LORA;
@@ -821,6 +826,7 @@ void handleButtons() {
             requestUIUpdate = true;
         }
     }
+    else if (currentState == PAGE_COMPASS) compassButtons(pA, pB, pC);
     else if (currentState == PAGE_SAFETY) handleSafetyButtons(pA, pB, pC);
     else if (currentState == PAGE_PEOPLE) handlePeopleButtons(pA, pB, pC);
     else if (currentState == PAGE_MEDICAL) {
@@ -931,6 +937,18 @@ long sosSecondsToNext() {
     return ms > 0 ? (ms + 999) / 1000 : 0;
 }
 
+static String sosMessage() {
+    String msg = myName + " SOS!";
+    if (liveGnssFix()) {
+        double lat, lon;
+        getGpsPosition(lat, lon);
+        msg += " LAT:" + String(lat, 5) + " LON:" + String(lon, 5);
+    } else {
+        msg += " NO GPS FIX";
+    }
+    return msg + " BAT:" + String(getBatteryPercent()) + "%";
+}
+
 void startSosBroadcast() {
     if (currentPowerMode == STEALTH_MODE) {
         notifyPhone("[SYS] SOS blocked: STEALTH mode");
@@ -943,10 +961,7 @@ void startSosBroadcast() {
     }
     if (sosRunning) return;
 
-    double sLat, sLon;
-    getGpsPosition(sLat, sLon);
-
-    sosDisplayMsg = myName + " SOS! LAT:" + String(sLat, 5) + " LON:" + String(sLon, 5);
+    sosDisplayMsg = sosMessage();
 
     sosRunning     = true;
     sosStandby     = false;
@@ -968,10 +983,7 @@ void startSosBroadcast() {
 // A repeat carries the position as of now. An hour-old position sends people
 // where the user no longer is.
 static void restartSosRound() {
-    double sLat, sLon;
-    getGpsPosition(sLat, sLon);
-    sosDisplayMsg = myName + " SOS! LAT:" + String(sLat, 5) + " LON:" + String(sLon, 5)
-                  + " BAT:" + String(getBatteryPercent()) + "%";
+    sosDisplayMsg = sosMessage();
 
     sosRunning     = true;
     sosStandby     = false;
@@ -1005,7 +1017,8 @@ void cancelSosBroadcast(bool byUser) {
                        note + String(sosPacketCount) + ")";
     pushLoraHistory(screenMsg);
     logLoraMessage(screenMsg, secureMode);
-    notifyPhone("[TX SOS]: " + sosDisplayMsg);
+    if (sosPacketCount > 0) notifyPhone("[TX SOS]: " + sosDisplayMsg);
+    else if (!byUser) notifyPhone("[SYS] SOS failed: no packet sent this round");
 
     radioListen();
 

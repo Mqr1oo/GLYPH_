@@ -24,7 +24,7 @@ function peopleLine(val) {
     if (val === 'SYS_NODES_END') { renderPeople(); return true; }
     if (!val.startsWith('SYS_NODE:')) return false;
     const p = val.substring(9).split('|');
-    if (p.length < 7) return true;
+    if (p.length < 7 || !/^![a-f0-9]{8}$/i.test(p[0])) return true;
     const lat = parseFloat(p[7]), lon = parseFloat(p[8]);
     people.set(p[0], {
         id: p[0], name: p[1] || p[0], short: p[2] || p[0].slice(-4), snr: parseFloat(p[3]) || 0,
@@ -126,11 +126,13 @@ function renderPeople() {
         b.className = 'action';
         const bars = p.snr > 0 ? 4 : p.snr > -7 ? 3 : p.snr > -14 ? 2 : 1;
         b.innerHTML = `<span class="bars b${bars}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`
-            + `<span>${escapeHtml(p.name)}<span class="sub">${escapeHtml(personSub(p))}</span></span>`;
+            + `<span>${escapeHtml(p.name)}<span class="sub">${escapeHtml(p.id)} · ${escapeHtml(personSub(p))}</span></span>`;
         b.setAttribute('aria-label', 'Private message to ' + p.name);
-        b.addEventListener('click', () => { switchTab('tab-comms'); startDirectMessage(p.name); });
+        b.addEventListener('click', () => { switchTab('tab-comms'); startDirectMessage(p.id); });
         box.appendChild(b);
     });
+    if (fieldEl('people-dialog').open) drawContacts();
+    if (directId) syncComposer();
     drawPeopleOnMap(list);
 }
 

@@ -636,9 +636,12 @@ void sendTelemetryBLE() {
         snprintf(buf, sizeof(buf), "SYS_SATS:%u", (unsigned)lastSIV);
         notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
 
-        if (hasGpsFix || simActive) {
+        if (liveGnssFix()) {
             double bLat, bLon;
             getGpsPosition(bLat, bLon);
+            snprintf(buf, sizeof(buf), "SYS_ACC:%.1f|%.1f|%.1f|%.1f", lastAccuracy,
+                     gpsCourseValid() ? currentHeading : -1.0f, currentSpeed, courseError);
+            notifyPhone(buf); delay(BLE_NOTIFY_GAP_MS);
             snprintf(buf, sizeof(buf), "SYS_GPS:%.6f,%.6f", bLat, bLon);
         } else {
             snprintf(buf, sizeof(buf), "SYS_GPS:NO FIX");

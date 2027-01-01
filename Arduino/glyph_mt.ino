@@ -305,11 +305,58 @@ static void mtSendTelemetry(uint32_t to, uint32_t requestId) {
     mtQueueOwn(to, data, d, nullptr, MT_HASH, false, MT_HOPS);
 }
 
+static uint32_t mtExactAddress(const String &id) {
+    if (id.length() != 9 || id[0] != '!') return 0;
+    for (const auto &node : mtNodes) {
+        if (!node.num || node.num == MT_BROADCAST) continue;
+        char addr[12];
+        snprintf(addr, sizeof(addr), "!%08lx", (unsigned long)node.num);
+        if (id.equalsIgnoreCase(addr)) return node.num;
+    }
+    return 0;
+}
+
+// A phone message must never become keyboard input, a setup value or a
+// broadcast after a mode change. Older devices reject unknown CMD_ lines.
+bool mtPhoneText(const String &cmd) {
+    const bool keyRequest = cmd.startsWith("CMD_KEY:");
+    if (!keyRequest && !cmd.startsWith("CMD_TEXT:")) return false;
+    if (currentPowerMode == STEALTH_MODE || !health.radioOk || inSetupPage()) {
+        notifyPhone("[SYS] Transmit failed: radio unavailable or device in setup");
+        return true;
+    }
+    if (keyRequest) {
+        const uint32_t to = mtExactAddress(cmd.substring(8));
+        if (to && millis() - mtIntroLast > MT_NODEINFO_GAP_MS) mtIntroduce(to, true);
+        else notifyPhone("[SYS] Node unavailable or key request too soon");
+        return true;
+    }
+    const int bar = cmd.indexOf('|', 9);
+    const String target = bar > 9 ? cmd.substring(9, bar) : String("");
+    String body = cmd.substring(bar + 1);
+    body.trim();
+    const bool dm = mtExactAddress(target) != 0;
+    if (!body.length() || body.length() > MT_MAX_TEXT || (!dm &&
+        (target != String(chatMode()) || body.startsWith("/dm ")))) {
+        notifyPhone("[SYS] Transmit failed: check destination and message");
+        sendChatMode();
+        return true;
+    }
+    mtSendText(dm ? "/dm " + target + " " + body : body);
+    return true;
+}
+
 // "/dm Ana see you there": the node whose name the text starts with, the
 // longest match first. text is left with the message alone.
 static uint32_t mtTakeRecipient(String &text) {
     String low = text;
     low.toLowerCase();
+    // An explicit ID is never a display name, even if a node chose it as one.
+    if (low.length() > 9 && low[0] == '!' && low[9] == ' ') {
+        const uint32_t num = mtExactAddress(low.substring(0, 9));
+        if (num) { text = text.substring(10); text.trim(); }
+        return num;
+    }
     uint32_t best = 0;
     unsigned bestLen = 0;
     for (const auto &n : mtNodes) {
@@ -475,8 +522,8 @@ int mtSendSos(const String &text, int target, bool newRound) {
     if (target == 1) {
         uint8_t key[32];
         const uint8_t channel = mtTeamKey(key);
-        double lat, lon;
-        getGpsPosition(lat, lon);
+        double lat = 0, lon = 0;
+        if (liveGnssFix()) getGpsPosition(lat, lon);
         n = buildTeamPlain(data, sizeof(data), MSG_SOS, mtSosCounter, text, lat, lon);
         n = mtSeal(pkt, MT_BROADCAST, mtSosTeamId, data, n, key, channel, false, MESH_HOPS_SOS);
     } else {
@@ -555,7 +602,12 @@ static void mtShowText(uint32_t from, const uint8_t *p, size_t len, bool direct,
     if (text.length() == 0) return;
     if (direct || group) mtAttention = true;
     // Marked, so that nobody can pass for a teammate by taking their name.
-    showIncoming(mtName(from) + (direct ? " (DM): " : group ? " (group): " : " (public): ") + text, false, false);
+    char addr[12];
+    snprintf(addr, sizeof(addr), "!%08lx", (unsigned long)from);
+    String sender = mtName(from);
+    sender.replace(":", "_");
+    if (sender != addr) sender += " " + String(addr);
+    showIncoming(sender + (direct ? " (DM): " : group ? " (group): " : " (public): ") + text, false, false);
 }
 
 // One of our packets, sent on by another node: it is out in the mesh.

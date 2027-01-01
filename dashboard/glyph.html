@@ -71,12 +71,13 @@
       </div>
     </div>
   </div>
+  <button class="sos-access" onclick="openRescue()" aria-label="Emergency options">SOS</button>
   <button class="icon-btn header-help hidden" id="btn-help" onclick="openGuide()" aria-label="How this works">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.8 2.8 0 1 1 3.6 2.7c-.6.2-.8.7-.8 1.3v.3"/><path d="M12 17h.01"/>
     </svg>
   </button>
-  <button class="batt-pill" id="batt-pill" onclick="switchTab('tab-status')" aria-label="Battery">
+  <button class="batt-pill" id="batt-pill" onclick="batteryDetails()" aria-label="Battery details">
     <span class="batt-pill-fill" id="batt-pill-fill"></span>
     <svg class="batt-pill-bolt hidden" id="batt-pill-bolt" viewBox="0 0 24 24" fill="currentColor">
       <path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12z"/>
@@ -90,11 +91,33 @@
   <!-- ---------------- STATUS ---------------- -->
   <div id="tab-status" class="tab-pane active">
 
-    <div class="page-head">
-      <h1>Status</h1>
-      <p>Live readings from your GLYPH</p>
+    <div class="field-hero">
+      <div class="field-line"><span id="field-state">GLYPH · OFFLINE</span><button onclick="document.getElementById('btn-connect').click()" id="field-connect">Connect</button></div>
+      <h1 id="field-fix">Find your position</h1>
+      <div id="field-course" class="hidden"></div>
+      <div id="field-age">Connect GLYPH for GPS readings</div>
+      <div class="field-line shortcuts">
+        <button id="btn-copy-pos" onclick="copyPosition()" disabled>Copy GPS</button>
+        <button onclick="markBase()" id="mark-base" disabled>Set base</button>
+        <button onclick="switchTab('tab-map')">Open map ↗</button>
+      </div>
+      <span hidden id="val-gps"></span>
     </div>
-
+    <div class="card hidden" id="base-panel">
+      <button onclick="clearBase()" class="link-btn">Clear</button>
+      <b id="base-vector"></b><small id="base-note"></small>
+    </div>
+    <section class="group needs-link hidden" id="card-safety">
+      <div class="group-head"><span>Safety timer · Auto SOS</span></div>
+      <div class="card field-card">
+        <div id="safe-off">
+          <div class="field-line"><button onclick="armTimer(30)">30 min</button><button onclick="armTimer(60)">1 hour</button><button onclick="armTimer(180)">3 hours</button></div>
+        </div>
+        <div id="safe-on" class="hidden"><b id="safe-big"></b><small id="safe-sub"></small>
+          <div class="field-line"><button id="btn-safe-more" onclick="moreSafety()">+30 min</button><button id="btn-safe-ok" onclick="stopSafety()">I am back</button></div>
+        </div>
+      </div>
+    </section>
     <div class="tiles">
       <div class="tile t-time">
         <div class="tile-label">
@@ -107,7 +130,7 @@
       <div class="tile t-sats">
         <div class="tile-label">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7 9 3 5 7l4 4M17 11l4 4-4 4-4-4M8 12l4 4M16 8l3-3M9 21a6 6 0 0 0-6-6"/></svg>
-          Satellites
+          GPS satellites
         </div>
         <div class="tile-value" id="val-sats">0</div>
         <div class="tile-sub" id="val-fix">offline</div>
@@ -115,7 +138,7 @@
       <div class="tile t-temp">
         <div class="tile-label">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg>
-          Temp
+          Temperature
         </div>
         <div class="tile-value" id="val-temp">--&deg;C</div>
         <div class="tile-sub" id="val-trange"></div>
@@ -126,21 +149,9 @@
           Humidity
         </div>
         <div class="tile-value" id="val-hum">--%</div>
-        <div class="tile-sub">relative</div>
+        <div class="tile-sub" id="dew">relative</div>
       </div>
     </div>
-
-    <section class="group">
-      <div class="group-head"><span>Position</span>
-        <button class="link-btn" id="btn-copy-pos" onclick="copyPosition()" disabled>Copy</button>
-      </div>
-      <div class="card">
-        <div class="pos-block">
-          <span class="row-value muted" id="val-gps">Searching&hellip;</span>
-        </div>
-      </div>
-      <div class="group-foot">Latitude, longitude &mdash; paste into any map app.</div>
-    </section>
 
     <!-- People on Meshtastic (glyph-people.js), firmware 01.01.27 and later. -->
     <section class="group needs-link hidden" id="card-people">
@@ -157,35 +168,6 @@
         <div id="people-list"></div>
       </div>
       <div class="group-foot">Everyone GLYPH hears on Meshtastic. Tap a name to write in private. A hollow dot has not shared a place.</div>
-    </section>
-
-    <!-- Satellites (glyph-sats.js). Works without GLYPH too. -->
-    <section class="group" id="card-sats">
-      <div class="group-head"><span>LoRa satellites</span><span id="sat-status" role="status"></span></div>
-      <div class="card action-list">
-        <button class="sat-row" id="sat-toggle" aria-expanded="false" aria-controls="sat-more" onclick="toggleSatCard()">
-          <svg class="radar sat-sky" viewBox="0 0 200 200" aria-hidden="true">
-            <circle cx="100" cy="100" r="90"/><circle cx="100" cy="100" r="45"/>
-            <path d="M100 10v180M10 100h180"/>
-            <text x="100" y="5">N</text><text x="197" y="103">E</text><text x="100" y="200">S</text><text x="3" y="103">W</text>
-            <polyline id="sat-arc" points=""/>
-            <circle id="sat-dot" class="hidden" r="6"/>
-          </svg>
-          <span class="sat-now"><span id="sat-name"></span><b id="sat-big">--</b><span id="sat-sub"></span></span>
-        </button>
-        <div id="sat-more" class="hidden">
-          <div class="seg seg-card" id="sat-tabs"></div>
-          <div id="sat-passes"></div>
-          <label class="row switch-row hidden" id="row-satauto">
-            <span class="row-label"><span>Listen by itself<span class="sub">during good passes the mesh pauses for a few minutes</span></span></span>
-            <span class="switch"><input type="checkbox" id="sw-satauto" onchange="toggleSatAuto(this)"><span></span></span>
-          </label>
-          <button class="action" onclick="useMapAsPlace()"><span>Use the centre of the map as my place<span class="sub" id="sat-place"></span></span></button>
-          <button class="action" onclick="refreshSatellites(true)"><span>Update the orbits<span class="sub" id="sat-age"></span></span></button>
-        </div>
-        <button class="action" onclick="showSatOnMap()"><span>Show all on the map</span></button>
-      </div>
-      <div class="group-foot hidden" id="sat-foot">Receive only: GLYPH can hear them, they do not carry messages. Orbits: CelesTrak. Radio settings: TinyGS.</div>
     </section>
 
     <section class="group">
@@ -215,7 +197,7 @@
   <!-- ---------------- MESAJE ---------------- -->
   <div id="tab-comms" class="tab-pane flush">
     <div class="comms-top">
-      <h1 class="page-title">Comms</h1>
+      <h1 class="page-title">Messages</h1>
       <button class="icon-btn round" onclick="toggleSearch()" aria-label="Search messages">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
           <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
@@ -229,10 +211,15 @@
           Public</button>
         <button id="sec-sec" onclick="setSecureMode('ON')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          Secure</button>
+          Team</button>
+        <button id="sec-grp" class="hidden" onclick="pickGroup()"><span id="sec-grp-name">Group</span></button>
+        <button id="sec-dm" onclick="openPeople()">Private</button>
       </div>
     </div>
 
+    <button class="route-label hidden" id="group-bar" onclick="openGroup()">Group · Show QR or manage</button>
+    <button class="route-label hidden" id="dm-bar" onclick="openPeople()"></button>
+    <button class="route-label hidden" id="incoming-dm" onclick="openInbox()">New private message</button>
     <div class="search-wrap" id="search-wrap">
       <input type="search" id="chat-search" class="input-box" placeholder="Search"
              oninput="filterChat()">
@@ -244,7 +231,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
         </span>
         <b>No messages yet</b>
-        <span>Messages go out over LoRa to your team, or to everyone on Meshtastic. No phone signal needed.</span>
       </div>
       <div class="chat-empty hidden" id="chat-nohit">Nothing matches that.</div>
     </div>
@@ -264,15 +250,11 @@
   <div id="tab-map" class="tab-pane flush">
     <div class="map-wrap">
       <div id="map"></div>
+      <button id="grid-info" class="hidden" onclick="fitBase()">No map detail · north up</button>
 
       <div class="map-stats">
         <div class="k" id="distance-label">Route</div>
         <div class="v" id="distance-display">0.00 km</div>
-      </div>
-      <!-- The satellites on the map (glyph-sats.js). -->
-      <div class="map-stats sat-chip hidden" id="sat-chip" role="status">
-        <div><div class="v" id="sat-chip-name"></div><div class="k" id="sat-chip-text"></div></div>
-        <button class="link-btn" onclick="hideSatMap()">Hide</button>
       </div>
       <!-- The route GLYPH is following, as it reports it (SYS_ROUTE). -->
       <div class="map-stats route-left hidden" id="route-left">
@@ -351,7 +333,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
         </svg>
-        <span id="offline-note-text">Offline: drawing, towns, KML files and GLYPH all work. An auto route is a straight line until there is a connection.</span>
+        <span id="offline-note-text">Offline · straight lines only</span>
       </div>
 
       <div class="seg">
@@ -443,16 +425,19 @@
 
     <div class="page-head">
       <h1>Files</h1>
-      <p>The card inside GLYPH, its books, and this phone</p>
     </div>
 
     <!-- One place at a time: the card, the books, or what this phone recorded. -->
     <div class="seg seg-card" id="files-seg" role="tablist">
-      <button class="active" data-view="card" onclick="setFilesView('card')">Card</button>
+      <button class="active" data-view="card" onclick="setFilesView('card')">SD card</button>
       <button data-view="books" onclick="setFilesView('books')">Books</button>
-      <button data-view="phone" onclick="setFilesView('phone')">Phone</button>
+      <button data-view="phone" onclick="setFilesView('phone')">Tracks</button>
     </div>
 
+    <div id="file-tools" class="field-line">
+      <button onclick="switchTab('tab-map');showToast('Frame the area, then tap the folded map to save it')">Save a map ↗</button>
+      <button onclick="markBase()" id="file-base">Save GPS base</button>
+    </div>
     <section class="group files-view hidden" data-view="phone">
       <div class="group-head"><span>Recorded on this phone</span>
         <button class="link-btn" onclick="exportLog()">Export log</button>
@@ -522,16 +507,17 @@
   <div id="tab-control" class="tab-pane">
 
     <div class="page-head">
-      <h1>Control</h1>
-      <p>Settings, actions and updates</p>
+      <h1>Settings</h1>
     </div>
 
+    <input type="search" class="input-box" id="settings-search" placeholder="Find a setting…" aria-label="Find a setting" oninput="findSettings()">
+    <small class="hidden" id="settings-empty">No settings match.</small>
     <!-- Until GLYPH answers, one line says so, not a label on every section. -->
     <div class="link-banner" id="control-link-banner">
       <span class="ico sq orange">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
       </span>
-      <span><b>Not connected</b>Tap the GLYPH logo at the top to connect. Its settings show here once it answers.</span>
+      <span><b>Not connected</b>Tap the logo to connect.</span>
     </div>
 
     <!-- Shown once GLYPH reports its settings (firmware 03.10.26.3 and later). -->
@@ -607,12 +593,12 @@
       <div class="card rows">
         <label class="row switch-row">
           <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></i>
-            <span>Show me on their map<span class="sub">approximate, a square of about 5 km</span></span></span>
+            <span>Share approximate GPS<span class="sub">Public · ~5 km</span></span></span>
           <span class="switch"><input type="checkbox" id="sw-mtpos" onchange="toggleMtPosition(this)"><span></span></span>
         </label>
         <label class="row switch-row hidden" id="row-mtnet">
           <span class="row-label"><i class="sq blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></i>
-            <span>Let public messages travel far<span class="sub">through nodes that have internet</span></span></span>
+            <span>Internet relay<span class="sub">Public messages only</span></span></span>
           <span class="switch"><input type="checkbox" id="sw-mtnet" onchange="toggleMtNet(this)"><span></span></span>
         </label>
       </div>
@@ -846,15 +832,15 @@
 <nav class="bottom-nav" aria-label="Sections">
   <button class="nav-btn active" aria-current="page" onclick="switchTab('tab-status', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-    <span>Status</span>
+    <span>Home</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-comms', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-    <span>Comms</span>
+    <span>Messages</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-map', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg>
-    <span>Routes</span>
+    <span>Map</span>
   </button>
   <button class="nav-btn" onclick="switchTab('tab-files', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
@@ -862,7 +848,7 @@
   </button>
   <button class="nav-btn" onclick="switchTab('tab-control', this)">
     <svg class="nav-icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="8" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
-    <span>Control</span>
+    <span>Settings</span>
   </button>
   <span class="nav-pill" id="nav-pill" aria-hidden="true"></span>
 </nav>
@@ -1078,6 +1064,46 @@
   <button class="link-btn danger" onclick="stopSos()">Stop</button>
 </div>
 
+<dialog id="rescue" class="field-sheet">
+  <button class="link-btn" onclick="this.parentNode.close()">Close</button><h2>Emergency</h2>
+  <p><b>EU · Call 112 if possible.</b> Radio SOS does not call 112.</p>
+  <div class="card field-card"><b id="rescue-pos"></b><small id="rescue-age"></small>
+    <div class="field-line"><button id="rescue-copy" onclick="copyRescue()">Copy + time</button>
+    <button id="rescue-qr" onclick="showFixCode()">Show QR</button></div></div>
+  <p>Hold <b>B + C</b> on GLYPH for SOS.</p>
+  <button class="danger-btn" id="rescue-send" onclick="this.parentNode.close();confirmSOS()">Broadcast SOS…</button>
+  <small id="rescue-link"></small><small id="rescue-target"></small>
+  <button id="rescue-med" onclick="this.parentNode.close();showMedical()">Medical card</button>
+</dialog>
+<dialog id="people-dialog" class="field-sheet">
+  <button class="link-btn" onclick="this.parentNode.close()">Close</button><h2>Private message</h2>
+  <p>Choose by node ID.</p>
+  <input type="search" class="input-box" id="node-query" placeholder="Name or !node ID" aria-label="Find node" oninput="drawContacts()">
+  <div id="contacts"></div><button onclick="openInbox()">Private history</button><button onclick="refreshNodes()">Refresh from GLYPH</button>
+</dialog>
+<dialog id="group-dialog" class="field-sheet">
+  <button class="link-btn" onclick="closeGroup()">Close</button><h2 id="group-title">Private group</h2>
+  <div id="group-none">
+    <input class="input-box" id="group-name" placeholder="Group name" maxlength="11" aria-label="Group name">
+    <button onclick="createGroup()">Create private channel</button>
+    <p>Or join an existing channel</p>
+    <input class="input-box" id="group-link" placeholder="Paste Meshtastic link" autocomplete="off" aria-label="Channel link">
+    <button onclick="joinGroup()">Join group</button>
+  </div>
+  <div id="group-has" class="hidden"><p>Scan in Meshtastic. Anyone with this code or link can read the group.</p>
+    <div id="group-qr"></div><button onclick="shareGroup()">Share invitation</button><button onclick="leaveGroup()">Leave group</button>
+  </div>
+</dialog>
+<dialog id="field-info" class="field-sheet">
+  <button class="link-btn" onclick="this.parentNode.close()">Close</button><h2 id="info-title"></h2>
+  <div id="info-code"></div><p id="info-detail"></p>
+</dialog>
+<dialog id="check-in" class="field-sheet" aria-labelledby="check-title">
+  <h2 id="check-title">Are you OK?</h2>
+  <strong id="check-left"></strong><p id="check-detail">No reply triggers radio SOS.</p>
+  <button id="check-ok" onclick="answerCheck()">I am OK · stop timer</button>
+  <button onclick="this.parentNode.close();openRescue()">Emergency options</button>
+</dialog>
 <div id="toasts"></div>
 
 <script src="vendor/leaflet/leaflet.js" defer></script>
@@ -1087,7 +1113,10 @@
 <script src="glyph-terrain.js"></script>
 <script src="glyph-device.js"></script>
 <script src="glyph-people.js"></script>
-<script src="glyph-sats.js"></script>
+<script src="vendor/toqr/toqr.js"></script>
+<script src="glyph-group.js"></script>
+<script src="glyph-safety.js"></script>
+<script src="field.js"></script>
 <script src="glyph-license.js"></script>
 </body>
 </html>

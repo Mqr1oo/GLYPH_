@@ -1032,28 +1032,109 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .person-pin span{margin-top:2px;font:600 10px system-ui;color:#30D158;text-shadow:0 1px 3px #000;white-space:nowrap}
 .person-pin.old{opacity:.5}
 
-/* ---------- satellites and the medical card ---------- */
-.sat-sky polyline{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
-.sat-sky #sat-dot{fill:var(--accent);stroke:var(--surface);stroke-width:2}
-.sat-row{display:flex;align-items:center;gap:16px;width:100%;padding:14px 16px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.sat-row .radar{flex:none;width:92px;margin:0}
-.sat-row .radar text{font-size:17px}
-.sat-row .sat-sky polyline{stroke-width:5}
-.sat-row .sat-sky #sat-dot{r:11px}
-#sat-more .seg{margin:0 16px 8px}
-.sat-now{display:flex;flex-direction:column;gap:3px;min-width:0}
-.sat-now b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
-.sat-now span{color:var(--ink-2);font-size:14px}
-.sat-pass.good .row-value{color:var(--accent);font-weight:600}
-.sat-pin{position:relative;width:30px;height:30px}
-.sat-pin i{position:absolute;inset:9px;border-radius:50%;background:#FF9F0A;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
-.sat-pin.on i{inset:6px;box-shadow:0 0 0 5px rgba(255,159,10,.35),0 1px 4px rgba(0,0,0,.5)}
-.sat-pin.deaf i{background:#8E8E93}
-.sat-pin span{position:absolute;left:28px;top:7px;white-space:nowrap;font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000}
-.map-stats.sat-chip{top:auto;bottom:calc(var(--nav-space) + 12px);left:60px;display:flex;align-items:center;gap:14px;max-width:calc(100% - 140px)}
-.map-stats.sat-chip .v{font-size:16px}
-.map-stats.sat-chip.hidden{display:none}
 .med-actions{display:flex;gap:10px;justify-content:flex-end}
 #card-people .radar{width:min(60%,190px);margin:14px auto 4px}
 .med-field label{display:block;font-size:13px;color:var(--ink-2);margin-bottom:6px}
 .med-field .text-input{width:100%;box-sizing:border-box}
+
+/* Field palette. Keep red for emergency controls and amber for GPS. */
+:root{--bg:#0b0f12;--surface:#161d22;--surface-2:#212b32;--line:#344049;--line-soft:#283139;
+ --ink-2:#afbbc5;--ink-3:#899aa6;--ok:#70e1ae;--accent:#65baff;--glass:rgba(22,30,36,.95);--r-lg:18px}
+header{background:#0b0f12;gap:9px}
+.sos-access{background:#381b20;color:#ff9693;border:1px solid #783739;border-radius:13px;
+ min-height:40px;padding:0 12px;font:750 14px var(--sans);letter-spacing:.04em}
+.tab-pane:not(.flush){gap:16px;padding-top:12px}
+.page-head h1,.page-title{font-size:28px;letter-spacing:-.04em}
+.group-head{font-size:12px;letter-spacing:.09em;color:var(--ink-2)}
+.card,.tile{box-shadow:inset 0 0 0 1px #ffffff0b}
+.field-hero{position:relative;isolation:isolate;border-radius:22px;overflow:hidden;padding:15px;
+ background:linear-gradient(120deg,#30261b,#161c21);border:1px solid #59412c}
+.field-hero:before{content:"";position:absolute;inset:0;background:url(contours.svg) center/cover;opacity:.34;z-index:-1}
+.field-hero h1{font-size:clamp(20px,5.8vw,30px);margin:14px 0 5px;font-weight:650;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#field-state{color:#ffbe72;font:650 11px var(--mono);letter-spacing:.07em}
+#field-age,.field-sheet p,.field-card,small{font-size:14px;line-height:1.45;color:var(--ink-2)}
+.field-line{display:flex;align-items:center;gap:7px;justify-content:space-between}
+.field-line button,.field-sheet button:not(.link-btn),.route-label{background:#28343d;color:var(--ink);
+ border:0;border-radius:12px;padding:10px;font:600 14px var(--sans);min-height:44px;cursor:pointer}
+.field-line button{flex:1;padding:8px 3px}
+#field-connect{flex:none;padding:6px 12px;color:#221608;background:#ffc07d;min-height:38px}
+.field-line.shortcuts,.field-card .field-line{margin-top:16px}
+.shortcuts button{background:#efe2cc18;border:1px solid #ffebcb20;font-size:13px}
+button:disabled{opacity:.48;cursor:default}
+.field-card,#base-panel{padding:16px}
+.field-sheet small,#base-note,#safe-sub{display:block;white-space:pre-line;margin-top:5px}
+#base-panel .link-btn,.field-sheet .link-btn{float:right}
+#safe-big{font-size:23px;color:var(--ok)}
+#card-safety.asking .card{background:#451c22}
+#card-safety.asking #safe-big{color:#ffb4a9}
+#btn-safe-ok,.seg button.active.secure-on{background:var(--ok);color:#08261d}
+.tiles{gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tile{min-height:88px;padding:11px 14px}
+.tile-value{font-size:25px;padding-top:5px}
+.tile-sub:empty{display:none}
+.field-sheet{margin:auto;border:1px solid var(--line);border-radius:24px;
+ background:var(--bg);color:var(--ink);padding:20px;width:min(94vw,440px);max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+.field-sheet::backdrop{background:#000b}
+.field-sheet h2{margin:4px 0 16px;font-size:22px;overflow-wrap:anywhere}
+.field-sheet p{margin:14px 0}
+.field-sheet button:not(.link-btn){display:block;width:100%;margin-top:10px;overflow-wrap:anywhere}
+.field-sheet button.danger-btn{background:#b72531;font-size:17px}
+.field-sheet .input-box,#settings-search{width:100%;min-height:44px;border-radius:14px}
+#group-qr{width:min(230px,100%);margin:auto}
+#contacts{margin:14px 0;font-size:14px;line-height:1.5;color:var(--ink-2)}
+#contacts button{text-align:left}
+#contacts small{font-weight:400}
+.comms-mode .seg button{padding:0 3px;min-width:0;min-height:40px;font-size:13px}
+#sec-grp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comms-mode .seg svg{display:none}
+.route-label{margin:0 16px 6px;background:#122e28;color:var(--ok);overflow-wrap:anywhere}
+.msg[hidden],.filtered{display:none!important}
+.msg.tx .msg-username{color:inherit;font-weight:700}
+#tab-control.searching #advanced-body{display:flex!important;flex-direction:column;gap:16px}
+.seg button.active,.btn.primary,.msg.tx:not(.secure){background:#216ab1;color:white}
+.nav-pill{background:#65baff22}
+.nav-btn.active{color:#89cbff}
+.bottom-nav{border-radius:24px}
+.nav-btn{font-size:11px}
+#people-list{max-height:280px;overflow:auto}
+#card-people .radar{width:130px}
+@media(max-width:370px){header{gap:5px;padding-inline:8px}.nav-btn{font-size:10px}.field-hero{padding:12px}.shortcuts button{font-size:12px}.sec-badge{display:none}}
+@media(min-width:740px){.tab-pane:not(.flush),#tab-comms{max-width:740px;margin:auto}.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.radar .sweep,.tab-pane.active{animation:none}}
+
+.msg.tx.secure{background:#125840;color:white}
+#val-gps{display:none}
+#map{background-color:#10191e;background-image:linear-gradient(#26323a 1px,transparent 1px),linear-gradient(90deg,#26323a 1px,transparent 1px);background-size:45px 45px}
+#grid-info{position:absolute;left:12px;top:82px;z-index:410;background:#17242d;color:#ffe1ae;border:1px solid #63513a;border-radius:12px;padding:10px;font-size:13px}
+.base-pin{background:#ffbf75;color:#28180c;border:2px solid #492906;border-radius:9px;font:700 13px/21px var(--sans);text-align:center}
+.leaflet-control-scale{margin-bottom:calc(var(--nav-space) + 52px)!important;margin-left:12px!important}
+#tab-control:not(.searching) .folded > :not(.group-head){display:none}
+#tab-control .foldable .group-head{padding:0;margin:0}
+.settings-row{display:flex;align-items:center;width:100%;border:0;color:var(--ink);background:var(--surface);padding:16px;border-radius:15px;text-align:left;font:600 16px var(--sans)}
+.settings-row:after{content:'+';margin-left:auto;color:var(--accent);font-size:20px;line-height:1}
+.searching .settings-row:after,.settings-row[aria-expanded=true]:after{content:'−'}
+#tab-control .foldable:not(.folded) .group-head,.searching .foldable .group-head{margin-bottom:8px}
+#tab-control:not(.searching) .folded{gap:0}
+#tab-control{gap:12px}
+#file-tools button{background:#172a38;color:#9bd5ff}
+
+.info-only{display:none!important}
+.info-dot{display:inline-grid;place-items:center;flex:none;width:40px;height:40px;background:none;border:0;color:#90bddd;cursor:pointer;padding:0}
+.group-head:has(.info-dot),.tile-label:has(.info-dot){align-items:center}
+.group-head .info-dot,.tile-label .info-dot{margin:-10px -8px -10px auto}
+#tab-files .page-head,#tab-control .page-head{display:flex;align-items:center;justify-content:space-between}
+#safe-off .field-line{margin-top:0}
+#info-code{max-width:260px;margin:auto}
+#info-detail{white-space:pre-line}
+#rescue .field-line{margin:0}
+#rescue .field-line button{width:auto}
+#check-left{font-size:30px;color:#ffab87}
+#check-in #check-ok{background:#80edb9;color:#12271e;font-size:17px;min-height:56px}
+#rescue-pos{color:white;font-size:17px}
+#card-safety .field-card{padding:10px}
+#card-safety.asking .field-card{padding:16px}
+#card-safety .group-head{letter-spacing:.06em}
+
+#field-course{font-size:14px;color:#ffca8a;font-variant-numeric:tabular-nums;margin:5px 0}
+#incoming-dm{color:#cde7ff;background:#183c55}
+#rescue-target{color:#ffcd94}

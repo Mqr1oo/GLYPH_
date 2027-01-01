@@ -46,7 +46,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "01.01.27.4"; 
+const String OS_VERSION = "01.01.27.5";
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -194,8 +194,8 @@ RTC_DATA_ATTR PowerMode currentPowerMode = NORMAL_MODE;
 int mainMenuItem = 0;
 // Main menu order. Items are looked up by id, so the order can change
 // without touching the button code.
-enum MainMenuId { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAFE, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
-const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAFE, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+enum MainMenuId { MI_MAP, MI_COMPASS, MI_RADIO, MI_PEOPLE, MI_SAFE, MI_MED, MI_CLOCK, MI_BOOKS, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+const MainMenuId MAIN_MENU[] = { MI_MAP, MI_COMPASS, MI_RADIO, MI_PEOPLE, MI_SAFE, MI_MED, MI_CLOCK, MI_BOOKS, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
 const int MAIN_MENU_COUNT = sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]); 
 int menuSelection = 0; 
 int tempLangSelection = 0; 
@@ -208,6 +208,7 @@ const char* tr_clock[11] = { "CEAS & SENZORI", "CLOCK & SENSORS", "RELOJ Y SENS.
 const char* tr_radio[11] = { "MESAGERIE", "MESSENGER", "MENSAJERO", "MESSAGERIE", "NACHRICHTEN", "MESSAGGERIA", "MENSAGEIRO", "KOMUNIKATOR", "MESSENGER", "MESAJLASMA", "TONG XIN" };
 const char* tr_team[11] = { "ECHIPA", "TEAM", "EQUIPO", "EQUIPE", "TEAM", "SQUADRA", "EQUIPE", "DRUZYNA", "TEAM", "TAKIM", "TUAN DUI" };
 const char* tr_power[11] = { "MOD SISTEM", "SYSTEM MODE", "SISTEMA", "SYSTEME", "SYSTEM", "SISTEMA", "SISTEMA", "SYSTEM", "SYSTEEM", "SISTEM", "XI TONG" };
+const char* tr_compass[11] = { "BUSOLA","COMPASS","BRUJULA","BOUSSOLE","KOMPASS","BUSSOLA","BUSSOLA","KOMPAS","KOMPAS","PUSULA","COMPASS" };
 const char* tr_people[11] = { "OAMENI", "PEOPLE", "GENTE", "CONTACTS", "LEUTE", "PERSONE", "PESSOAS", "LUDZIE", "MENSEN", "KISILER", "REN" };
 const char* tr_safe[11] = { "SIGURANTA", "SAFETY TIMER", "SEGURIDAD", "SECURITE", "SICHERHEIT", "SICUREZZA", "SEGURANCA", "ALARM CZASOWY", "VEILIGHEID", "GUVENLIK", "AN QUAN" };
 const char* tr_med[11] = { "FISA MEDICALA", "MEDICAL CARD", "FICHA MEDICA", "FICHE MEDICALE", "NOTFALLKARTE", "SCHEDA MEDICA", "FICHA MEDICA", "KARTA MEDYCZNA", "MEDISCHE KAART", "SAGLIK KARTI", "YI LIAO KA" };
@@ -327,7 +328,20 @@ RTC_DATA_ATTR double lastLat = 0, lastLon = 0;
 RTC_DATA_ATTR float lastAlt = 0;
 RTC_DATA_ATTR byte lastSIV = 0;
 RTC_DATA_ATTR float lastAccuracy = 0.0; 
-bool hasGpsFix = false; 
+bool hasGpsFix = false;
+float courseError = 360;
+void compassService();
+void renderCompass();
+void compassButtons(bool a, bool b, bool c);
+volatile uint32_t lastGnssSampleMs = 0;
+bool liveGnssFix() {
+    const uint32_t at = lastGnssSampleMs;
+    return at && !simActive && hasGpsFix && millis() - at < 30000UL;
+}
+bool gpsCourseValid() {
+    return liveGnssFix() && millis() - lastGnssSampleMs < 12000UL && currentSpeed >= 2.5f
+        && courseError > 0 && courseError <= 25 && isfinite(currentHeading);
+}
 
 void initBLE();
 void checkSerialInput();
@@ -430,6 +444,7 @@ void mtSendMissed();
 String mtStatusLine();
 int  mtDutyPercent();
 void mtSendNodes();
+bool mtPhoneText(const String &cmd);
 void mtSetShare(bool on);
 void mtSendShareState();
 void mtSetNet(bool on);
@@ -556,6 +571,11 @@ void setup() {
             sht40.setHeater(SHT4X_NO_HEATER);
         }
         
+        mag_ok = mag.begin_I2C(0x1C) || mag.begin_I2C(0x1E);
+        if (mag_ok) {
+            mag.setDataRate(LIS3MDL_DATARATE_10_HZ);
+            mag.setOperationMode(LIS3MDL_POWERDOWNMODE);
+        }
         imu_ok = imu.begin_I2C();
         if (imu_ok) {
             // Only the accelerometer is used (motion and wake). The gyro
@@ -747,6 +767,7 @@ void loop() {
     mtPoll();
     serviceMt();
     serviceSafety();
+    compassService();
     confirmFirmware();
 
     if (promptNeedsResend && deviceConnected && !introMode) {

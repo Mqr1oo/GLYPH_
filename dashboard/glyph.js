@@ -26,7 +26,10 @@ function switchTab(tabId, btnElement) {
     // in acel moment, harta iese de dimensiune zero si ramane gri - de aceea
     // se initializeaza abia la prima deschidere, si se remasoara la fiecare.
     if (tabId === 'tab-map') initMapIfNeeded();
-    if (tabId === 'tab-files') renderSessions();
+    if (tabId === 'tab-files') {
+        if (!isConnected && document.querySelector('#files-seg .active')?.dataset.view === 'card') setFilesView('phone');
+        renderSessions();
+    }
 }
 
 // The pill under the active tab. Measured, not computed from an index, so
@@ -171,6 +174,7 @@ document.getElementById('btn-connect').addEventListener('click', async () => {
 
 function onConnected() {
     isConnected = true;
+    lastReading = null; updateField();
     stopReconnect();
     document.getElementById('link-text').innerText = 'Connected';
     const btn = document.getElementById('btn-connect');
@@ -273,6 +277,7 @@ function onDisconnected() {
 
 
     lastBatteryPct = null;
+    isCharging = false;
     renderBattPill(null);
     document.getElementById('val-time').innerText = "--:--";
     setGpsText('Offline', true);
@@ -316,6 +321,7 @@ function onDisconnected() {
     // Mesajele ramase in asteptare nu mai pot fi confirmate.
     for (const [id, rec] of pendingTx) { clearTimeout(rec.timer); setMsgStatus(id, 'unknown'); }
     pendingTx.clear();
+    resetField();
     if (typeof deviceOnDisconnected === 'function') deviceOnDisconnected();
 }
 
@@ -350,7 +356,7 @@ function setFwText(v) {
 
 // Coordinates to the clipboard, ready for a map app or a rescue call.
 function copyPosition() {
-    if (!lastDeviceFix) { showToast('No position yet', 'warning'); return; }
+    if (!recentFix()) { showToast('No recent position', 'warning'); return; }
     const text = lastDeviceFix.lat.toFixed(6) + ', ' + lastDeviceFix.lng.toFixed(6);
     copyText(text, 'Copied ' + text);
 }
@@ -414,7 +420,7 @@ function handleIncomingData(event) {
         // Setup, settings, pairing and trip lines: glyph-device.js.
         if (typeof deviceLine === 'function' && deviceLine(val)) return;
         if (typeof peopleLine === 'function' && peopleLine(val)) return;
-        if (typeof satLine === 'function' && satLine(val)) return;
+        if (groupLine(val) || safetyLine(val)) return;
     }
 
     if (val.startsWith("SYS_TIME:")) { document.getElementById('val-time').innerText = val.split("SYS_TIME:")[1]; return; }
@@ -430,13 +436,22 @@ function handleIncomingData(event) {
         renderBattPill(isNaN(pct) ? null : pct);
         return;
     }
+    if (val.startsWith("SYS_ACC:")) {
+        const [accuracy,course,speed,error] = val.slice(8).split('|').map(Number);
+        pendingNav = {accuracy,course,speed,error};
+        return;
+    }
     if (val.startsWith("SYS_GPS:")) {
         const gpsData = val.split("SYS_GPS:")[1];
         const noFix = gpsData.includes("NO FIX");
         setGpsText(gpsData, noFix);
         lastDeviceFix = parseFixFromTelemetry(gpsData);
+        if (lastDeviceFix) lastReading = {...lastDeviceFix, ...pendingNav, at: Date.now()};
+        pendingNav = null;
+        if (!lastDeviceFix && deviceMarker) { deviceMarker.remove(); deviceMarker = null; }
         setFixText(noFix ? 'searching…' : 'fix', noFix ? 'warn' : 'good');
         document.getElementById('btn-copy-pos').disabled = !lastDeviceFix;
+        updateField(); drawBase();
         alertOnce('fix', noFix, 'GLYPH lost its GPS fix');
         if (lastDeviceFix) {
             updateDeviceMarker(lastDeviceFix.lat, lastDeviceFix.lng);
@@ -450,6 +465,7 @@ function handleIncomingData(event) {
         if(parts.length >= 2) {
             document.getElementById('val-temp').innerText = parts[0] + "°C";
             document.getElementById('val-hum').innerText = parts[1] + "%";
+            updateHumidity(+parts[0], +parts[1]);
             feedTrip('temp', parseFloat(parts[0]));
             if (trip.tMin !== null && trip.tMax !== null && trip.tMax - trip.tMin >= 0.5) {
                 document.getElementById('val-trange').innerText =
@@ -485,7 +501,11 @@ function handleIncomingData(event) {
     }
 
     // ---- stare de aparat, nu mesaje: nu au ce cauta in conversatie ----
-    if (val.startsWith("SYS_SEC:")) { applySecureState(val.split(":")[1] === "1"); return; }
+    // Group firmware follows SYS_SEC with the actual three-way mode.
+    if (val.startsWith("SYS_SEC:")) {
+        if (!deviceCaps.has('grp')) confirmChannel(val.endsWith('1') ? 1 : 0);
+        return;
+    }
     if (val.startsWith("SYS_TEAMNAME:")) {
         currentTeam = val.substring("SYS_TEAMNAME:".length).trim();
         document.getElementById('inp-team').value = currentTeam;
@@ -525,7 +545,7 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_CAPS:")) {
         deviceCaps = new Set(val.substring(9).split('|').map(s => s.trim()).filter(Boolean));
         if (typeof peopleCaps === 'function') peopleCaps();
-        if (typeof satCaps === 'function') satCaps();
+        groupCaps(); safetyCaps(); syncComposer();
         if (typeof renderBooks === 'function') renderBooks();
         return;
     }
@@ -536,7 +556,7 @@ function handleIncomingData(event) {
     // inghitim aici ca sa nu mai apara doua randuri de gunoi in chat la
     // fiecare comutare, si il folosim tot ca stare.
     if (val.startsWith("[SYS] Secure Mode:")) {
-        applySecureState(val.trim().toUpperCase().endsWith("ON"));
+        confirmChannel(val.trim().toUpperCase().endsWith("ON") ? 1 : 0);
         return;
     }
     if (val === "[SYS] Power Mode Updated" || val === "[SYS] Team updated") return;
@@ -632,6 +652,12 @@ function handleIncomingData(event) {
     // Aparatul trimite "[TX]: ..." DUPA o transmisie radio reusita. Inainte
     // il aruncam ca sa nu apara duplicat in chat; acum il folosim ca dovada
     // ca mesajul chiar a plecat, nu doar ca a ajuns la aparat prin Bluetooth.
+    if (/^\[SYS\] SOS (failed|blocked)/.test(val)) {
+        clearTimeout(sosWait); sosWait = null;
+        showAlert('SOS not transmitted',escapeHtml(val.slice(6))+'. Call 112 in the EU if possible.');
+        return;
+    }
+    if (val.startsWith("[TX SOS]:")) { showToast('SOS on air · reception unknown'); return; }
     if (val.startsWith("[TX]:")) { confirmOutgoing(val); return; }
 
     if (val.startsWith("[SYS] Transmit failed")
@@ -643,7 +669,7 @@ function handleIncomingData(event) {
     }
 
     appendMsg(val, 'rx');
-    logEvent('rx', val);
+    logEvent('rx', /\((DM|group)\):/.test(val) ? '[private]' : val);
     feedTrip('rx');
 
     if (navigator.vibrate) navigator.vibrate(200);
@@ -678,20 +704,43 @@ function appendMsg(text, type, opts) {
             div.className = 'msg rx sys-alert';
             div.innerHTML = `<span class="msg-username">[SYS]</span>${escapeHtml(parsed.messageText)}`;
         } else {
-            div.className = 'msg rx' + (parsed.isSos ? ' sos' : '');
-            let displayName = parsed.isSos ? parsed.username + ' · SOS' : parsed.username;
+            const alarm = parsed.isSos || /(?:^|\s)SOS!(?:\s|$)/i.test(parsed.messageText);
+            div.className = 'msg rx' + (alarm ? ' sos' : '');
+            let displayName = alarm ? parsed.username + ' · SOS' : parsed.username;
             if (parsed.prefix) {
                 displayName = `[${parsed.prefix}] ${displayName}`;
             }
             div.innerHTML = `<span class="msg-username">${escapeHtml(displayName)}</span>${escapeHtml(parsed.messageText)}`;
             // Someone on Meshtastic: a tap starts a private answer.
             const node = (parsed.username || '').match(/^(.+) \((?:public|DM)\)$/);
-            if (node) div.addEventListener('click', () => startDirectMessage(node[1]));
+            if (node) {
+                div.dataset.sender = node[1];
+                const addr = node[1].match(/(?:^| )(![a-f0-9]{8})$/i);
+                if (addr) div.dataset.address = addr[1];
+                div.dataset.kind = parsed.username.endsWith('(DM)') ? 'dm' : 'public';
+                if (!opts.restored && div.dataset.kind === 'dm' && (!addr || addr[1] !== directId)) {
+                    fieldEl('incoming-dm').classList.remove('hidden');
+                }
+                div.addEventListener('click', e => {
+                    if (e.target.closest('button')) return;
+                    if (addr && people.has(addr[1])) startDirectMessage(addr[1]);
+                    else openPeople(addr?.[1] || node[1]);
+                });
+            } else if (parsed.username.endsWith('(group)')) div.dataset.kind = 'group';
+            else div.dataset.kind = 'team';
         }
     } else {
         div.className = `msg ${type}`;
-        if (type === 'tx' && isSecureMode) div.classList.add('secure');
-        div.innerText = text;
+        if (type === 'tx' && (opts.target ? opts.target !== 'public' : text.startsWith('/dm '))) div.classList.add('secure');
+        const dm = text.match(/^\/dm (![a-f0-9]{8}) (.*)$/i);
+        div.dataset.target = opts.target || dm?.[1] || '';
+        div.innerText = dm ? dm[2] : text;
+        if (div.dataset.target) {
+            const tag = document.createElement('span');
+            tag.className = 'msg-username';
+            tag.textContent = dm ? 'Private · '+dm[1] : div.dataset.target;
+            div.prepend(tag);
+        }
         if (type === 'tx') {
             // Linia de stare de sub bula: "sending…" pana cand aparatul
             // confirma ca a plecat chiar pe radio.
@@ -720,11 +769,12 @@ function appendMsg(text, type, opts) {
     if (opts.id) div.dataset.msgid = opts.id;
     box.appendChild(div);
     if (!opts.restored) {
-        saveMessage({ id: opts.id || newMsgId(), text, type,
+        saveMessage({ target: opts.target, id: opts.id || newMsgId(), text, type,
                       status: opts.status || (type === 'tx' ? 'pending' : 'rx'),
                       ts: Date.now() });
     }
-    while (box.children.length > MAX_CHAT_MESSAGES) box.removeChild(box.firstChild);
+    while (box.querySelectorAll('.msg').length > MAX_CHAT_MESSAGES) box.querySelector('.msg').remove();
+    if (box.dataset.ready) filterChat();
     box.scrollTop = box.scrollHeight;
 }
 
@@ -749,12 +799,15 @@ function sendCmd(cmd, opts) {
         if (!quiet) showAlert("Offline", "Please connect to the device first.");
         return Promise.resolve(false);
     }
+    const link = txChar;
     const bytes = new TextEncoder().encode(cmd + '\n');
     const run = gattQueue.then(async () => {
-        try { await bleWrite(bytes); return true; }
+        if (link !== txChar) return false;
+        try { await bleWrite(bytes); return link === txChar; }
         catch (e) {
             try {
                 await new Promise(r => setTimeout(r, 60));
+                if (link !== txChar) return false;
                 await bleWrite(bytes);
                 return true;
             } catch (e2) {
@@ -816,31 +869,65 @@ async function sendTextInput() {
     const inp = document.getElementById('msg-input');
     const text = inp.value.trim();
     if (!text) return;
-    if (await sendMessageText(text)) inp.value = '';
-}
-
-// "/dm Ana ..." goes to that Meshtastic node alone, encrypted with its key.
-function startDirectMessage(name) {
-    const inp = document.getElementById('msg-input');
-    inp.value = '/dm ' + name + ' ';
-    inp.focus();
-    showToast('Private message to ' + name);
+    if (inp.dataset.pending) return;
+    const before = inp.value, key = destination();
+    inp.dataset.pending = '1';
+    try {
+        if (await sendMessageText(text)) {
+            if (destination() === key && before === inp.value) inp.value = '';
+            else if (drafts.get(key) === before) drafts.delete(key);
+        }
+    } finally { delete inp.dataset.pending; }
 }
 
 async function sendMessageText(text) {
+    if (!isConnected) { showAlert('No radio link','Connect GLYPH over Bluetooth.'); return false; }
+    if (channelPending !== null || (!directId && !modeKnown)) {
+        showToast('Wait for GLYPH to confirm the channel','warning'); return false;
+    }
+    const body = text;
+    if (directId) {
+        const p = people.get(directId);
+        if (!p || !deviceCaps.has('mt') || !/^![\da-f]{8}$/i.test(directId)) {
+            showAlert('Not sent','Refresh the node list and select the recipient again.'); return false;
+        }
+        if (!p.key) {
+            // Older firmware asks for NodeInfo when sending the first DM.
+            // Send no user text while the advertised key is missing.
+            if (deviceCaps.has('addr')) {
+                const addr = directId;
+                showConfirm('Request the node key?', 'Send your NodeInfo over the radio. Your message stays here until you retry.', () => {
+                    if (directId === addr && people.has(addr)) sendCmd('CMD_KEY:'+addr);
+                }, 'Request key');
+                return false;
+            }
+            showAlert('Waiting for key','Ask the other person to broadcast NodeInfo in Meshtastic. Refresh Private and retry. Your draft stays here.');
+            refreshNodes(); return false;
+        }
+        text = '/dm '+directId+' '+text;
+    } else if (/^(?:\/dm\b|CMD_|SYS_|[ABC]+@)/i.test(text)) {
+        showAlert('Reserved command','Choose Private to address a Meshtastic node.'); return false;
+    }
+    if (new TextEncoder().encode(text).length > 190) {
+        showAlert('Message too long','Shorten the message. Accents and emoji can take several bytes.'); return false;
+    }
     const id = newMsgId();
-    if (await sendCmd(text)) {
-        appendMsg(text, 'tx', { id, status: 'pending' });
+    const target = destination();
+    const wire = deviceCaps.has('addr')
+        ? 'CMD_TEXT:' + (directId || String(chatMode)) + '|' + body
+        : text;
+    if (await sendCmd(wire)) {
+        appendMsg(text, 'tx', { id, target, status: 'pending' });
         trackOutgoing(id, text);
         lastOutgoingId = id;
-        logEvent('tx', text);
+        logEvent('tx', target === 'public' ? text : '[private]');
         feedTrip('tx');
         return true;
     }
     showAlert("Not sent", "The message could not be delivered to the device.");
     return false;
 }
-document.getElementById('msg-input').addEventListener('keypress', (e) => { if(e.key === 'Enter') sendTextInput(); });
+document.getElementById('msg-input').addEventListener('keypress', (e) => { if (e.key === 'Enter' && !e.isComposing) sendTextInput(); });
 
 async function saveTeam() {
     const team = document.getElementById('inp-team').value.trim();
@@ -893,7 +980,7 @@ async function setSecureMode(state) {
     // Cererea pleaca; afisajul se schimba abia cand aparatul confirma prin
     // SYS_SEC. Inainte butonul se aprindea imediat, deci daca scrierea prin
     // Bluetooth esua, aplicatia arata "secure" iar aparatul trimitea in clar.
-    await sendCmd("CMD_SEC:" + state);
+    await requestChannel(state === 'ON' ? 1 : 0);
 }
 
 function applySecureState(on) {
@@ -911,6 +998,7 @@ function applySecureState(on) {
 function renderSecureBadge() {
     const el = document.getElementById('sec-badge');
     if (!el) return;
+    if (window.fieldBadge && fieldBadge(el)) return;
     el.classList.toggle('on', isSecureMode);
     el.innerHTML = isSecureMode
         ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">'
@@ -974,11 +1062,8 @@ function pressBtn(comboCode) {
 }
 
 function confirmSOS() {
-    showConfirm(
-        "Broadcast SOS", 
-        "Are you sure you want to broadcast an SOS signal?<br><br><span style='color: var(--danger); font-weight: bold;'>Please confirm.</span>", 
-        () => { pressBtn('BC@'); }
-    );
+    if (!isConnected || sosState || sosWait) return openRescue();
+    showConfirm('Broadcast SOS?', sosAudience()+'<br>Repeated radio alert with location if available. Does not call 112.', requestSOS, 'Start SOS');
 }
 
 function confirmShutdown() {
@@ -1280,9 +1365,14 @@ function mapSource() {
     return {
         get: async (c, ts) => {
             if (c.z >= DETAIL_FROM || !world) {
-                try { return await detail.get(c, ts); }
+                try {
+                    const data = await detail.get(c, ts);
+                    markDetail(c,true);
+                    return data;
+                }
                 catch (e) { if (e && e.name === 'AbortError') throw e; }
             }
+            markDetail(c,false);
             return world ? worldTile(world, c, ts) : new Map();
         }
     };
@@ -1437,8 +1527,7 @@ function refreshOnlineNote() {
     document.getElementById('offline-note').classList.toggle('show', !navigator.onLine);
     const text = document.getElementById('offline-note-text');
     if (text && vectorMaps) {
-        text.textContent = 'Offline: the map shows the places you saved or looked at, and the whole '
-            + 'world in outline. Towns, drawing and GLYPH all work; an auto route is a straight line.';
+        text.textContent = 'Offline · straight lines only';
     }
 }
 window.addEventListener('online', refreshOnlineNote);
@@ -1466,6 +1555,7 @@ function initMapIfNeeded() {
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
     satelliteLayer = L.tileLayer(TILE_URLS.satellite,
         { attribution: '&copy; Google', maxZoom: 20, crossOrigin: true });
+    setupFieldMap();
     applyMapStyle();
     // The dark map, then a check for a newer OpenFreeMap build.
     if (vectorMaps === null) {
@@ -2362,14 +2452,11 @@ const PLACE_ICON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="
 // message itself puts the pin on the map (appendMsg -> notePlace).
 function sendPinOverLora(latlng) {
     const txt = latlng.lat.toFixed(5) + ',' + latlng.lng.toFixed(5);
-    showConfirm('Send position', 'Broadcast <b>' + txt + '</b> to your team over LoRa?',
-        async () => {
-            if (await sendCmd(txt)) {
-                appendMsg(txt, 'tx');
-                showToast('Position sent', 'success');
-            } else {
-                showToast('Not connected', 'error');
-            }
+    const target = destination();
+    showConfirm('Send position', 'Send <b>' + txt + '</b> to '+escapeHtml(target)+' over LoRa?',
+        () => {
+            if (destination() !== target) return showToast('Destination changed. Try again.', 'warning');
+            sendMessageText(txt);
         });
 }
 
@@ -3498,7 +3585,7 @@ async function restoreChat() {
     for (const m of all) {
         // Un mesaj ramas "in curs" dintr-o sesiune veche nu mai are cum sa
         // fie confirmat: il aratam ca neconfirmat, nu ca trimis.
-        appendMsg(m.text, m.type, { id: m.id, status: m.status === 'pending' ? 'unknown' : m.status, restored: true, ts: m.ts });
+        appendMsg(m.text, m.type, { id: m.id, target: m.target, status: m.status === 'pending' ? 'unknown' : m.status, restored: true, ts: m.ts });
     }
 }
 
@@ -3515,7 +3602,7 @@ function renderQuickBar() {
 
 async function sendQuick(text) {
     if (text === 'Send position') {
-        if (!lastDeviceFix) { showToast('No position from GLYPH yet', 'warning'); return; }
+        if (!recentFix()) { showToast('No recent position from GLYPH', 'warning'); return; }
         text = lastDeviceFix.lat.toFixed(5) + ',' + lastDeviceFix.lng.toFixed(5);
     }
     await sendMessageText(text);
@@ -3525,13 +3612,25 @@ async function sendQuick(text) {
 function filterChat() {
     const q = (document.getElementById('chat-search').value || '').trim().toLowerCase();
     let shown = 0;
+    const peer = people.get(directId);
+    const unique = peer && [...people.values()].filter(p => p.name === peer.name).length === 1;
     document.querySelectorAll('#chat-box .msg').forEach(el => {
-        const hit = !q || el.innerText.toLowerCase().includes(q);
+        const d = el.dataset;
+        const match = directId === 'inbox' ? d.kind === 'dm' || (d.target || '').startsWith('!')
+            : directId
+            ? d.target === directId || (d.kind === 'dm' && (d.address ? d.address === directId : unique && d.sender === peer.name))
+            : (d.kind || d.target || 'public') === destination();
+        const hit = el.classList.contains('sys-alert') || el.classList.contains('sos') ||
+            (match && (!q || el.textContent.toLowerCase().includes(q)));
         el.hidden = !hit;
         if (hit) shown++;
     });
     const none = document.getElementById('chat-nohit');
-    if (none) none.classList.toggle('hidden', !(q && shown === 0));
+    if (none) {
+        none.textContent = q ? 'Nothing matches that.' : directId ? 'No messages with this node yet.' : 'No messages on this channel yet.';
+        none.classList.toggle('hidden', !!shown || (!q && !directId && !!document.getElementById('chat-empty')));
+    }
+    document.getElementById('chat-empty')?.classList.toggle('hidden', !!directId);
 }
 
 function toggleSearch() {
@@ -3642,17 +3741,17 @@ const GUIDE = [
     { sel: '#rec-chip', pad: 6, t: 'Recording',
       b: 'This appears only while GLYPH is recording, and counts the points as they '
        + 'come in. <b>Tap it</b> to jump straight to the map and watch the track draw.' },
-    { sel: '.nav-btn:nth-child(1)', t: 'Status',
+    { sel: '.nav-btn:nth-child(1)', t: 'Home',
       b: 'What the device reports right now: time, position, satellites, '
        + 'temperature — and whether any part of the hardware has stopped answering.' },
-    { sel: '.nav-btn:nth-child(2)', t: 'Comms', tab: 'tab-comms',
-      b: 'Messages over LoRa. A sent message says <b>sent on air</b> only once the '
+    { sel: '.nav-btn:nth-child(2)', t: 'Messages', tab: 'tab-comms',
+      b: 'Use Private for one node, Team for GLYPH, or Public for the mesh. A sent message says <b>sent on air</b> only once the '
        + 'device confirms the radio transmission — not merely that your phone '
        + 'handed it over.' },
     { sel: '.quick-bar', tab: 'tab-comms', t: 'One-tap messages',
       b: 'For when typing is not an option. <b>Send position</b> broadcasts the '
        + 'coordinates GLYPH is reporting right now.' },
-    { sel: '.nav-btn:nth-child(3)', t: 'Routes', tab: 'tab-map',
+    { sel: '.nav-btn:nth-child(3)', t: 'Map', tab: 'tab-map',
       b: 'The map. The green dot is <b>GLYPH</b>, never your phone — the phone can be '
        + 'forty kilometres away in a car.' },
     { sel: '#btn-follow', round: true, tab: 'tab-map', t: 'Follow the device',
@@ -3674,7 +3773,7 @@ const GUIDE = [
       b: '<b>Card</b> is what GLYPH keeps. <b>Books</b>: send one of the classics, or any EPUB '
        + 'or TXT from your phone; on GLYPH, menu → Books, <b>C</b> turns the page. '
        + '<b>Phone</b>: the tracks recorded here.' },
-    { sel: '.nav-btn:nth-child(5)', t: 'Control', tab: 'tab-control',
+    { sel: '.nav-btn:nth-child(5)', t: 'Settings', tab: 'tab-control',
       b: 'Team channel, power mode and firmware updates. Notifications and the range '
        + 'check are under <b>Advanced</b>, at the end.' },
     { sel: '#card-shortcuts', tab: 'tab-control', t: 'The combinations', img: BUTTONS_IMG,
@@ -3825,32 +3924,9 @@ function usbIntroSeen() {
 }
 
 function maybeShowGuide() {
-    let seen = false;
-    try { seen = localStorage.getItem(GUIDE_KEY) === '1'; } catch (e) {}
-    // The app's first screen is the firmware over USB-C, once, even for
-    // someone who has been through the guide already.
-    if (seen && NATIVE_USB && !usbIntroSeen()) { setTimeout(() => openUsbSetup(true), 600); return; }
-
-    // Semnul de intrebare din antet exista doar cat ghidul n-a fost parcurs.
-    // Dupa aceea antetul ramane curat, iar reluarea se face din Control.
-    const help = document.getElementById('btn-help');
-    if (help) help.classList.toggle('hidden', seen);
-    if (seen) return;
-
-    // Cat timp ecranul de blocare e sus, ghidul ar arata catre butoane
-    // ascunse in spatele lui. Asteptam deblocarea.
-    const overlay = document.getElementById('glyph-security-overlay');
-    const tick = () => {
-        // offsetParent e null si pentru un element position:fixed VIZIBIL,
-        // deci nu spune nimic aici. Ne uitam la stilul calculat.
-        if (!overlay || getComputedStyle(overlay).display === 'none') {
-            if (!usbIntroSeen() && openUsbSetup(true)) return;   // the guide follows it
-            openGuide();
-        } else {
-            setTimeout(tick, 700);
-        }
-    };
-    setTimeout(tick, 600);
+    // The tour and USB setup remain available under Settings > App.
+    // Never cover emergency controls with a scheduled walkthrough.
+    document.getElementById('btn-help').classList.add('hidden');
 }
 
 
@@ -4150,6 +4226,7 @@ let sosState = 0;      // 0 oprit, 1 difuzeaza, 2 in pauza intre reluari
 
 function setSosState(kind, arg) {
     sosState = kind;
+    if (kind) { clearTimeout(sosWait); sosWait = null; }
     const el = document.getElementById('sos-banner');
     if (!el) return;
     if (kind === 0) {
@@ -4160,8 +4237,8 @@ function setSosState(kind, arg) {
     el.classList.remove('hidden');
     document.body.classList.add('sos-on');
     document.getElementById('sos-text').innerText = (kind === 1)
-        ? 'SOS BROADCASTING — round ' + arg
-        : 'SOS armed — next call in ' + arg + 's';
+        ? 'SOS active · round ' + arg
+        : 'SOS armed · will repeat';
     el.classList.toggle('standby', kind === 2);
 }
 

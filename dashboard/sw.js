@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v21';
+const CACHE_VERSION = 'v22';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -25,7 +25,14 @@ const ASSETS = [
   './glyph-terrain.js',
   './glyph-device.js',
   './glyph-people.js',
-  './glyph-sats.js',
+  './field.js',
+  './glyph-group.js',
+  './glyph-safety.js',
+  './vendor/toqr/toqr.js',
+  './contours.svg',
+  './vendor/protomaps-leaflet/protomaps-leaflet.js',
+  './places/places.txt',
+  '../privacy.html',
   './glyph-license.js',
   './books/index.json',   // the books it lists are added at install, see below
 
@@ -73,7 +80,7 @@ self.addEventListener('activate', (e) => {
       .then((keys) => Promise.all(
         // TILE_CACHE are versiunea lui si supravietuieste actualizarilor
         // aplicatiei: altfel fiecare update ar arunca harta descarcata.
-        keys.filter((k) => k !== CACHE_NAME && k !== TILE_CACHE && k !== SAVED_TILE_CACHE)
+        keys.filter((k) => k.startsWith('GLYPH-') && k !== CACHE_NAME && k !== TILE_CACHE && k !== SAVED_TILE_CACHE)
           .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())

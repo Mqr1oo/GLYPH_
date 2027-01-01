@@ -116,6 +116,8 @@ void sensorTask(void * pvParameters) {
                             currentSpeed   = (float)myGNSS.getGroundSpeed() * 0.0036f;
                             currentHeading = (float)myGNSS.getHeading() / 100000.0f;
 
+                            courseError = myGNSS.getHeadingAccEst(0) * 0.00001f;
+                            lastGnssSampleMs = millis();
                             new_gps_data = true;
                         }
                     }
