@@ -404,6 +404,7 @@ void upsertTeammate(const String &name, double lat, double lon);
 GlyphMessage parseTeamPlain(const uint8_t *in, size_t len);
 size_t buildTeamPlain(uint8_t *out, size_t cap, uint8_t type, uint32_t counter,
                       const String &body, double lat, double lon);
+extern uint32_t txCounter;
 uint32_t nextTxCounter();
 
 // The mesh (glyph_mt.ino) and the team on it (glyph_mesh.ino)

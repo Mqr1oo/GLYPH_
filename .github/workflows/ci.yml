@@ -147,7 +147,8 @@ jobs:
           install_lib "Adafruit Unified Sensor"
           install_lib "Adafruit GFX Library"
 
-          install_lib "RadioLib"
+          # Fixata la versiunea din Arduino IDE-ul tau: 8.x a schimbat radio.begin().
+          install_lib "RadioLib@7.7.1"
           install_lib "SparkFun u-blox GNSS Arduino Library"
           install_lib "Adafruit SHT4x Library"
           install_lib "Adafruit LSM6DS"
