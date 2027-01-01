@@ -791,7 +791,7 @@ static void handleBleLine(char *localBuf) {
         }
         else if (currentState == PAGE_KEYBOARD) { 
             msgDraft = btMsg; 
-            if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN); 
+            msgDraft = fitMessage(msgDraft);
             requestUIUpdate = true; 
             fullRefreshNeeded = false; 
         }
@@ -806,7 +806,7 @@ static void handleBleLine(char *localBuf) {
         else if (currentPowerMode != STEALTH_MODE) {
             String tmp = msgDraft;
             msgDraft = btMsg;
-            if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN);
+            msgDraft = fitMessage(msgDraft);
             executeSendMsg();
             msgDraft = tmp;
         }

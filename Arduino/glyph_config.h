@@ -92,23 +92,16 @@ static const uint16_t GPS_RATE_SAVING_MS  = 10000;
 static const uint16_t GPS_RATE_STANDBY_MS = 60000;
 
 // --- Radio ---
-static const int   LORA_SPREADING_FACTOR = 11;
-static const float LORA_BANDWIDTH_KHZ    = 125.0f;
-static const int   LORA_CODING_RATE      = 8;
-static const uint8_t LORA_SYNC_WORD      = 0x12;
+// The modem is Meshtastic's LongFast: glyph_mt_core.h.
 static const int   LORA_OUTPUT_POWER_DBM = 22;
 
 // The "868" band is Europe's, and GLYPH sends on 869.525 MHz: the one sub-band
 // (869.40-869.65 MHz, ERC 70-03 h1.6) that allows 500 mW ERP and a 10% duty
 // cycle. At 868.0 MHz the limit is 25 mW and 1%, which 22 dBm and an SOS burst
-// both exceed. The 125 kHz channel sits inside the sub-band.
+// both exceed. It is also Meshtastic's EU_868 channel, whose 250 kHz fill it.
 static const float EU868_CHANNEL_MHZ     = 869.525f;
 
 // --- Mesh network ---
-// Relays a message may pass through. Three covers a realistic team without
-// becoming a retransmission storm.
-static const uint8_t MESH_HOPS_DEFAULT = 3;
-
 // SOS gets one extra hop: the only message worth paying extra airtime for.
 static const uint8_t MESH_HOPS_SOS     = 4;
 
@@ -116,12 +109,6 @@ static const uint8_t MESH_HOPS_SOS     = 4;
 // millisecond, none is heard.
 static const unsigned long ACK_DELAY_MIN_MS    = 250;
 static const unsigned long ACK_DELAY_SPREAD_MS = 900;
-
-// --- Legal transmit budget ---
-// Relays stay within 30 s of airtime per hour (under 1%), well inside the 10%
-// of the 869.525 MHz channel, so a busy mesh still leaves room for the team's
-// own messages and SOS. At SF11 one message occupies nearly a second of air.
-static const uint32_t DUTY_CYCLE_BUDGET_MS = 30000;
 
 // --- SOS ---
 // Initial burst. After it the SOS repeats at growing intervals until cancelled:
@@ -131,7 +118,8 @@ static const unsigned long SOS_BROADCAST_MS   = 10000;
 // Retry intervals in seconds; the last value repeats forever.
 static const uint16_t SOS_REPEAT_SECONDS[] = { 60, 60, 120, 120, 300, 300, 600, 900 };
 static const int SOS_REPEAT_STEPS = sizeof(SOS_REPEAT_SECONDS) / sizeof(SOS_REPEAT_SECONDS[0]);
-static const unsigned long SOS_PACKET_GAP_MS  = 100;
+// Long enough for the relays to pass a packet on before the next one.
+static const unsigned long SOS_PACKET_GAP_MS  = 1500;
 
 // --- UI and storage ---
 
@@ -213,7 +201,7 @@ static const int MAX_LORA_MSGS = 5;
 // recorded tracks; at twelve, a card full of old tracks hid new routes.
 static const int MAX_KML_FILES = 24;
 
-static const unsigned int MAX_MESSAGE_LEN = 30;
+static const unsigned int MAX_MESSAGE_LEN = 30;    // typed with the three buttons; the phone may send MT_MAX_TEXT
 static const unsigned int MAX_NAME_LEN    = 16;
 static const unsigned int MAX_TEAM_LEN    = 16;
 
@@ -248,10 +236,3 @@ static const unsigned long BTN_DELETE_REPEAT_MS = 150;   // delete repeat rate
 static const unsigned long BTN_KML_EXIT_HOLD_MS = 5000;  // A held in the KML list
 static const TickType_t    BTN_POLL_PERIOD_MS  = 15;
 static const TickType_t    SENSOR_POLL_PERIOD_MS = 100;
-
-// --- Legacy packet compatibility ---
-// While 1, the device READS pre-fix AES-CBC messages so units can be updated one
-// at a time. It never SENDS the old format. Set to 0 once every unit runs new
-// firmware: CBC authenticates nothing, so while this stays open someone can
-// inject a modified message.
-#define GLYPH_ACCEPT_LEGACY_CBC 1

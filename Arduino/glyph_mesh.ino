@@ -1,224 +1,79 @@
 //file name:glyph_mesh.ino
-// Mesh relaying, acknowledgements and range measurement.
-//
-// No routes and no neighbour tables. A device that hears a message not its own,
-// with hops left, waits and rebroadcasts it - waiting LESS the FAINTER it heard
-// it. See relayDelayMs in glyph_mesh_core.h for why that picks short paths.
+// The team on top of the mesh: acknowledgements, range measurement and what
+// happens with a teammate's message. Sending, relaying and airtime are
+// glyph_mt.ino's.
 
-#include "glyph_mesh_core.h"
-
-static void transmitRaw(String pkt);
-static void sendPongNow();
-
-static DutyBudget duty;
-static MeshSeen   seen;             // readable packets by sender and counter (acks)
-static MeshSeen   rptSeen;          // every packet by its hash (relaying)
-
-// One pending relay only; a device in a spot that busy is not the one that should relay.
-static bool     relayPending  = false;
-static uint32_t relayDueAt    = 0;
-static String   relayPacket   = "";
-static uint16_t relayKey      = 0;
-static uint32_t relayCounter  = 0;
-
-// The ack is delayed and spread out, or simultaneous repliers drown each other.
-static bool     ackPending    = false;
-static uint32_t ackDueAt      = 0;
-static String   ackTo         = "";
-static uint32_t ackCounter    = 0;
-
-// The pong is deferred the same way. It must not use delay(): blocking the loop
-// for up to a second is what made the buttons dead while the GPS was running.
-static bool     pongPending   = false;
-static uint32_t pongDueAt     = 0;
-static float    pongSnr       = 0.0f;
-static float    pongRssi      = 0.0f;
-
-void meshBegin() {
-    duty.begin(DUTY_CYCLE_BUDGET_MS, millis());
-    seen.begin();
-    rptSeen.begin();
+// Never goes back, not even when the battery is taken out: teammates drop a
+// counter they have already seen, and after a battery change a GLYPH that
+// started again from 1 was ignored, SOS included, until it caught up. Flash
+// holds a number ahead of the one in use, written once in 256 messages.
+uint32_t nextTxCounter() {
+    static uint32_t reserved = 0;
+    if (txCounter == 0) txCounter = prefs.getUInt("txc", 0);
+    txCounter++;
+    if (reserved == 0 || txCounter >= reserved) {
+        reserved = txCounter + 256;
+        prefs.putUInt("txc", reserved);
+    }
+    return txCounter;
 }
 
-// Every GLYPH relays every mesh packet it hears, whatever team it belongs
-// to, including the public channel and SOS. Packets it cannot read are
-// relayed as they came: the header (type, hops) is in the clear and the rest
-// is passed on untouched, so nothing is decrypted or exposed. One hop less,
-// the fainter it was heard the sooner it speaks, a packet someone else
-// relayed first is dropped, and relays never take the airtime kept for this
-// GLYPH's own messages.
-void relayOnRaw(const String &raw, float snr) {
-    if (raw.length() < 4) return;
-    const uint8_t marker = (uint8_t)raw[0];
-    if (marker != PKT_V3_SECURE && marker != PKT_V3_PUBLIC) return;
-    const uint8_t type = (uint8_t)raw[1];
-    if (type == MSG_ACK || type == MSG_PING || type == MSG_PONG) return;
+// Answers are spread out, or simultaneous repliers drown each other.
+static void answerLater(MtTx *t) {
+    if (t) t->dueAt = millis() + ACK_DELAY_MIN_MS + (esp_random() % ACK_DELAY_SPREAD_MS);
+}
 
-    const uint32_t h = packetRelayHash(raw);
-    const uint16_t key = (uint16_t)(h >> 16);
-    if (rptSeen.seen(key, h)) {
-        if (relayPending && relayKey == key && relayCounter == h) {
-            relayPending = false;
-            relayPacket = "";
+// Pings and their answers carry the sender's position too: the team list and
+// the watch's radar move with them, so a ping finds the team.
+static void noteTeammate(const GlyphMessage &msg) {
+    if (msg.hasCoords && msg.sender.length() > 0) upsertTeammate(msg.sender, msg.lat, msg.lon, msg.counter);
+}
+
+// A packet sealed with the team key. Only those reach the team radar: anyone
+// else in range could otherwise place fake teammates on it.
+void teamReceived(const GlyphMessage &msg, const MtHeader &h, float snr, float rssi) {
+    if (!msg.valid || isReplay(msg.sender, msg.counter)) return;
+    noteTeammate(msg);
+
+    char buf[40];
+    switch (msg.type) {
+        case MSG_ACK: {
+            // "name: 0000001A>whom": for the phone, and only if it is ours.
+            const int gt = msg.body.indexOf('>');
+            if (gt < 8 || msg.body.substring(gt + 1) != myName) return;
+            mtTeamAcked(strtoul(msg.body.substring(gt - 8, gt).c_str(), NULL, 16));
+            notifyPhone("SYS_ACK:" + msg.sender + "|" + msg.body);
+            return;
         }
-        return;
+        case MSG_PING:
+            snprintf(buf, sizeof(buf), ": PONG %.0fdBm %.1fdB", rssi, snr);
+            answerLater(mtQueueTeam(MSG_PONG, myName + buf, true, 0));
+            return;
+        case MSG_PONG:
+            logRangeSample(msg.sender, rssi, snr, msg.lat, msg.lon);
+            notifyPhone("SYS_RANGE:" + msg.sender + "|" + String(rssi, 0) + "|" + String(snr, 1) + "|" + msg.body);
+            return;
+        case MSG_TEXT:
+            // Sent and heard are different things. The ack carries the
+            // counter of the message it confirms.
+            snprintf(buf, sizeof(buf), ": %08lX>", (unsigned long)msg.counter);
+            answerLater(mtQueueTeam(MSG_ACK, myName + buf + msg.sender, false, mtReplyHops(h)));
+            break;
+        case MSG_SOS:
+            break;
+        default:
+            return;             // from a newer GLYPH
     }
-    rptSeen.remember(key, h, millis());
-
-    if ((uint8_t)raw[2] == 0 || relayPending) return;
-    duty.tick(millis());
-    if (!duty.canRelay(airtimeFor(raw.length()))) return;
-
-    String out = raw;
-    if (!decrementHops(out)) return;
-    relayPacket     = out;
-    relayKey        = key;
-    relayCounter    = h;
-    relayDueAt      = millis() + relayDelayMs(snr, esp_random());
-    relayPending    = true;
+    mtAttention = true;
+    showIncoming(msg.body, msg.type == MSG_SOS, true);
 }
 
-// This GLYPH's own packet, just sent: heard back from a neighbour that
-// relays it, it is not relayed again.
-void meshNoteOwn(const String &pkt) {
-    if (pkt.length() < 4) return;
-    const uint32_t h = packetRelayHash(pkt);
-    rptSeen.remember((uint16_t)(h >> 16), h, millis());
-}
-
-int meshDutyPercent() { duty.tick(millis()); return duty.percentUsed(); }
-
-// Routed through glyphAirtimeMs so the function the tests cover is the one that runs.
-static uint32_t airtimeFor(int payloadLen) { return glyphAirtimeMs(payloadLen); }
-
-bool meshCanSend(int payloadLen) {
-    duty.tick(millis());
-    return duty.canSend(airtimeFor(payloadLen));
-}
-
-void meshNoteTransmit(int payloadLen) {
-    duty.tick(millis());
-    duty.add(airtimeFor(payloadLen));
-}
-
-// A packet this GLYPH could read: whether to acknowledge it. Relaying is
-// relayOnRaw's, for every packet.
-void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float rssi) {
-    (void)raw; (void)snr; (void)rssi;
-    if (!msg.valid) return;
-
-    const uint16_t key = meshSenderKey(msg.sender.c_str());
-
-    // The same message again, through a relay: it was acknowledged already.
-    if (seen.seen(key, msg.counter) && msg.counter != 0) return;
-    seen.remember(key, msg.counter, millis());
-
-    if (msg.type == MSG_ACK || msg.type == MSG_PING || msg.type == MSG_PONG) return;
-
-    const bool mine = (msg.sender == myName);
-
-    // Ack only messages that decrypted with the team key. A stranger gets no
-    // reply, so no one can make this device transmit on command.
-    if (msg.authentic && !mine && msg.type == MSG_TEXT && msg.counter != 0) {
-        ackTo = msg.sender;
-        ackCounter = msg.counter;
-        ackDueAt = millis() + ACK_DELAY_MIN_MS + (esp_random() % ACK_DELAY_SPREAD_MS);
-        ackPending = true;
-    }
-}
-
-// pkt is taken BY VALUE: RadioLib declares transmit(String&), a non-const
-// reference, so a const String will not bind to it.
-static void transmitRaw(String pkt) {
-    radio.standby();
-    radio.setSpreadingFactor(LORA_SPREADING_FACTOR);
-    int st = radio.transmit(pkt);
-    if (st == RADIOLIB_ERR_NONE) meshNoteTransmit(pkt.length());
-    radio.startReceive();
-    loraListening = true;
-}
-
-void serviceMesh() {
-    if (!health.radioOk) return;
-    duty.tick(millis());
-
-    // An active SOS owns the radio.
-    if (sosActive()) return;
-
-    if (ackPending && (int32_t)(millis() - ackDueAt) >= 0) {
-        ackPending = false;
-        sendAck(ackTo, ackCounter);
-        return;                       // one transmission per pass through loop()
-    }
-
-    if (pongPending && (int32_t)(millis() - pongDueAt) >= 0) {
-        pongPending = false;
-        sendPongNow();
-        return;
-    }
-
-    if (relayPending && (int32_t)(millis() - relayDueAt) >= 0) {
-        relayPending = false;
-        String pkt = relayPacket;
-        relayPacket = "";
-        if (pkt.length()) transmitRaw(pkt);
-    }
-}
-
-// Sent and heard are different things. The ack carries the counter of the
-// message it confirms, so the phone knows which message arrived and from whom.
-void sendAck(const String &toWhom, uint32_t counter) {
-    if (currentPowerMode == STEALTH_MODE) return;
-
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%08lX", (unsigned long)counter);
-    String payload = myName + ": " + String(buf) + ">" + toWhom;
-
-    // Acks are never relayed: zero hops.
-    String pkt = buildPacket(MSG_ACK, payload, true, 0);
-    if (pkt.length() == 0) return;
-    if (!meshCanSend(pkt.length())) return;
-    transmitRaw(pkt);
-}
-
-// Range ping: whoever hears it replies with the RSSI and SNR it measured plus
-// its own position, and the requester logs the pair to the card.
+// Range ping: every teammate that hears it directly answers with the RSSI and
+// SNR it measured and its position, and the pair is logged to the card.
 void sendRangePing() {
     if (currentPowerMode == STEALTH_MODE) { notifyPhone("[SYS] Stealth mode: radio silent"); return; }
-
-    double lat, lon;
-    getGpsPosition(lat, lon);
-    String payload = myName + ": PING|" + String(lat, 5) + "," + String(lon, 5);
-
-    String pkt = buildPacket(MSG_PING, payload, true, 0);
-    if (pkt.length() == 0) { notifyPhone("[SYS] Encryption failed"); return; }
-    if (!meshCanSend(pkt.length())) {
-        notifyPhone("[SYS] Airtime budget spent, wait a few minutes");
-        return;
-    }
-    transmitRaw(pkt);
+    if (!mtQueueTeam(MSG_PING, myName + ": PING", true, 0)) { notifyPhone("[SYS] The radio is busy, try again"); return; }
     notifyPhone("[SYS] Range ping sent");
-}
-
-void replyToPing(const GlyphMessage &msg, float snr, float rssi) {
-    (void)msg;
-    if (currentPowerMode == STEALTH_MODE) return;
-    pongSnr = snr;
-    pongRssi = rssi;
-    pongDueAt = millis() + ACK_DELAY_MIN_MS + (esp_random() % ACK_DELAY_SPREAD_MS);
-    pongPending = true;
-}
-
-static void sendPongNow() {
-    double lat, lon;
-    getGpsPosition(lat, lon);
-    String payload = myName + ": PONG " + String(pongRssi, 0) + "dBm "
-                   + String(pongSnr, 1) + "dB|" + String(lat, 5) + "," + String(lon, 5);
-
-    String pkt = buildPacket(MSG_PONG, payload, true, 0);
-    if (pkt.length() == 0) return;
-    if (!meshCanSend(pkt.length())) return;
-    transmitRaw(pkt);
 }
 
 void logRangeSample(const String &peer, float rssi, float snr,

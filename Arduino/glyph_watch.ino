@@ -146,7 +146,7 @@ static void watchSendMessage(String text) {
     text.replace("\n", " ");
     text.trim();
     if (text.length() == 0) return;
-    if (text.length() > MAX_MESSAGE_LEN) text = text.substring(0, MAX_MESSAGE_LEN);
+    text = fitMessage(text);
     if (currentPowerMode == STEALTH_MODE) { watchSend("W_INFO:STEALTH mode: the radio is silent"); return; }
     // The phone's path: the message goes out as if typed on GLYPH, and
     // its [TX] line (or the failure) reaches the watch through watchHears().

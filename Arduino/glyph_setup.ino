@@ -95,10 +95,7 @@ static void applyFreq(int mhz) {
     prefs.putFloat("freq", currentFreq);
     loraListening = false;
     beginRadio(currentFreq);
-    if (health.radioOk && currentPowerMode != STEALTH_MODE) {
-        radio.startReceive();
-        loraListening = true;
-    }
+    radioListen();
 }
 
 static void applyName(const String &name) {

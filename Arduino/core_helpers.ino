@@ -10,19 +10,37 @@ bool inSetupPage() {
            currentState == PAGE_INIT_TIME;
 }
 
-// Same parameters everywhere: two devices configured by different paths must
-// end up with an identical radio configuration.
+// Meshtastic's LongFast, in every mode.
 void applyRadioProfile() {
-    radio.setSpreadingFactor(LORA_SPREADING_FACTOR);
-    radio.setBandwidth(LORA_BANDWIDTH_KHZ);
-    radio.setCodingRate(LORA_CODING_RATE);
-    radio.setSyncWord(LORA_SYNC_WORD);
+    radio.setSpreadingFactor(MT_SF);
+    radio.setBandwidth(MT_BW_KHZ);
+    radio.setCodingRate(MT_CR);
+    radio.setSyncWord(MT_SYNC_WORD);
+    radio.setPreambleLength(MT_PREAMBLE);
     radio.setOutputPower(LORA_OUTPUT_POWER_DBM);
+    // About 2 dB more sensitive while listening, for 0.6 mA.
+    radio.setRxBoostedGainMode(true);
 }
 
-// The channel a band sends on: 868 means EU868_CHANNEL_MHZ (glyph_config.h).
+// Listening, in every mode but STEALTH. The preamble flag is only for
+// mtChannelBusy(): DIO1 still rises for a whole packet and nothing else.
+void radioListen() {
+    if (!health.radioOk || currentPowerMode == STEALTH_MODE) return;
+    radio.standby();
+    radio.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
+                       RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL << RADIOLIB_IRQ_PREAMBLE_DETECTED),
+                       RADIOLIB_IRQ_RX_DEFAULT_MASK, 0);
+    loraListening = true;
+}
+
+// A message cut to what one packet takes, never through the middle of a letter.
+String fitMessage(const String &s) {
+    return s.substring(0, mtUtf8Cut(s.c_str(), s.length(), MT_MAX_TEXT));
+}
+
+// The channel a band sends on: LongFast's in Europe or in the US.
 float bandChannelMHz(float band) {
-    return band < 900.0f ? EU868_CHANNEL_MHZ : band;
+    return band < 900.0f ? EU868_CHANNEL_MHZ : MT_US915_MHZ;
 }
 
 // Returns the RadioLib code: a failed radio.begin() is otherwise invisible, the
@@ -68,10 +86,8 @@ void applyPowerMode(PowerMode mode) {
         // hears nothing anyway. The configuration is kept.
         radio.sleep();
         loraListening = false;
-    } else if (health.radioOk && !loraListening) {
-        radio.standby();
-        radio.startReceive();
-        loraListening = true;
+    } else if (!loraListening) {
+        radioListen();
     }
 }
 
@@ -382,7 +398,9 @@ void reportDiagnostics() {
                 + String((unsigned long)bleDisconnects) + " dropped links, "
                 + String((unsigned long)bleRxDropped) + " lines lost");
     delay(BLE_NOTIFY_GAP_MS);
-    notifyPhone("SYS_DIAG:airtime|" + String(meshDutyPercent()) + "% of the hourly budget");
+    notifyPhone("SYS_DIAG:airtime|" + String(mtDutyPercent()) + "% of the hourly budget");
+    delay(BLE_NOTIFY_GAP_MS);
+    notifyPhone("SYS_DIAG:meshtastic|" + mtStatusLine());
     delay(BLE_NOTIFY_GAP_MS);
     notifyPhone("SYS_DIAG:ota|" + String(otaPartitionAvailable()
                     ? ("second slot present, " + String(otaPartitionBytes() / 1024) + " KB")

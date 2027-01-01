@@ -112,6 +112,8 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_SOS_STOP")       { stopSosCompletely();                          return true; }
     if (cmd == "CMD_SOS_START")      { startSosBroadcast();                          return true; }
 
+    if (cmd == "CMD_NODES")          { mtSendNodes();                                return true; }
+
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
 
     if (cmd == "CMD_STATE") {
@@ -148,7 +150,7 @@ bool processVirtualCommand(String cmd) {
         // no repeater mode to offer.
         // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
         // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -167,7 +169,8 @@ bool processVirtualCommand(String cmd) {
             sendCfg();             delay(BLE_NOTIFY_GAP_MS);
         }
         sendPairState();       delay(BLE_NOTIFY_GAP_MS);
-        notifyPhone("SYS_STATE_END");
+        notifyPhone("SYS_STATE_END"); delay(BLE_NOTIFY_GAP_MS);
+        mtSendMissed();
         return true;
     }
 
@@ -199,7 +202,7 @@ bool processVirtualCommand(String cmd) {
             if (c == '1') currentState = PAGE_MAP;
             else if (c == '2') { 
                 currentState = PAGE_LORA; 
-                if(currentPowerMode != STEALTH_MODE) { radio.startReceive(); loraListening = true; } 
+                radioListen();
             }
             else if (c == '3') currentState = PAGE_CLOCK;
             else if (c == '4') currentState = PAGE_MENU_TEAM;
@@ -312,7 +315,7 @@ void checkSerialInput() {
         }
         else if (currentState == PAGE_KEYBOARD) { 
             msgDraft = input; 
-            if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN); 
+            msgDraft = fitMessage(msgDraft); 
             requestUIUpdate = true; 
             fullRefreshNeeded = false; 
         }
@@ -327,7 +330,7 @@ void checkSerialInput() {
         else if (currentPowerMode != STEALTH_MODE) {
             String tmp = msgDraft;
             msgDraft = input;
-            if(msgDraft.length() > MAX_MESSAGE_LEN) msgDraft = msgDraft.substring(0, MAX_MESSAGE_LEN);
+            msgDraft = fitMessage(msgDraft);
             executeSendMsg();
             msgDraft = tmp;
         }
@@ -797,10 +800,7 @@ void handleButtons() {
                 case MI_MAP:   currentState = PAGE_MAP; break;
                 case MI_RADIO:
                     currentState = PAGE_LORA;
-                    if (currentPowerMode != STEALTH_MODE) {
-                        radio.startReceive();
-                        loraListening = true;
-                    }
+                    radioListen();
                     break;
                 case MI_BOOKS: openBookList(); break;
                 case MI_CLOCK: currentState = PAGE_CLOCK; break;
@@ -839,7 +839,7 @@ void handleButtons() {
     else if (currentState == PAGE_LORA) {
         if (pB) { currentState = PAGE_KEYBOARD; fullRefreshNeeded = false; requestUIUpdate = true; sendInputPrompt(tr_prompt_msg[currentLang]); }
         if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; }
-        if (pC) { secureMode = !secureMode; fullRefreshNeeded = false; requestUIUpdate = true; }
+        if (pC) { secureMode = !secureMode; notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0"); fullRefreshNeeded = false; requestUIUpdate = true; }
     }
     else if (currentState == PAGE_KEYBOARD) {
         handleTextEditorButtons(pA, pB, pC, bLongPressed, msgDraft, MAX_MESSAGE_LEN);
@@ -915,7 +915,7 @@ static bool          sosRunning     = false;
 static unsigned long sosStartedAt   = 0;
 static unsigned long sosLastPacket  = 0;
 static int           sosPacketCount = 0;
-static String        sosPayload     = "";
+static int           sosTurn        = 0;      // packets tried this round
 static String        sosDisplayMsg  = "";
 
 // SOS does not stop after the first burst. It goes to standby and repeats on
@@ -954,18 +954,13 @@ void startSosBroadcast() {
     getGpsPosition(sLat, sLon);
 
     sosDisplayMsg = myName + " SOS! LAT:" + String(sLat, 5) + " LON:" + String(sLon, 5);
-    sosPayload    = sosDisplayMsg + "|" + String(sLat, 5) + "," + String(sLon, 5);
-
-    // Stay on the system spreading factor. An older version switched to SF12 and
-    // never set it back, so after an SOS the device transmitted on an SF nobody
-    // was listening to, until reboot.
-    radio.setSpreadingFactor(LORA_SPREADING_FACTOR);
 
     sosRunning     = true;
     sosStandby     = false;
     sosStartedAt   = millis();
     sosLastPacket  = 0;
     sosPacketCount = 0;
+    sosTurn        = 0;
     sosRepeatIndex = 0;
     sosTotalRounds = 1;
 
@@ -984,14 +979,13 @@ static void restartSosRound() {
     getGpsPosition(sLat, sLon);
     sosDisplayMsg = myName + " SOS! LAT:" + String(sLat, 5) + " LON:" + String(sLon, 5)
                   + " BAT:" + String(getBatteryPercent()) + "%";
-    sosPayload    = sosDisplayMsg + "|" + String(sLat, 5) + "," + String(sLon, 5);
 
-    radio.setSpreadingFactor(LORA_SPREADING_FACTOR);
     sosRunning     = true;
     sosStandby     = false;
     sosStartedAt   = millis();
     sosLastPacket  = 0;
     sosPacketCount = 0;
+    sosTurn        = 0;
     sosTotalRounds++;
     notifyPhone("SYS_SOS:1|" + String(sosTotalRounds));
     requestUIUpdate = true;
@@ -1020,8 +1014,7 @@ void cancelSosBroadcast(bool byUser) {
     logLoraMessage(screenMsg, secureMode);
     notifyPhone("[TX SOS]: " + sosDisplayMsg);
 
-    radio.startReceive();
-    loraListening = true;
+    radioListen();
 
     requestUIUpdate = true;
     fullRefreshNeeded = false;
@@ -1052,16 +1045,10 @@ void serviceSosBroadcast() {
 
     if (sosLastPacket != 0 && millis() - sosLastPacket < SOS_PACKET_GAP_MS) return;
 
-    String packet = buildPacket(MSG_SOS, sosPayload, secureMode, MESH_HOPS_SOS);
-    if (packet.length() == 0) {          // encryption failed
-        sosRunning = false;
-        notifyPhone("[SYS] SOS encryption failed");
-        return;
-    }
-
-    radio.standby();
-    int st = radio.transmit(packet);
-    if (st == RADIOLIB_ERR_NONE) { sosPacketCount++; meshNoteOwn(packet); }
-
+    // The team always gets it. In PUBLIC every other packet is for everyone
+    // with a Meshtastic node in range, position included.
+    const int turn = sosTurn++;
+    const bool toTeam = secureMode || turn % 2 == 0;
+    if (mtSendSos(sosDisplayMsg, toTeam, turn == 0) == RADIOLIB_ERR_NONE) sosPacketCount++;
     sosLastPacket = millis();
 }

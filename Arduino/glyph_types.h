@@ -7,6 +7,7 @@
 #include <functional>
 
 #include "glyph_config.h"
+#include "glyph_mt_core.h"
 
 enum SystemState {
     PAGE_INIT_LANG,
@@ -56,24 +57,7 @@ struct Teammate {
 // newSegment is true on the first point of each new <coordinates> block.
 typedef std::function<void(float lat, float lon, bool newSegment)> KmlPointFn;
 
-// --- Radio protocol ---
-// On the wire: [0] format marker, [1] message type (v2 and later), then plain
-// text (public) or hex(nonce|ciphertext|tag) (secure). The encrypted part
-// starts with a 32-bit counter: GCM proves a message was not modified, not
-// that it is new, so without it a recorded SOS could be replayed later and
-// would still verify as authentic.
-
-// v3 adds one byte: remaining hops. It sits BEFORE the encrypted part because
-// every relay must decrement it; under the GCM tag any edit would invalidate
-// the message. Only the hop count is in the clear.
-static const uint8_t PKT_V3_SECURE = 0xFB;   // header + hops + AES-GCM + counter
-static const uint8_t PKT_V3_PUBLIC = 0xFA;   // header + hops, unencrypted
-
-static const uint8_t PKT_V2_SECURE = 0xFD;   // header + AES-GCM + counter
-static const uint8_t PKT_V2_PUBLIC = 0xFC;   // header, unencrypted
-static const uint8_t PKT_V1_SECURE = 0xFE;   // AES-GCM, no header (legacy)
-static const uint8_t PKT_V0_SECURE = 0xFF;   // old AES-CBC (legacy)
-
+// --- What a team packet holds (glyph_protocol.ino) ---
 enum MsgType : uint8_t {
     MSG_TEXT = 1,
     MSG_SOS  = 2,
@@ -86,8 +70,6 @@ enum MsgType : uint8_t {
 
 struct GlyphMessage {
     bool     valid       = false;
-    bool     authentic   = false;   // passed GCM decryption
-    bool     replay      = false;
     uint8_t  type        = MSG_TEXT;
     uint32_t counter     = 0;
     String   sender;                // part before the ':'
@@ -95,8 +77,34 @@ struct GlyphMessage {
     bool     hasCoords   = false;
     double   lat         = 0.0;
     double   lon         = 0.0;
-    uint8_t  hopsLeft    = 0;
-    bool     meshCapable = false;   // packet carries the v3 header
+};
+
+// --- Meshtastic (glyph_mt.ino) ---
+struct MtNode {
+    uint32_t num = 0;
+    uint32_t heardAt = 0;
+    float    snr = 0;
+    bool     asked = false;             // asked once who it is
+    bool     hasShared = false;
+    uint8_t  shared[32];                // derived from user.key on first use
+    MtUser   user;
+};
+
+// Packets waiting for their moment: this GLYPH's own and the relays.
+struct MtTx {
+    bool     used = false;
+    bool     relay = false;
+    bool     text = false;              // a message of the user's: report what happens to it
+    bool     direct = false;
+    bool     team = false;
+    uint32_t counter = 0;               // a team message's: its ack names it
+    bool     onAir = false;             // sent at least once
+    uint8_t  tries = 0;                 // how many more times to send it
+    uint8_t  len = 0;
+    uint32_t dueAt = 0;
+    uint32_t to = 0, from = 0, id = 0;
+    String   echo;
+    uint8_t  buf[MT_MAX_PACKET];
 };
 
 // Peripheral status. A radio that fails to init leaves the device looking

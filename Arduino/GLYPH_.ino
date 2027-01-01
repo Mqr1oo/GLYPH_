@@ -8,6 +8,7 @@
 #include "esp_sleep.h"
 #include <Preferences.h> 
 #include <WiFi.h>  
+#include <esp_ota_ops.h>
 #include "mbedtls/aes.h"
 #include "mbedtls/md.h"    
 #include "mbedtls/base64.h"
@@ -43,7 +44,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "07.10.26.5"; 
+const String OS_VERSION = "01.01.27"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -356,7 +357,6 @@ void updateUI();
 void sendInputPrompt(String msg);
 void logGPS(double lat, double lon, float alt);
 void pingActivity();
-String decryptMsg(String input);
 void logLoraMessage(String msg, bool secure);
 void checkSDHotplug();
 void logSystemData(String type);
@@ -396,33 +396,40 @@ void enterDeepSleep8Min(bool showUI);
 bool usbHostPresent();
 void cancelSosBroadcast(bool byUser);
 void acquireSD();
-String cryptMsg(String input);
-String decryptMsg(String input);
 void getAESKey(byte* key);
 void applyRadioProfile();
 int beginRadio(float freq);
 void applyPowerMode(PowerMode mode);
 void upsertTeammate(const String &name, double lat, double lon, uint32_t counter);
-GlyphMessage parsePacket(const String &raw);
-String buildPacket(uint8_t msgType, const String &payload, bool secure, uint8_t hops);
-bool decrementHops(String &raw);
+GlyphMessage parseTeamPlain(const uint8_t *in, size_t len);
+size_t buildTeamPlain(uint8_t *out, size_t cap, uint8_t type, uint32_t counter,
+                      const String &body, double lat, double lon);
+uint32_t nextTxCounter();
 
-// Mesh network (glyph_mesh.ino)
-void meshBegin();
-void meshOnReceived(const String &raw, const GlyphMessage &msg, float snr, float rssi);
-void relayOnRaw(const String &raw, float snr);
-void meshNoteOwn(const String &pkt);
-uint32_t packetRelayHash(const String &raw);
-void serviceMesh();
-bool meshCanSend(int payloadLen);
-void meshNoteTransmit(int payloadLen);
-int  meshDutyPercent();
-void sendAck(const String &toWhom, uint32_t counter);
+// The mesh (glyph_mt.ino) and the team on it (glyph_mesh.ino)
+void radioListen();
+String fitMessage(const String &s);
+void mtBegin();
+bool mtActive();
+bool mtWork();
+void mtPoll();
+void serviceMt();
+bool mtSendText(String text);
+int  mtSendSos(const String &text, bool toTeam, bool newRound);
+MtTx *mtQueueTeam(uint8_t type, const String &body, bool withPosition, uint8_t hops);
+void mtTeamAcked(uint32_t counter);
+uint8_t mtReplyHops(const MtHeader &h);
+String mtScreenText(const String &s);
+void showIncoming(const String &body, bool sos, bool fromTeam);
+void mtSendMissed();
+String mtStatusLine();
+int  mtDutyPercent();
+void mtSendNodes();
+extern bool mtAttention;
+void teamReceived(const GlyphMessage &msg, const MtHeader &h, float snr, float rssi);
 void sendRangePing();
-void replyToPing(const GlyphMessage &msg, float snr, float rssi);
 void logRangeSample(const String &peer, float rssi, float snr, double peerLat, double peerLon);
-bool isReplay(const String &sender, uint32_t counter, bool authentic);
-String decryptLegacyCBC(String input);
+bool isReplay(const String &sender, uint32_t counter);
 void serviceSosBroadcast();
 void startSosBroadcast();
 bool sosActive();
@@ -470,7 +477,7 @@ void setup() {
 
     i2cMutex = xSemaphoreCreateMutex();
 
-    meshBegin();
+    mtBegin();
 
     pinMode(EDP_CS, OUTPUT); digitalWrite(EDP_CS, HIGH);
     pinMode(SDCARD_CS, OUTPUT); digitalWrite(SDCARD_CS, HIGH);
@@ -661,12 +668,17 @@ void setup() {
     updateUI();
 }
 
-// Pings and their answers carry the sender's position too: the team list
-// and the watch's radar move with them, so a ping finds the team.
-static void noteTeammateFromPing(const GlyphMessage &msg) {
-    if (!msg.hasCoords || msg.sender.length() == 0) return;
-    if (isReplay(msg.sender, msg.counter, msg.authentic)) return;
-    upsertTeammate(msg.sender, msg.lat, msg.lon, msg.counter);
+// A firmware that arrived over Wi-Fi is on trial: until it has run for a while
+// with Bluetooth up, any restart (a crash, the reset button) makes the
+// bootloader go back to the one before. A broken update then repairs itself,
+// with no USB. The core would otherwise approve it before setup() even ran.
+extern "C" bool verifyRollbackLater() { return true; }
+
+static void confirmFirmware() {
+    static bool done = false;
+    if (done || millis() < 20000UL || !pServer) return;
+    done = true;
+    esp_ota_mark_app_valid_cancel_rollback();
 }
 
 void loop() {
@@ -681,7 +693,9 @@ void loop() {
     serviceFileTransfer();
     serviceWifiOta(); 
 
-    serviceMesh();
+    mtPoll();
+    serviceMt();
+    confirmFirmware();
 
     if (promptNeedsResend && deviceConnected && !introMode) {
         promptNeedsResend = false;
@@ -689,70 +703,6 @@ void loop() {
         else if (currentState == PAGE_INIT_TIME) notifyPhone(">> " + String(tr_prompt_time[currentLang]));
         else if (currentState == PAGE_KEYBOARD) notifyPhone(">> " + String(tr_prompt_msg[currentLang]));
         else if (currentState == PAGE_TEAM_NAME_EDIT) notifyPhone(">> " + String(tr_prompt_team[currentLang]));
-    }
-
-    if (loraListening && currentPowerMode != STEALTH_MODE && digitalRead(RADIO_DIO1) == HIGH) {
-        String raw;
-        int state = radio.readData(raw);
-
-        if (state == RADIOLIB_ERR_NONE && raw.length() > 0) {
-            GlyphMessage msg = parsePacket(raw);
-            const float rxSnr  = radio.getSNR();
-            const float rxRssi = radio.getRSSI();
-
-            // Every packet goes on, whatever team it is for, including the
-            // ones this GLYPH cannot read: every GLYPH is a repeater.
-            relayOnRaw(raw, rxSnr);
-            meshOnReceived(raw, msg, rxSnr, rxRssi);
-
-            // Acks and measurements are not conversation: phone and card only.
-            if (msg.valid && msg.authentic && msg.type == MSG_ACK) {
-                notifyPhone("SYS_ACK:" + msg.sender + "|" + msg.body);
-                radio.startReceive();
-                return;
-            }
-            if (msg.valid && msg.authentic && msg.type == MSG_PING) {
-                noteTeammateFromPing(msg);
-                replyToPing(msg, rxSnr, rxRssi);
-                radio.startReceive();
-                return;
-            }
-            if (msg.valid && msg.authentic && msg.type == MSG_PONG) {
-                noteTeammateFromPing(msg);
-                logRangeSample(msg.sender, rxRssi, rxSnr,
-                               msg.hasCoords ? msg.lat : 0.0,
-                               msg.hasCoords ? msg.lon : 0.0);
-                notifyPhone("SYS_RANGE:" + msg.sender + "|" + String(rxRssi, 0)
-                            + "|" + String(rxSnr, 1) + "|" + msg.body);
-                radio.startReceive();
-                return;
-            }
-
-            bool modeMatches = (secureMode == msg.authentic);
-
-            if (msg.valid && modeMatches && !isReplay(msg.sender, msg.counter, msg.authentic)) {
-
-                // Team radar accepts only messages that passed GCM decryption,
-                // i.e. only holders of the team key. Otherwise anyone in range
-                // could inject five fake teammates and, with five slots and
-                // oldest-out eviction, push the real ones off the screen.
-                if (msg.authentic && msg.hasCoords && msg.sender.length() > 0) {
-                    upsertTeammate(msg.sender, msg.lat, msg.lon, msg.counter);
-                }
-
-                String prefix = (msg.type == MSG_SOS) ? "SOS " : "";
-                String screenMsg = "[" + formatLocalTime() + "] " + prefix + msg.body;
-                pushLoraHistory(screenMsg);
-                if (currentState != PAGE_LORA && unreadMsgs < 99) unreadMsgs++;
-
-                logLoraMessage(screenMsg, msg.authentic);
-                notifyPhone(screenMsg);
-                watchHeard(msg.type == MSG_SOS, msg.body);
-                requestUIUpdate = true;
-                fullRefreshNeeded = false;
-            }
-        }
-        radio.startReceive();
     }
 
     if (millis() - lastSensorCheck > 1000) {

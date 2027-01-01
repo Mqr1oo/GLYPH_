@@ -1,7 +1,7 @@
 #pragma once
 //file name:glyph_mesh_core.h
 // Mesh core with no hardware dependencies: airtime, duty budget, seen-packet
-// memory, relay delay. Separate header so the PC tests can compile it.
+// memory. Separate header so the PC tests can compile it.
 
 #include <stdint.h>
 #include <string.h>
@@ -34,15 +34,6 @@ inline uint32_t loraTimeOnAirMs(int payloadBytes, int sf, int bwKhz, int cr,
     const double tPreambleUs = (preamble + 4.25) * tSymUs;
     const double tPayloadUs  = nPayload * tSymUs;
     return (uint32_t)((tPreambleUs + tPayloadUs) / 1000.0 + 0.5);
-}
-
-// Airtime for this device's packets. It is a wrapper because of a trap:
-// LORA_CODING_RATE is 8, meaning rate 4/8, but the Semtech formula wants the
-// denominator minus 4. Passing 8 straight through overstates airtime by ~40%,
-// the budget then looks spent, and the device stops relaying for no reason.
-inline uint32_t glyphAirtimeMs(int payloadLen) {
-    return loraTimeOnAirMs(payloadLen, LORA_SPREADING_FACTOR,
-                           (int)LORA_BANDWIDTH_KHZ, LORA_CODING_RATE - 4);
 }
 
 // Sliding one-hour window. Human traffic (message, SOS) outranks relaying, so
@@ -92,21 +83,10 @@ struct DutyBudget {
     }
 };
 
-// Ring of (sender, counter) pairs. Without it, two devices that hear each other
-// pass the same message back and forth forever. The counter is already in the
-// packet for anti-replay, so this costs no extra bytes on air.
-inline uint16_t meshSenderKey(const char *name) {
-    // FNV-1a, 16 bit. A collision costs one un-relayed message, never a forged one.
-    uint32_t h = 2166136261u;
-    for (const char *p = name; p && *p; p++) {
-        h ^= (uint8_t)(*p);
-        h *= 16777619u;
-    }
-    return (uint16_t)((h >> 16) ^ h);
-}
-
+// Ring of (sender, packet id) pairs. Without it, two devices that hear each
+// other pass the same message back and forth forever.
 struct MeshSeen {
-    static const int N = 24;
+    static const int N = 64;
     uint16_t key[N];
     uint32_t ctr[N];
     uint32_t at[N];
@@ -126,34 +106,3 @@ struct MeshSeen {
         next = (next + 1) % N;
     }
 };
-
-// A device that heard the packet FAINTLY is far from the sender, so its
-// rebroadcast covers the most new ground: it waits the SHORTEST time and speaks
-// first. One that heard it loudly is close by and adds nothing, so it waits,
-// hears the distant relay, and drops its own. This is what makes the mesh pick
-// short paths with no routing table and no neighbour list.
-inline uint32_t relayDelayMs(float snrDb, uint32_t randomness,
-                             uint32_t minMs = 120, uint32_t maxMs = 2600) {
-    // Useful LoRa SNR range: -20 dB (barely heard) to +10 dB (next to you).
-    float s = snrDb;
-    if (s < -20.0f) s = -20.0f;
-    if (s > 10.0f)  s = 10.0f;
-
-    const float t = (s + 20.0f) / 30.0f;
-
-    const uint32_t span = maxMs - minMs;
-    uint32_t base = minMs + (uint32_t)(t * (float)span);
-
-    // Jitter, or two devices with near-equal SNR start in the same millisecond.
-    const uint32_t jitter = randomness % 180;
-    uint32_t d = base + jitter;
-    if (d > maxMs + 180) d = maxMs + 180;
-    return d;
-}
-
-inline bool meshShouldRelay(uint8_t hopsLeft, bool isForMyTeam, bool isSos,
-                            bool fromMyself) {
-    if (fromMyself) return false;
-    if (hopsLeft == 0) return false;
-    return isSos || isForMyTeam;         // SOS is relayed regardless of team
-}

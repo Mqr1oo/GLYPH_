@@ -42,39 +42,26 @@ static const int MAX_TEAMMATES = 5;
 Teammate teammates[MAX_TEAMMATES];
 int teammateCount = 0;
 
-// Tipurile si constantele de protocol, identice cu cele din glyph_types.h.
-// glyph_types.h nu poate fi inclus direct: trage dupa el glyph_config.h, care
-// foloseste tipuri FreeRTOS. Daca schimbi protocolul acolo, schimba-l si aici -
-// testele de mai jos verifica valorile, deci o diferenta iese imediat la iveala.
-static const uint8_t PKT_V3_SECURE = 0xFB;
-static const uint8_t PKT_V3_PUBLIC = 0xFA;
-static const uint8_t PKT_V2_SECURE = 0xFD;
-static const uint8_t PKT_V2_PUBLIC = 0xFC;
-static const uint8_t PKT_V1_SECURE = 0xFE;
-static const uint8_t PKT_V0_SECURE = 0xFF;
+// Tipurile de mesaje, identice cu cele din glyph_types.h (care trage dupa el
+// FreeRTOS si nu poate fi inclus aici).
 enum MsgType : uint8_t { MSG_TEXT = 1, MSG_SOS = 2, MSG_ACK = 3, MSG_PING = 4, MSG_PONG = 5 };
 
 struct GlyphMessage {
     bool     valid       = false;
-    bool     authentic   = false;
-    bool     replay      = false;
     uint8_t  type        = MSG_TEXT;
     uint32_t counter     = 0;
     String   sender;
     String   body;
     bool     hasCoords   = false;
     double   lat = 0.0, lon = 0.0;
-    uint8_t  hopsLeft    = 0;
-    bool     meshCapable = false;
 };
-
-#define GLYPH_ACCEPT_LEGACY_CBC 1
 
 // ---------------------------------------------------------------------------
 // Codul real, inclus ca sursa.
 // ---------------------------------------------------------------------------
 #include "../Arduino/glyph_pure.ino"
 #include "../Arduino/glyph_crypto.ino"
+#include "../Arduino/glyph_mt_core.h"
 #include "../Arduino/glyph_protocol.ino"
 #include "../Arduino/glyph_kml_parser.h"
 #include "../Arduino/glyph_license_core.h"
@@ -272,52 +259,108 @@ static void testWatchHistory() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Criptografie: round-trip, autenticitate, chei diferite
+// 3. Meshtastic: canal, mesaje directe, protobuf
 // ---------------------------------------------------------------------------
-static void testCrypto() {
-    GROUP("Criptografie AES-256-GCM");
+static std::vector<uint8_t> unhex(const char *h) {
+    std::vector<uint8_t> v;
+    for (; h[0] && h[1]; h += 2) { char b[3] = { h[0], h[1], 0 }; v.push_back((uint8_t)strtoul(b, nullptr, 16)); }
+    return v;
+}
+static bool same(const uint8_t *a, const std::vector<uint8_t> &b) { return memcmp(a, b.data(), b.size()) == 0; }
 
-    myTeam = "ALPHA";
-    invalidateTeamKey();
+// Octetii asteptati de mai jos NU vin din codul testat: sunt calculati cu
+// biblioteca "cryptography" din Python, dupa formatul publicat de Meshtastic.
+static void testMeshtastic() {
+    GROUP("Meshtastic: canalul public");
 
-    String plain = "mario: ne vedem la creasta|45.12345,25.54321";
-    String ct = cryptMsg(plain);
-    CHECK(ct.length() > 0, "criptarea produce ceva");
-    CHECK_EQ_STR(decryptMsg(ct), std::string(plain.c_str()), "round-trip complet");
+    const uint32_t FROM = 0x4a26e210, ID = 0x12345678;
+    CHECK(mtChannelHash(MT_CHANNEL_NAME, MT_DEFAULT_KEY, 16) == 0x08, "LongFast cu cheia implicita are amprenta 0x08");
 
-    // Acelasi text, criptat de doua ori, da rezultate diferite: nonce aleator.
-    String ct2 = cryptMsg(plain);
-    CHECK(!(ct == ct2), "acelasi mesaj criptat de doua ori difera (nonce aleator)");
-    CHECK_EQ_STR(decryptMsg(ct2), std::string(plain.c_str()), "si a doua varianta se decripteaza");
+    const auto air = unhex("ffffffff10e2264a785634126b080010be2f817f849007ad1da70ef7");
+    MtHeader h;
+    CHECK(mtReadHeader(air.data(), air.size(), h), "antetul se citeste");
+    CHECK(h.to == MT_BROADCAST && h.from == FROM && h.id == ID, "destinatar, expeditor si numar");
+    CHECK(h.hopLimit == 3 && h.hopStart == 3 && h.wantAck && !h.viaMqtt, "salturi si cerere de confirmare");
+    CHECK(h.channel == 0x08 && h.relay == 0x10, "canalul si cine a emis copia");
 
-    // Un bit modificat trebuie sa fie respins. Asta e diferenta fata de CBC,
-    // unde mesajul modificat era livrat ca text alterat.
-    String tampered = ct;
-    unsigned mid = tampered.length() / 2;
-    char c = tampered.s[mid];
-    tampered.s[mid] = (c == '0') ? '1' : '0';
-    CHECK_EQ_STR(decryptMsg(tampered), "", "un singur caracter modificat -> mesaj respins");
+    uint8_t buf[255];
+    const size_t n = air.size() - 16;
+    memcpy(buf, air.data() + 16, n);
+    CHECK(mtCrypt(MT_DEFAULT_KEY, 16, FROM, ID, buf, n), "pachetul se decripteaza");
+    MtData d;
+    CHECK(mtParseData(buf, n, d) && d.port == MT_PORT_TEXT, "inauntru e un mesaj text");
+    CHECK(std::string((const char *)d.payload, d.len) == "Bună!", "textul, cu diacritice");
 
-    // Tag-ul taiat.
-    CHECK_EQ_STR(decryptMsg(ct.substring(0, ct.length() - 4)), "", "tag trunchiat -> respins");
+    // Si invers: GLYPH scrie exact aceiasi octeti.
+    uint8_t out[255];
+    mtWriteHeader(out, h);
+    const size_t m = mtBuildData(out + 16, sizeof(out) - 16, MT_PORT_TEXT, "Bună!", strlen("Bună!"));
+    CHECK(mtCrypt(MT_DEFAULT_KEY, 16, FROM, ID, out + 16, m), "pachetul se cripteaza");
+    CHECK(m + 16 == air.size() && same(out, air), "octet cu octet ce ar trimite un nod Meshtastic");
 
-    // Alta echipa, alta cheie.
-    myTeam = "BRAVO"; invalidateTeamKey();
-    CHECK_EQ_STR(decryptMsg(ct), "", "alta echipa nu poate citi mesajul");
-    myTeam = "ALPHA"; invalidateTeamKey();
-    CHECK_EQ_STR(decryptMsg(ct), std::string(plain.c_str()), "revenind la echipa corecta, merge din nou");
+    GROUP("Meshtastic: mesaje directe (Curve25519)");
+    uint8_t a[32], b[32], pub[32], ka[32], kb[32];
+    for (int i = 0; i < 32; i++) { a[i] = 1 + i; b[i] = 101 + i; }
+    const auto pubA = unhex("07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c");
+    const auto pubB = unhex("5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36");
+    CHECK(mtX25519(a, nullptr, pub) && same(pub, pubA), "cheia publica a lui A");
+    CHECK(mtX25519(b, nullptr, pub) && same(pub, pubB), "cheia publica a lui B");
+    CHECK(mtSharedKey(a, pubB.data(), ka), "A calculeaza cheia comuna");
+    CHECK(mtSharedKey(b, pubA.data(), kb) && memcmp(ka, kb, 32) == 0, "B ajunge la aceeasi cheie");
+    CHECK(same(ka, unhex("f260a8a0779be4cca2374f946500397453f229afa7fb5ee11f878c4f625ab4b1")), "si e cea corecta");
+    uint8_t zero[32] = {0};
+    CHECK(!mtSharedKey(a, zero, kb), "o cheie publica nula e refuzata");
 
-    // Intrari malformate nu trebuie sa dea crash.
-    CHECK_EQ_STR(decryptMsg(""), "", "sir gol");
-    CHECK_EQ_STR(decryptMsg("zzzz"), "", "caractere non-hex");
-    CHECK_EQ_STR(decryptMsg("abc"), "", "lungime impara");
-    CHECK_EQ_STR(decryptMsg(String(std::string(200, 'f'))), "", "hex valid dar continut aleator");
+    const auto direct = unhex("07b81631900d75d77d65680498e65a796c7c241dd4c3b2a1");
+    uint8_t plain[255];
+    const size_t dn = mtBuildData(plain, sizeof(plain), MT_PORT_TEXT, "Bună!", strlen("Bună!"));
+    CHECK(mtSealDirect(ka, FROM, ID, 0xA1B2C3D4, plain, dn, out), "mesajul direct se sigileaza");
+    CHECK(dn + MT_PKC_OVERHEAD == direct.size() && same(out, direct), "octet cu octet");
+    CHECK(mtOpenDirect(ka, FROM, ID, out, direct.size(), buf) && memcmp(buf, plain, dn) == 0, "si se deschide");
+    CHECK(!mtOpenDirect(ka, FROM + 1, ID, out, direct.size(), buf), "alt expeditor: respins");
+    out[3] ^= 1;
+    CHECK(!mtOpenDirect(ka, FROM, ID, out, direct.size(), buf), "un bit schimbat: respins");
 
-    // Mesaj lung, la limita a ce incape intr-un pachet LoRa.
-    String longMsg = "user1234567890ab: " + String(std::string(30, 'X')) + "|45.12345,25.54321";
-    String lct = cryptMsg(longMsg);
-    CHECK_EQ_STR(decryptMsg(lct), std::string(longMsg.c_str()), "mesaj de lungime maxima");
-    CHECK(lct.length() + 2 < 250, "pachetul incape in limita LoRa de 255 octeti");
+    GROUP("Meshtastic: cine e fiecare, confirmari, pachete stricate");
+    size_t un = mtBuildUser(buf, sizeof(buf), FROM, "Mario", "Mari", pubA.data());
+    MtUser u;
+    CHECK(un > 0 && mtParseUser(buf, un, u), "NodeInfo se scrie si se citeste");
+    CHECK_EQ_STR(String(u.longName), "Mario", "numele");
+    CHECK_EQ_STR(String(u.shortName), "Mari", "numele scurt");
+    CHECK(u.hasKey && same(u.key, pubA), "cheia publica");
+    CHECK(mtParseRoutingError(buf, mtBuildRouting(buf, sizeof(buf), 0)) == 0, "confirmare");
+    CHECK(mtParseRoutingError(buf, mtBuildRouting(buf, sizeof(buf), 6)) == 6, "eroare");
+
+    un = mtBuildData(buf, sizeof(buf), MT_PORT_ROUTING, "\x18\x00", 2, true, 0xCAFEBABE);
+    CHECK(mtParseData(buf, un, d) && d.requestId == 0xCAFEBABE && d.wantResponse, "raspunsul spune la ce raspunde");
+    CHECK(mtBuildData(buf, 4, MT_PORT_TEXT, "prea lung", 9) == 0, "ce nu incape nu se scrie pe jumatate");
+
+    CHECK(!mtReadHeader(air.data(), 15, h), "pachet prea scurt");
+    srand(7);
+    bool safe = true;
+    for (int k = 0; k < 20000; k++) {       // gunoi de pe radio: fara citiri in afara
+        const size_t len = (size_t)rand() % 64;
+        std::vector<uint8_t> junk(len);
+        for (auto &x : junk) x = (uint8_t)rand();
+        MtData jd;
+        if (mtParseData(junk.data(), len, jd) && jd.payload
+            && (jd.payload < junk.data() || jd.payload + jd.len > junk.data() + len)) safe = false;
+        mtParseUser(junk.data(), len, u);
+        if (strlen(u.longName) >= sizeof(u.longName)) safe = false;
+    }
+    CHECK(safe, "20000 de pachete aleatoare, nimic citit in afara");
+
+    GROUP("Meshtastic: text si timp pe aer");
+    char scr[64];
+    mtFoldText("Bună, ești? Ță „hei” 😀 ok", scr, sizeof(scr));
+    CHECK_EQ_STR(String(scr), "Buna, esti? Ta \"hei\" * ok", "ecranul primeste ASCII");
+    CHECK(mtUtf8Cut("aăb", 4, 2) == 1, "taierea nu rupe o litera");
+    CHECK(mtUtf8Cut("aăb", 4, 3) == 3, "litera intreaga ramane");
+    const uint32_t ms = mtAirtimeMs(16 + 20);
+    CHECK(ms > 400 && ms < 700, "un mesaj scurt ocupa cam jumatate de secunda");
+    for (int snr = -25; snr <= 15; snr += 5)
+        CHECK(mtRelayDelayMs((float)snr, 0xFFFFFFFF) >= 448 && mtRelayDelayMs((float)snr, 0xFFFFFFFF) <= 448 + 255 * 28,
+              "releul asteapta in fereastra clientilor");
 }
 
 // ---------------------------------------------------------------------------
@@ -353,134 +396,47 @@ static void testKeyDerivation() {
 // 5. Formatul pachetului
 // ---------------------------------------------------------------------------
 static void testPacketFormat() {
-    GROUP("Formatul pachetului");
+    GROUP("Pachetul echipei");
 
-    myTeam = "ALPHA"; invalidateTeamKey();
-    txCounter = 0;
-    teammateCount = 0;
-
-    String payload = "mario: test|45.12345,25.54321";
-
-    // --- pachet public ---
-    String pub = buildPacket(MSG_TEXT, payload, false, 3);
-    CHECK((uint8_t)pub[0] == PKT_V3_PUBLIC, "pachetul public are marcajul corect");
-    CHECK((uint8_t)pub[1] == MSG_TEXT, "tipul de mesaj e in antet");
-    CHECK((uint8_t)pub[2] == 3, "numarul de salturi e in antet");
-
-    GlyphMessage m = parsePacket(pub);
-    CHECK(m.meshCapable, "pachetul v3 poate fi retransmis");
-    CHECK(m.hopsLeft == 3, "salturile ramase sunt citite");
-    CHECK(m.valid, "pachetul public se decodeaza");
-    CHECK(!m.authentic, "pachetul public NU e autentic");
+    const String body = "mario: test";
+    uint8_t p[227];
+    size_t n = buildTeamPlain(p, sizeof(p), MSG_TEXT, 7, body, 45.12345, -25.54321);
+    CHECK(n == 13 + body.length(), "13 octeti in fata textului");
+    GlyphMessage m = parseTeamPlain(p, n);
+    CHECK(m.valid && m.type == MSG_TEXT && m.counter == 7, "tipul si contorul");
     CHECK_EQ_STR(m.sender, "mario", "expeditorul e extras");
-    CHECK_EQ_STR(m.body, "mario: test", "corpul e curatat de coordonate");
-    CHECK(m.hasCoords, "coordonatele sunt gasite");
-    CHECK(std::fabs(m.lat - 45.12345) < 1e-5, "latitudinea e corecta");
-    CHECK(std::fabs(m.lon - 25.54321) < 1e-5, "longitudinea e corecta");
+    CHECK_EQ_STR(m.body, "mario: test", "textul");
+    CHECK(m.hasCoords && std::fabs(m.lat - 45.12345) < 1e-6 && std::fabs(m.lon + 25.54321) < 1e-6, "pozitia");
 
-    // --- pachet securizat ---
-    String sec = buildPacket(MSG_TEXT, payload, true, 3);
-    CHECK((uint8_t)sec[0] == PKT_V3_SECURE, "pachetul securizat are marcajul corect");
+    n = buildTeamPlain(p, sizeof(p), MSG_SOS, 0xFFFFFFFE, body, 0, 0);
+    m = parseTeamPlain(p, n);
+    CHECK(n == 5 + body.length() && !m.hasCoords, "fara pozitie nu se trimite 0,0");
+    CHECK(m.type == MSG_SOS && m.counter == 0xFFFFFFFE, "SOS, contor mare");
 
-    GlyphMessage sm = parsePacket(sec);
-    CHECK(sm.valid, "pachetul securizat se decodeaza");
-    CHECK(sm.authentic, "pachetul securizat e autentic");
-    CHECK(sm.counter == 1, "contorul incepe de la 1");
-    CHECK_EQ_STR(sm.sender, "mario", "expeditorul supravietuieste criptarii");
-    CHECK_EQ_STR(sm.body, "mario: test", "corpul supravietuieste criptarii");
-    CHECK(std::fabs(sm.lat - 45.12345) < 1e-5, "coordonatele supravietuiesc criptarii");
+    String lung = "mario: ";
+    while (lung.length() < 400) lung += "ă";
+    n = buildTeamPlain(p, sizeof(p), MSG_TEXT, 1, lung, 45, 25);
+    CHECK(n <= sizeof(p) && n >= sizeof(p) - 1, "textul prea lung se taie la cat incape");
+    CHECK(parseTeamPlain(p, n).body.length() % 2 == 1, "intre doua litere");
 
-    // Contorul creste la fiecare mesaj.
-    GlyphMessage sm2 = parsePacket(buildPacket(MSG_TEXT, payload, true, 3));
-    CHECK(sm2.counter == 2, "contorul creste");
+    CHECK(buildTeamPlain(p, sizeof(p), MSG_TEXT, 1, "", 45, 25) == 0, "mesaj gol, nimic de trimis");
+    for (size_t k = 0; k < 6; k++) CHECK(!parseTeamPlain(p, k).valid, "pachet ciuntit");
+    CHECK(!parseTeamPlain(p, 13).valid, "pozitie fara text");
 
-    // --- SOS ---
-    GlyphMessage sos = parsePacket(buildPacket(MSG_SOS, payload, true, 4));
-    CHECK(sos.type == MSG_SOS, "tipul SOS e pastrat");
-    CHECK(sos.hopsLeft == 4, "SOS pleaca cu un salt in plus");
-
-    // --- retransmiterea (mesh) ---
-    // Salturile stau IN AFARA partii criptate: un releu le scade fara sa
-    // strice semnatura, iar mesajul ramane al expeditorului original.
-    String relayed = sec;
-    CHECK(decrementHops(relayed), "un pachet cu salturi ramase se retransmite");
-    CHECK((uint8_t)relayed[2] == 2, "releul scade un salt");
-    GlyphMessage rm = parsePacket(relayed);
-    CHECK(rm.authentic, "pachetul retransmis ramane autentic");
-    CHECK(rm.counter == sm.counter, "contorul original e pastrat");
-    CHECK_EQ_STR(rm.sender, "mario", "expeditorul original e pastrat");
-
-    // --- REPEATER: un pachet e recunoscut dupa amprenta, fara sa fie citit ---
-    // Amprenta ignora octetul de salturi: acelasi mesaj auzit direct si apoi
-    // retransmis e acelasi pachet; doua mesaje diferite nu sunt.
-    CHECK(packetRelayHash(sec) == packetRelayHash(relayed), "retransmis, acelasi pachet pentru repetor");
-    String other = buildPacket(MSG_TEXT, payload, true, 3);
-    CHECK(packetRelayHash(other) != packetRelayHash(sec), "acelasi text trimis de doua ori are amprente diferite");
-    String flipped = sec;
-    flipped.setCharAt(flipped.length() - 1, (char)(flipped[flipped.length() - 1] ^ 0x01));
-    CHECK(packetRelayHash(flipped) != packetRelayHash(sec), "un octet schimbat schimba amprenta");
-
-    String last = buildPacket(MSG_TEXT, payload, false, 0);
-    CHECK(!decrementHops(last), "fara salturi ramase nu se mai retransmite");
-    String v2 = String((char)PKT_V2_PUBLIC) + String((char)MSG_TEXT) + payload;
-    CHECK(!decrementHops(v2), "formatul v2 nu are camp de salturi");
-    GlyphMessage v2m = parsePacket(v2);
-    CHECK(v2m.valid && !v2m.meshCapable, "pachetele v2 de la aparate vechi raman lizibile");
-    CHECK(buildPacket(MSG_TEXT, "", false, 3).length() == 0, "mesaj gol, pachet gol");
-
-    // --- un pachet stricat nu produce mesaj valid ---
-    String broken = sec;
-    broken.s[10] = (broken.s[10] == 'a') ? 'b' : 'a';
-    GlyphMessage bm = parsePacket(broken);
-    CHECK(!bm.valid || !bm.authentic, "pachetul modificat nu trece ca autentic");
-
-    // --- pachete degenerate ---
-    CHECK(!parsePacket("").valid, "pachet gol");
-    CHECK(!parsePacket("x").valid, "pachet de un octet");
-
-    // --- text simplu de la un aparat vechi, fara marcaj ---
-    GlyphMessage legacy = parsePacket("ana: salut|44.0,26.0");
-    CHECK(legacy.valid, "textul simplu vechi e inteles");
-    CHECK(!legacy.authentic, "textul simplu nu e autentic");
-    CHECK_EQ_STR(legacy.sender, "ana", "expeditorul din formatul vechi");
+    // Sigilat cu cheia echipei, ca pe radio.
+    byte key[32], other[32];
+    myTeam = "BRAVO"; invalidateTeamKey(); getAESKey(other);
+    myTeam = "ALPHA"; invalidateTeamKey(); getAESKey(key);
+    n = buildTeamPlain(p, sizeof(p), MSG_TEXT, 7, body, 45.1, 25.5);
+    uint8_t air[255], back[255];
+    CHECK(mtSealDirect(key, 1, 2, 3, p, n, air), "se sigileaza");
+    CHECK(mtOpenDirect(key, 1, 2, air, n + MT_PKC_OVERHEAD, back) && memcmp(p, back, n) == 0, "echipa il citeste");
+    CHECK(!mtOpenDirect(other, 1, 2, air, n + MT_PKC_OVERHEAD, back), "alta echipa nu");
+    CHECK(mtAirtimeMs((int)(16 + n + MT_PKC_OVERHEAD)) < 800, "sub 0,8 s pe aer");
 }
 
-// ---------------------------------------------------------------------------
-// 6. Extragerea coordonatelor
-// ---------------------------------------------------------------------------
-static void testCoordParsing() {
-    GROUP("Extragerea coordonatelor");
-
-    double lat = 0, lon = 0;
-
-    String a = "mario: text|45.5,25.5";
-    CHECK(extractCoords(a, lat, lon), "format normal");
-    CHECK_EQ_STR(a, "mario: text", "coordonatele sunt scoase din corp");
-
-    String b = "fara coordonate";
-    CHECK(!extractCoords(b, lat, lon), "mesaj fara coordonate");
-    CHECK_EQ_STR(b, "fara coordonate", "corpul ramane neatins");
-
-    // Valorile in afara intervalului valid inseamna pachet corupt.
-    String c = "x: y|999.0,25.0";
-    CHECK(!extractCoords(c, lat, lon), "latitudine imposibila e respinsa");
-    String d = "x: y|45.0,999.0";
-    CHECK(!extractCoords(d, lat, lon), "longitudine imposibila e respinsa");
-
-    // Coordonate negative, cazul emisferei sudice si vestice.
-    String e = "x: y|-33.86,-151.20";
-    CHECK(extractCoords(e, lat, lon), "coordonate negative");
-    CHECK(lat < 0 && lon < 0, "semnele sunt pastrate");
-
-    // Un mesaj care contine el insusi caracterul '|' - se ia ultimul.
-    String f = "x: a|b|45.0,25.0";
-    CHECK(extractCoords(f, lat, lon), "se foloseste ultimul separator");
-    CHECK_EQ_STR(f, "x: a|b", "textul cu | ramane intreg");
-
-    String g = "x: y|abc";
-    CHECK(!extractCoords(g, lat, lon), "coordonate malformate");
-
-    // Expeditor
+static void testSender() {
+    GROUP("Expeditorul");
     CHECK_EQ_STR(extractSender("mario: salut"), "mario", "expeditor simplu");
     CHECK_EQ_STR(extractSender("fara doua puncte"), "", "fara expeditor");
     CHECK_EQ_STR(extractSender(": gol"), "", "expeditor gol");
@@ -492,32 +448,14 @@ static void testCoordParsing() {
 static void testReplayProtection() {
     GROUP("Protectia la reluare");
 
-    uint32_t c; String rest;
-
-    CHECK(splitCounterPrefix("0000000A~mesaj", c, rest), "prefixul de contor e recunoscut");
-    CHECK(c == 10, "contorul e citit corect");
-    CHECK_EQ_STR(rest, "mesaj", "restul mesajului e separat");
-
-    CHECK(!splitCounterPrefix("mesaj fara contor", c, rest), "mesaj fara prefix");
-    CHECK_EQ_STR(rest, "mesaj fara contor", "mesajul ramane intreg daca nu are prefix");
-
-    CHECK(!splitCounterPrefix("ZZZZZZZZ~x", c, rest), "prefix non-hex respins");
-
-    // Tabelul de coechipieri
     teammateCount = 1;
     teammates[0].name = "ana";
     teammates[0].lastCounter = 100;
 
-    CHECK(!isReplay("ana", 101, true), "contor mai mare este acceptat");
-    CHECK(isReplay("ana", 100, true),  "acelasi contor este reluare");
-    CHECK(isReplay("ana", 50, true),   "contor mai mic este reluare");
-    CHECK(!isReplay("ana", 101, false),"mesajele neautentificate nu sunt verificate");
-    CHECK(!isReplay("necunoscut", 5, true), "expeditor nou nu poate fi verificat");
-    CHECK(!isReplay("ana", 0, true),   "contor zero inseamna firmware vechi");
-
-    // Aparatul expeditorului a fost reprogramat: contorul o ia de la capat.
-    teammates[0].lastCounter = 4000000000u;
-    CHECK(!isReplay("ana", 5, true), "repornirea expeditorului nu e tratata ca atac");
+    CHECK(!isReplay("ana", 101), "contor mai mare este acceptat");
+    CHECK(isReplay("ana", 100),  "acelasi contor este reluare");
+    CHECK(isReplay("ana", 50),   "contor mai mic este reluare");
+    CHECK(!isReplay("necunoscut", 5), "expeditor nou nu poate fi verificat");
 
     teammateCount = 0;
 }
@@ -799,9 +737,9 @@ int main() {
     testDistance();
     testWatchHistory();
     testKeyDerivation();
-    testCrypto();
+    testMeshtastic();
     testPacketFormat();
-    testCoordParsing();
+    testSender();
     testReplayProtection();
     testKmlParser();
     testLicense();

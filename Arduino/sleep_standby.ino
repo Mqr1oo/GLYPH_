@@ -193,7 +193,11 @@ void evaluateSleep() {
         // may notify on them while in standby (the battery check below can
         // send a notice).
         bleStackReleased();
-        radio.sleep(); 
+        // The radio stays on (about 5 mA): GLYPH still hears and relays, and
+        // wakes up for a teammate's message or a direct one. It used to sleep
+        // here, and nothing sent to it after four quiet minutes arrived.
+        mtAttention = false;
+        radioListen();
         setCpuFrequencyMhz(CPU_MHZ_STANDBY);
 
  
@@ -211,6 +215,16 @@ void evaluateSleep() {
 
             if (usbHostPresent()) wakeUpTriggered = true;
 
+            // Public chatter is kept for later; it does not light up the
+            // screen. Full speed only while there is a packet to handle.
+            if (mtWork()) {
+                setCpuFrequencyMhz(CPU_MHZ_NORMAL);
+                mtPoll();
+                serviceMt();
+                setCpuFrequencyMhz(CPU_MHZ_STANDBY);
+                if (mtAttention) wakeUpTriggered = true;
+            }
+
             // loop() does not run during standby, so the battery is watched
             // from here. Left in standby, the pack used to run flat with no
             // clean shutdown and no "battery empty" notice.
@@ -227,7 +241,7 @@ void evaluateSleep() {
             }
 
             if (wakeUpTriggered) {
-                currentState = keepPage ? PAGE_READER : PAGE_MENU_MAIN;
+                currentState = mtAttention ? PAGE_LORA : keepPage ? PAGE_READER : PAGE_MENU_MAIN;
                 sessionActivityTime = millis();
                 break; 
             }
@@ -259,11 +273,7 @@ void evaluateSleep() {
                 xSemaphoreGive(i2cMutex);
             }
         }
-        if (currentPowerMode != STEALTH_MODE) {
-            radio.standby(); 
-            radio.startReceive();
-            loraListening = true;
-        }
+        radioListen();
 
         fullRefreshNeeded = true;
         requestUIUpdate = true;
