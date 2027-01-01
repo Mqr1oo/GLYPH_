@@ -97,6 +97,53 @@ bool usbHostPresent() {
 #endif
 }
 
+// Standby between two looks at the buttons: light sleep. The chip stops (about
+// a quarter of a milliamp instead of some fifteen) and the radio keeps
+// listening; a packet wakes it at once. Deep sleep cannot do this on this
+// board: the radio's DIO1 is GPIO33 and the Qwiic pins are 43 and 44, and only
+// GPIO0-21 wake the ESP32-S3 from it. The Qwiic buttons have no interrupt
+// line, so they are read after each nap.
+static const uint64_t STANDBY_NAP_US = 200000;
+
+static void standbyNap() {
+    // Not in the middle of another task's I2C transfer.
+    if (xSemaphoreTake(i2cMutex, pdMS_TO_TICKS(60)) != pdTRUE) { vTaskDelay(1); return; }
+    const gpio_num_t dio1 = (gpio_num_t)RADIO_DIO1;
+    if (loraListening) {
+        gpio_wakeup_enable(dio1, GPIO_INTR_HIGH_LEVEL);
+        esp_sleep_enable_gpio_wakeup();
+    }
+    esp_sleep_enable_timer_wakeup(STANDBY_NAP_US);
+    esp_light_sleep_start();                    // BOOT wakes it too (ext1, set in setup)
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+    if (loraListening) {
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+        gpio_wakeup_disable(dio1);
+    }
+
+    if (buttons_ok) {
+        bool a = false, b = false, c = false;
+        readButtons(a, b, c);
+        raw_A = a; raw_B = b; raw_C = c;
+        if (a) latched_pA = true;
+        if (b) latched_pB = true;
+        if (c) latched_pC = true;
+    }
+    if (digitalRead(BTN_PIN) == LOW) latched_pB = true;
+    static uint8_t naps = 0;
+    if (++naps % 5 == 0 && imu_ok) {
+        sensors_event_t a, g, tm;
+        imu.getEvent(&a, &g, &tm);
+        const float m = sqrtf(a.acceleration.x * a.acceleration.x + a.acceleration.y * a.acceleration.y
+                              + a.acceleration.z * a.acceleration.z);
+        if (fabsf(m - 9.8f) > 1.2f) lastPhysicalMovement = millis();
+    }
+    xSemaphoreGive(i2cMutex);
+    // The other tasks get a turn; every two seconds a longer one, enough for
+    // the USB port to notice a computer.
+    vTaskDelay(pdMS_TO_TICKS(naps % 10 == 0 ? 8 : 1));
+}
+
 void evaluateSleep() {
    
     bool manualShutdown = (raw_A && raw_B && raw_C);
@@ -246,7 +293,7 @@ void evaluateSleep() {
                 break; 
             }
             
-            vTaskDelay(pdMS_TO_TICKS(100));
+            standbyNap();
         }
 
       

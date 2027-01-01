@@ -10,7 +10,8 @@
 // and direct messages (Curve25519) too. The wire format is glyph_mt_core.h,
 // what a team packet holds is glyph_protocol.ino, both covered by the PC tests.
 //
-// The position goes out to the team, and in public only inside an SOS.
+// The position goes out to the team. In public only inside an SOS, or, when the
+// user turned that on, blurred to about 5 km.
 
 static const uint32_t MT_BUDGET_MS        = 300000;      // airtime an hour; the EU channel allows 360 s
 static const uint32_t MT_NODEINFO_MS      = 3UL * 3600UL * 1000UL;
@@ -30,6 +31,11 @@ static uint32_t   mtHeard = 0, mtSent = 0, mtRelayed = 0;
 static uint32_t   mtIntroAt = 0;        // when to introduce ourselves next; 0 = not scheduled
 static uint32_t   mtIntroLast = 0;
 static uint32_t   mtSosId = 0;
+static bool       mtSharePos = false;   // pref "mtpos"
+static uint32_t   mtPosLast = 0;
+static int32_t    mtPosLat = 0, mtPosLon = 0;    // the blurred square last sent
+static const int      MT_POS_BITS   = 13;
+static const uint32_t MT_POS_MIN_MS = 15UL * 60UL * 1000UL;
 static float      mtRxSnr = 0, mtRxRssi = 0;     // of the packet being read
 bool              mtAttention = false;           // a message worth waking for (standby)
 
@@ -71,6 +77,7 @@ void mtBegin() {
     mtDuty.begin(MT_BUDGET_MS, millis());
     mtSeen.begin();
     mtIntroAt = millis() + 8000;
+    mtSharePos = prefs.getBool("mtpos", false);
 }
 
 // Made once and kept: other nodes remember the key and
@@ -223,6 +230,60 @@ static void mtSendRouting(uint32_t to, uint32_t requestId, uint32_t error, uint8
     mtQueueOwn(to, data, d, nullptr, MT_HASH, false, hops);
 }
 
+static uint32_t mtUnixTime() {
+    const time_t t = time(nullptr);
+    return t > 1700000000 ? (uint32_t)t : 0;        // not set yet
+}
+
+static bool mtOwnPosition(int32_t &lat, int32_t &lon) {
+    if (!hasGpsFix || simActive) return false;
+    double la, lo;
+    getGpsPosition(la, lo);
+    lat = (int32_t)lround(la * 1e7);
+    lon = (int32_t)lround(lo * 1e7);
+    return lat != 0 || lon != 0;
+}
+
+static void mtSendPosition(uint32_t to, uint32_t requestId) {
+    int32_t lat, lon;
+    if (!mtSharePos || !mtOwnPosition(lat, lon)) return;
+    uint8_t p[32], data[48];
+    const size_t n = mtBuildPosition(p, sizeof(p), lat, lon, mtUnixTime(), MT_POS_BITS);
+    const size_t d = mtBuildData(data, sizeof(data), MT_PORT_POSITION, p, n, false, requestId);
+    if (mtQueueOwn(to, data, d, nullptr, MT_HASH, false, MT_HOPS)) {
+        mtPosLast = millis() | 1;
+        mtPosLat = mtBlur(lat, MT_POS_BITS);
+        mtPosLon = mtBlur(lon, MT_POS_BITS);
+    }
+}
+
+// On the move: when the square changed, every 15 minutes at most. Otherwise
+// with the introduction, every three hours.
+static void mtServicePosition() {
+    int32_t lat, lon;
+    if (!mtSharePos || !mtOwnPosition(lat, lon)) return;
+    const uint32_t since = millis() - mtPosLast;
+    const bool moved = mtBlur(lat, MT_POS_BITS) != mtPosLat || mtBlur(lon, MT_POS_BITS) != mtPosLon;
+    if (mtPosLast == 0 || since > MT_NODEINFO_MS || (moved && since > MT_POS_MIN_MS)) mtSendPosition(MT_BROADCAST, 0);
+}
+
+// CMD_MTPOS:1 / :0
+void mtSetShare(bool on) {
+    mtSharePos = on;
+    prefs.putBool("mtpos", on);
+    mtPosLast = 0;
+    mtSendShareState();
+}
+void mtSendShareState() { notifyPhone(mtSharePos ? "SYS_MTPOS:1" : "SYS_MTPOS:0"); }
+
+static void mtSendTelemetry(uint32_t to, uint32_t requestId) {
+    uint8_t p[48], data[64];
+    const size_t n = mtBuildTelemetry(p, sizeof(p), mtUnixTime(), (uint32_t)batteryShownPercent(), batVoltage,
+                                      mtDuty.usedInWindow() / 36000.0f, millis() / 1000UL);
+    const size_t d = mtBuildData(data, sizeof(data), MT_PORT_TELEMETRY, p, n, false, requestId);
+    mtQueueOwn(to, data, d, nullptr, MT_HASH, false, MT_HOPS);
+}
+
 // "/dm Ana see you there": the node whose name the text starts with, the
 // longest match first. text is left with the message alone.
 static uint32_t mtTakeRecipient(String &text) {
@@ -352,6 +413,7 @@ void serviceMt() {
         mtIntroAt = millis() + MT_NODEINFO_MS;
         mtIntroduce(MT_BROADCAST, false);
     }
+    mtServicePosition();
     if (mtHeldLen && millis() - mtHeldAt > 120000UL) mtHeldLen = 0;
 
     MtTx *next = nullptr;
@@ -522,6 +584,21 @@ uint8_t mtReplyHops(const MtHeader &h) {
     return used == 0 ? 0 : (used + 2 > 7 ? 7 : used + 2);
 }
 
+// "SYS_NODE:!id|name|short|snr|seconds ago|has key|hops|lat|lon"; the last
+// two are empty until the node has said where it is.
+static void mtTellNode(const MtNode &n) {
+    char pos[32] = "|";
+    if (n.hasPos) snprintf(pos, sizeof(pos), "%.5f|%.5f", n.lat / 1e7, n.lon / 1e7);
+    char b[170];
+    const String name = mtName(n.num);
+    String sn = n.user.shortName;
+    sn.replace("|", " ");
+    snprintf(b, sizeof(b), "SYS_NODE:!%08lx|%s|%s|%.1f|%lu|%d|%u|%s", (unsigned long)n.num, name.c_str(), sn.c_str(),
+             n.snr, (unsigned long)((millis() - n.heardAt) / 1000UL), n.user.hasKey ? 1 : 0, n.hops, pos);
+    notifyPhone(b);
+    delay(BLE_NOTIFY_GAP_MS);
+}
+
 // Reads a packet for us or for the channel. False when it cannot be read.
 static bool mtDeliver(const uint8_t *pkt, size_t len, const MtHeader &h) {
     uint8_t plain[MT_MAX_PACKET];
@@ -564,6 +641,27 @@ static bool mtDeliver(const uint8_t *pkt, size_t len, const MtHeader &h) {
             node->user = u;
         }
         if (d.wantResponse && forUs && millis() - mtIntroLast > MT_NODEINFO_GAP_MS) mtIntroduce(h.from, false);
+        if (node) mtTellNode(*node);
+    } else if (d.port == MT_PORT_POSITION) {
+        MtPosition p;
+        if (node && mtParsePosition(d.payload, d.len, p)) {
+            node->hasPos = true;
+            node->lat = p.lat;
+            node->lon = p.lon;
+            mtTellNode(*node);
+        }
+        if (d.wantResponse && forUs) mtSendPosition(h.from, h.id);
+    } else if (d.port == MT_PORT_TELEMETRY) {
+        if (d.wantResponse && forUs) mtSendTelemetry(h.from, h.id);
+    } else if (d.port == MT_PORT_TRACEROUTE) {
+        if (forUs && d.wantResponse && d.requestId == 0) {
+            const size_t grown = mtTraceAdd(plain, n, sizeof(plain), d, false, 0, mtRxSnr);
+            if (grown && mtParseData(plain, grown, d)) {
+                uint8_t data[160];
+                const size_t k = mtBuildData(data, sizeof(data), MT_PORT_TRACEROUTE, d.payload, d.len, false, h.id);
+                mtQueueOwn(h.from, data, k, nullptr, MT_HASH, false, mtReplyHops(h));
+            }
+        }
     } else if (d.port == MT_PORT_TEXT) {
         mtShowText(h.from, d.payload, d.len, forUs);
         // Someone without a name yet: ask once who it is.
@@ -589,6 +687,23 @@ static void mtRelay(const uint8_t *pkt, size_t len, const MtHeader &h, float snr
     out.nextHop = 0;
     out.relay = mtNum & 0xFF;
     mtWriteHeader(t->buf, out);
+    // A traceroute passing through: GLYPH signs it, or it would be missing
+    // from the route the sender is shown.
+    uint8_t *body = t->buf + MT_HEADER_LEN;
+    size_t n = len - MT_HEADER_LEN;
+    if (h.channel == MT_HASH && h.to != MT_BROADCAST && n > 0) {
+        uint8_t plain[MT_MAX_PACKET];
+        MtData d;
+        memcpy(plain, body, n);
+        if (mtCrypt(MT_DEFAULT_KEY, sizeof(MT_DEFAULT_KEY), h.from, h.id, plain, n)
+            && mtParseData(plain, n, d) && d.port == MT_PORT_TRACEROUTE) {
+            const size_t grown = mtTraceAdd(plain, n, MT_MAX_PACKET - MT_HEADER_LEN, d, d.requestId != 0, mtNum, snr);
+            if (grown && mtCrypt(MT_DEFAULT_KEY, sizeof(MT_DEFAULT_KEY), h.from, h.id, plain, grown)) {
+                memcpy(body, plain, grown);
+                len = MT_HEADER_LEN + grown;
+            }
+        }
+    }
     t->used = t->relay = true;
     t->len = (uint8_t)len;
     t->to = h.to; t->from = h.from; t->id = h.id;
@@ -639,7 +754,9 @@ static void mtReadPacket() {
         return;
     }
     mtSeen.remember(key, h.id, millis());
-    const bool knewKey = mtNoteNode(h.from, snr).user.hasKey;
+    MtNode &from = mtNoteNode(h.from, snr);
+    const bool knewKey = from.user.hasKey;
+    from.hops = h.hopStart >= h.hopLimit ? h.hopStart - h.hopLimit : 0;
 
     const bool read = mtDeliver(pkt, len, h);
 
@@ -685,18 +802,8 @@ String mtStatusLine() {
 
 int mtDutyPercent() { mtDuty.tick(millis()); return mtDuty.percentUsed(); }
 
-// CMD_NODES: "SYS_NODE:!id|name|short|snr|seconds ago|has key", then the end.
+// CMD_NODES: every node heard, then the end.
 void mtSendNodes() {
-    for (const auto &n : mtNodes) {
-        if (n.num == 0) continue;
-        char b[140];
-        String name = mtName(n.num);
-        String sn = n.user.shortName;
-        sn.replace("|", " ");
-        snprintf(b, sizeof(b), "SYS_NODE:!%08lx|%s|%s|%.1f|%lu|%d", (unsigned long)n.num, name.c_str(),
-                 sn.c_str(), n.snr, (unsigned long)((millis() - n.heardAt) / 1000UL), n.user.hasKey ? 1 : 0);
-        notifyPhone(b);
-        delay(BLE_NOTIFY_GAP_MS);
-    }
+    for (const auto &n : mtNodes) if (n.num) mtTellNode(n);
     notifyPhone("SYS_NODES_END");
 }

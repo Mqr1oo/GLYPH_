@@ -83,6 +83,9 @@ struct MtNode {
     uint32_t num = 0;
     uint32_t heardAt = 0;
     float    snr = 0;
+    uint8_t  hops = 0;                  // how many relays away
+    bool     hasPos = false;
+    int32_t  lat = 0, lon = 0;          // 1e-7 degrees
     bool     asked = false;             // asked once who it is
     bool     hasShared = false;
     uint8_t  shared[32];                // derived from user.key on first use

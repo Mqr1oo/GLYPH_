@@ -32,7 +32,10 @@ static const size_t  MT_PKC_OVERHEAD  = 12;      // 8 bytes of tag, 4 of nonce
 static const size_t  MT_MAX_TEXT      = 190;     // bytes of text in one message
 
 // Port numbers and the error codes GLYPH sends or reads.
-enum : uint32_t { MT_PORT_TEXT = 1, MT_PORT_NODEINFO = 4, MT_PORT_ROUTING = 5 };
+enum : uint32_t {
+    MT_PORT_TEXT = 1, MT_PORT_POSITION = 3, MT_PORT_NODEINFO = 4, MT_PORT_ROUTING = 5,
+    MT_PORT_TELEMETRY = 67, MT_PORT_TRACEROUTE = 70
+};
 enum : uint32_t { MT_ERR_NONE = 0, MT_ERR_NO_CHANNEL = 6 };
 
 // The default channel: key "AQ==" in the apps stands for these 16 bytes.
@@ -266,6 +269,85 @@ inline uint32_t mtParseRoutingError(const uint8_t *buf, size_t len) {
     MtReader r(buf, len);
     while (r.next()) if (r.field == 3 && r.wire == 0) err = r.value;
     return err;
+}
+
+// --- Position ---
+struct MtPosition {
+    bool    valid = false;
+    int32_t lat = 0, lon = 0;            // 1e-7 degrees
+};
+inline bool mtParsePosition(const uint8_t *buf, size_t len, MtPosition &p) {
+    p = MtPosition();
+    bool la = false, lo = false;
+    MtReader r(buf, len);
+    while (r.next()) {
+        if (r.wire != 5) continue;
+        if (r.field == 1) { p.lat = (int32_t)r.value; la = true; }
+        else if (r.field == 2) { p.lon = (int32_t)r.value; lo = true; }
+    }
+    p.valid = r.ok && la && lo && (p.lat != 0 || p.lon != 0)
+           && p.lat >= -900000000 && p.lat <= 900000000 && p.lon >= -1800000000 && p.lon <= 1800000000;
+    return p.valid;
+}
+
+// A coordinate blurred to its first bits, in the middle of what they cover:
+// 13 bits is a square of about 5 km, Meshtastic's own choice for the public
+// channel.
+inline int32_t mtBlur(int32_t v, int bits) {
+    if (bits >= 32) return v;
+    uint32_t u = (uint32_t)v & (0xFFFFFFFFu << (32 - bits));
+    return (int32_t)(u + (1u << (31 - bits)));
+}
+inline size_t mtBuildPosition(uint8_t *out, size_t cap, int32_t lat, int32_t lon, uint32_t time, int bits) {
+    MtWriter w(out, cap);
+    w.fixed(1, (uint32_t)mtBlur(lat, bits));
+    w.fixed(2, (uint32_t)mtBlur(lon, bits));
+    if (time) w.fixed(4, time);
+    w.u32(23, (uint32_t)bits);
+    return w.ok ? w.len : 0;
+}
+
+// --- Telemetry: the battery and how long it has been on ---
+inline size_t mtBuildTelemetry(uint8_t *out, size_t cap, uint32_t time, uint32_t battery,
+                               float volts, float airPercent, uint32_t uptimeS) {
+    uint8_t dev[32];
+    uint32_t v, a;
+    memcpy(&v, &volts, 4);
+    memcpy(&a, &airPercent, 4);
+    MtWriter d(dev, sizeof(dev));
+    d.u32(1, battery);
+    d.fixed(2, v);
+    d.fixed(4, a);
+    d.u32(5, uptimeS);
+    MtWriter w(out, cap);
+    if (time) w.fixed(1, time);
+    w.bytes(2, dev, d.len);
+    return w.ok && d.ok ? w.len : 0;
+}
+
+// --- Traceroute ---
+// Every node on the way writes itself and how well it heard the packet into
+// the payload. data is the decrypted Data message, grown in place; returns
+// the new length, or 0 to leave the packet as it came. back: this is the
+// answer on its way home. num 0 writes the signal alone (the destination).
+inline size_t mtTraceAdd(uint8_t *data, size_t len, size_t cap, const MtData &d, bool back,
+                         uint32_t num, float snr) {
+    if (!d.payload || d.payload < data + 2 || d.payload + d.len > data + len) return 0;
+    uint8_t add[24];
+    MtWriter w(add, sizeof(add));
+    if (num) { uint8_t n[4]; mtPut32(n, num); w.bytes(back ? 3 : 1, n, 4); }
+    uint8_t s[10];
+    size_t sn = 0;
+    uint64_t v = (uint64_t)(int64_t)(int)(snr * 4);          // negative: ten bytes, as protobuf has it
+    do { s[sn++] = (uint8_t)((v & 0x7F) | (v > 0x7F ? 0x80 : 0)); v >>= 7; } while (v);
+    w.bytes(back ? 4 : 2, s, sn);
+    const size_t at = (size_t)(d.payload - data);
+    // One-byte lengths only: a longer trace has crossed more hops than exist.
+    if (!w.ok || d.len + w.len > 127 || data[at - 1] != d.len || len + w.len > cap) return 0;
+    memmove(data + at + d.len + w.len, data + at + d.len, len - at - d.len);
+    memcpy(data + at + d.len, add, w.len);
+    data[at - 1] = (uint8_t)(d.len + w.len);
+    return len + w.len;
 }
 
 // ---------------------------------------------------------------- ciphers

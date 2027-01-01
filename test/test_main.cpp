@@ -350,6 +350,28 @@ static void testMeshtastic() {
     }
     CHECK(safe, "20000 de pachete aleatoare, nimic citit in afara");
 
+    // Octetii de aici vin din biblioteca oficiala Meshtastic pentru Python.
+    GROUP("Meshtastic: pozitie, telemetrie, traceroute");
+    MtPosition pos;
+    const auto posIn = unhex("0d074be51a155c6ac6f018ac062590b45669b80120");
+    CHECK(mtParsePosition(posIn.data(), posIn.size(), pos) && pos.lat == 451234567 && pos.lon == -255432100, "pozitia unui nod");
+    CHECK(!mtParsePosition(posIn.data(), 5, pos), "latitudine fara longitudine: nimic");
+    size_t k = mtBuildPosition(buf, sizeof(buf), 451234567, -255432100, 1767290000, 13);
+    const auto posOut = unhex("0d0000e41a150000c4f02590b45669b8010d");
+    CHECK(k == posOut.size() && same(buf, posOut), "pozitia proprie, estompata, octet cu octet");
+    k = mtBuildTelemetry(buf, sizeof(buf), 1767290000, 87, 3.875f, 0.5f, 3600);
+    const auto tel = unhex("0d90b45669120f08571500007840250000003f28901c");
+    CHECK(k == tel.size() && same(buf, tel), "telemetria, octet cu octet");
+
+    const auto trIn = unhex("084612090a041111111112011418014802");
+    memcpy(buf, trIn.data(), trIn.size());
+    CHECK(mtParseData(buf, trIn.size(), d) && d.port == MT_PORT_TRACEROUTE, "traceroute");
+    k = mtTraceAdd(buf, trIn.size(), sizeof(buf), d, false, FROM, -7.5f);
+    CHECK(k > 0 && mtParseData(buf, k, d) && d.wantResponse, "GLYPH se adauga, restul ramane");
+    const auto trWant = unhex("0a04111111111201140a0410e2264a120ae2ffffffffffffffff01");
+    CHECK(d.len == trWant.size() && same(d.payload, trWant), "ruta citita la fel de biblioteca oficiala");
+    CHECK(mtTraceAdd(buf, k, k + 3, d, false, FROM, 1) == 0, "fara loc: pachetul pleaca neschimbat");
+
     GROUP("Meshtastic: text si timp pe aer");
     char scr[64];
     mtFoldText("Bună, ești? Ță „hei” 😀 ok", scr, sizeof(scr));

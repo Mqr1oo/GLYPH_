@@ -426,6 +426,8 @@ void mtSendMissed();
 String mtStatusLine();
 int  mtDutyPercent();
 void mtSendNodes();
+void mtSetShare(bool on);
+void mtSendShareState();
 extern bool mtAttention;
 void teamReceived(const GlyphMessage &msg, const MtHeader &h, float snr, float rssi);
 void sendRangePing();

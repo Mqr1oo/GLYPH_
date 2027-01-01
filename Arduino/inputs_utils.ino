@@ -112,6 +112,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_SOS_STOP")       { stopSosCompletely();                          return true; }
     if (cmd == "CMD_SOS_START")      { startSosBroadcast();                          return true; }
 
+    if (cmd.startsWith("CMD_MTPOS:"))  { mtSetShare(cmd.substring(10) == "1");         return true; }
     if (cmd == "CMD_NODES")          { mtSendNodes();                                return true; }
 
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
@@ -169,6 +170,7 @@ bool processVirtualCommand(String cmd) {
             sendCfg();             delay(BLE_NOTIFY_GAP_MS);
         }
         sendPairState();       delay(BLE_NOTIFY_GAP_MS);
+        mtSendShareState();    delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_STATE_END"); delay(BLE_NOTIFY_GAP_MS);
         mtSendMissed();
         return true;
