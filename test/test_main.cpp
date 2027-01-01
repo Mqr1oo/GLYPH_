@@ -335,6 +335,10 @@ static void testMeshtastic() {
 
     un = mtBuildData(buf, sizeof(buf), MT_PORT_ROUTING, "\x18\x00", 2, true, 0xCAFEBABE);
     CHECK(mtParseData(buf, un, d) && d.requestId == 0xCAFEBABE && d.wantResponse, "raspunsul spune la ce raspunde");
+    const size_t off = mtBuildData(buf, sizeof(buf), MT_PORT_TEXT, "a", 1);
+    CHECK(off >= 2 && buf[off - 2] == 0x48 && buf[off - 1] == 0, "fara voie, mesajul nu pleaca pe internet");
+    const size_t on = mtBuildData(buf, sizeof(buf), MT_PORT_TEXT, "a", 1, false, 0, true);
+    CHECK(on == off && buf[on - 2] == 0x48 && buf[on - 1] == 1, "cu voie, bitul OK to MQTT e pus");
     CHECK(mtBuildData(buf, 4, MT_PORT_TEXT, "prea lung", 9) == 0, "ce nu incape nu se scrie pe jumatate");
 
     CHECK(!mtReadHeader(air.data(), 15, h), "pachet prea scurt");

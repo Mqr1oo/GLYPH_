@@ -32,6 +32,7 @@ static uint32_t   mtIntroAt = 0;        // when to introduce ourselves next; 0 =
 static uint32_t   mtIntroLast = 0;
 static uint32_t   mtSosId = 0;
 static bool       mtSharePos = false;   // pref "mtpos"
+static bool       mtNet = false;        // pref "mtnet": gateways may pass our public words on
 static uint32_t   mtPosLast = 0;
 static int32_t    mtPosLat = 0, mtPosLon = 0;    // the blurred square last sent
 static const int      MT_POS_BITS   = 13;
@@ -78,6 +79,7 @@ void mtBegin() {
     mtSeen.begin();
     mtIntroAt = millis() + 8000;
     mtSharePos = prefs.getBool("mtpos", false);
+    mtNet = prefs.getBool("mtnet", false);
 }
 
 // Made once and kept: other nodes remember the key and
@@ -219,7 +221,7 @@ static void mtIntroduce(uint32_t to, bool wantResponse) {
     uint8_t user[100], data[120];
     const size_t n = mtBuildUser(user, sizeof(user), mtNum, myName.c_str(), shortName,
                                  mtHasKey ? mtPub : nullptr);
-    const size_t d = mtBuildData(data, sizeof(data), MT_PORT_NODEINFO, user, n, wantResponse);
+    const size_t d = mtBuildData(data, sizeof(data), MT_PORT_NODEINFO, user, n, wantResponse, 0, mtNet);
     if (mtQueueOwn(to, data, d, nullptr, MT_HASH, false, MT_HOPS)) mtIntroLast = millis();
 }
 
@@ -274,7 +276,19 @@ void mtSetShare(bool on) {
     mtPosLast = 0;
     mtSendShareState();
 }
-void mtSendShareState() { notifyPhone(mtSharePos ? "SYS_MTPOS:1" : "SYS_MTPOS:0"); }
+// CMD_MTNET:1 / :0 - a Meshtastic node with internet (a gateway) may carry
+// our public messages, and a public SOS, to people out of radio range.
+void mtSetNet(bool on) {
+    mtNet = on;
+    prefs.putBool("mtnet", on);
+    mtSendShareState();
+}
+
+void mtSendShareState() {
+    notifyPhone(mtSharePos ? "SYS_MTPOS:1" : "SYS_MTPOS:0");
+    delay(BLE_NOTIFY_GAP_MS);
+    notifyPhone(mtNet ? "SYS_MTNET:1" : "SYS_MTNET:0");
+}
 
 static void mtSendTelemetry(uint32_t to, uint32_t requestId) {
     uint8_t p[48], data[64];
@@ -344,7 +358,8 @@ bool mtSendText(String text) {
         t = mtQueueTeam(MSG_TEXT, myName + ": " + text, true, MT_HOPS);
     } else {
         uint8_t data[MT_MAX_TEXT + 12];
-        const size_t d = mtBuildData(data, sizeof(data), MT_PORT_TEXT, text.c_str(), text.length());
+        const size_t d = mtBuildData(data, sizeof(data), MT_PORT_TEXT, text.c_str(), text.length(),
+                                     false, 0, mtNet && !shared);
         t = mtQueueOwn(to, data, d, shared, shared ? 0 : MT_HASH, true, MT_HOPS);
     }
     if (!t) { notifyPhone("[SYS] Transmit failed: the radio is busy, try again"); return false; }
@@ -462,7 +477,8 @@ int mtSendSos(const String &text, bool toTeam, bool newRound) {
         n = buildTeamPlain(data, sizeof(data), MSG_SOS, mtSosCounter, text, lat, lon);
         n = mtSeal(pkt, MT_BROADCAST, mtSosTeamId, data, n, key, channel, false, MESH_HOPS_SOS);
     } else {
-        n = mtBuildData(data, sizeof(data), MT_PORT_TEXT, text.c_str(), mtUtf8Cut(text.c_str(), text.length(), 120));
+        n = mtBuildData(data, sizeof(data), MT_PORT_TEXT, text.c_str(), mtUtf8Cut(text.c_str(), text.length(), 120),
+                        false, 0, mtNet);
         n = mtSeal(pkt, MT_BROADCAST, mtSosId, data, n, nullptr, MT_HASH, true, MESH_HOPS_SOS);
     }
     if (n == 0) return -1;

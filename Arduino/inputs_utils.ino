@@ -112,6 +112,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_SOS_STOP")       { stopSosCompletely();                          return true; }
     if (cmd == "CMD_SOS_START")      { startSosBroadcast();                          return true; }
 
+    if (cmd.startsWith("CMD_MTNET:"))  { mtSetNet(cmd.substring(10) == "1");           return true; }
     if (cmd.startsWith("CMD_MTPOS:"))  { mtSetShare(cmd.substring(10) == "1");         return true; }
     if (handleMedicalCommand(cmd) || handleSatCommand(cmd)) return true;
     if (cmd == "CMD_NODES")          { mtSendNodes();                                return true; }
@@ -152,7 +153,7 @@ bool processVirtualCommand(String cmd) {
         // no repeater mode to offer.
         // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
         // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|sat"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|sat|mtnet"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own

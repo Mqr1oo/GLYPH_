@@ -198,15 +198,15 @@ inline bool mtParseData(const uint8_t *buf, size_t len, MtData &d) {
 }
 
 // 0 when it does not fit. The bitfield's first bit would allow gateways to
-// put the message on the internet (MQTT): GLYPH never sets it.
+// put the message on the internet (MQTT): only when the user said so.
 inline size_t mtBuildData(uint8_t *out, size_t cap, uint32_t port, const void *payload, size_t n,
-                          bool wantResponse = false, uint32_t requestId = 0) {
+                          bool wantResponse = false, uint32_t requestId = 0, bool okToMqtt = false) {
     MtWriter w(out, cap);
     w.u32(1, port);
     w.bytes(2, payload, n);
     if (wantResponse) w.u32(3, 1);
     if (requestId) w.fixed(6, requestId);
-    w.u32(9, wantResponse ? 2 : 0);
+    w.u32(9, (wantResponse ? 2 : 0) | (okToMqtt ? 1 : 0));
     return w.ok ? w.len : 0;
 }
 
