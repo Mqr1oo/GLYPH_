@@ -143,21 +143,22 @@ jobs:
           # Dependintele Adafruit, explicit: rezolvarea automata difera intre
           # versiunile de arduino-cli, iar cand esueaza eroarea apare abia la
           # compilare, ca "header negasit".
-          install_lib "Adafruit BusIO"
-          install_lib "Adafruit Unified Sensor"
-          install_lib "Adafruit GFX Library"
+          install_lib "Adafruit BusIO@1.17.4"
+          install_lib "Adafruit Unified Sensor@1.1.15"
+          install_lib "Adafruit GFX Library@1.12.6"
 
-          # Fixata la versiunea din Arduino IDE-ul tau: 8.x a schimbat radio.begin().
+          # Versiunile din Arduino IDE-ul tau, ca binarul de aici sa fie cel
+          # testat pe aparat (RadioLib 8 a schimbat radio.begin()).
           install_lib "RadioLib@7.7.1"
-          install_lib "SparkFun u-blox GNSS Arduino Library"
-          install_lib "Adafruit SHT4x Library"
-          install_lib "Adafruit LSM6DS"
-          install_lib "Adafruit LIS3MDL"
-          install_lib "U8g2_for_Adafruit_GFX"
-          install_lib "Button2"
+          install_lib "SparkFun u-blox GNSS Arduino Library@2.2.29"
+          install_lib "Adafruit SHT4x Library@1.0.5"
+          install_lib "Adafruit LSM6DS@4.7.4"
+          install_lib "Adafruit LIS3MDL@1.2.5"
+          install_lib "U8g2_for_Adafruit_GFX@1.8.0"
+          install_lib "Button2@2.7.0"
           # The library is published as "Arduino_Modulino"; "Modulino" is not
           # in the index, and this step failed on every run because of it.
-          install_lib "Arduino_Modulino"
+          install_lib "Arduino_Modulino@0.9.0"
 
           # GxEPD nu e in indexul oficial. Instalarea din git cere un flag si
           # esueaza pe unele versiuni de arduino-cli, asa ca avem si varianta
@@ -199,9 +200,19 @@ jobs:
         run: |
           set -o pipefail
           arduino-cli compile \
-            --fqbn esp32:esp32:esp32s3:PartitionScheme=min_spiffs \
+            --fqbn esp32:esp32:esp32s3:PartitionScheme=min_spiffs,CPUFreq=80,CDCOnBoot=cdc,USBMode=hwcdc \
             --warnings default \
+            --output-dir build/out \
             build/GLYPH_ 2>&1 | tee compile.log
+
+      # Binarul, pentru instalarea pe un GLYPH de proba (repo-ul e privat).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glyph-firmware
+          path: |
+            build/out/*.bin
+            build/out/*.elf
+          retention-days: 30
 
       # Logul complet al unei rulari cere autentificare ca sa fie citit, dar
       # adnotarile si rezumatul sunt vizibile public pe pagina rularii.
