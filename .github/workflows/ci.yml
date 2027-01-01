@@ -17,7 +17,7 @@ name: CI
 # "Actions" de pe GitHub si ca bifa verde sau X rosu langa fiecare commit.
 
 on:
-  # Minutele gratuite de Actions sunt limitate (repo privat): se ruleaza doar
+  # Se ruleaza doar
   # cand se schimba ceva ce se compileaza, iar un push nou opreste rularea veche.
   push:
     paths: ['Arduino/**', 'test/**', 'sos-worker/**', 'wear/**', '.github/workflows/ci.yml']

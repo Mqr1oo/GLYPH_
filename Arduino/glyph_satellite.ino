@@ -28,13 +28,6 @@ static const float SAT_LISTEN_EL = 25.0f;       // and worth listening to from t
 static const double SAT_WINDOW_H = 1.5;         // searched in one go: keeps loop() responsive
 static const double SAT_AHEAD_H = 72;
 
-struct SatSlot {
-    char          name[18];
-    float         mhz, bw;
-    uint8_t       sf, cr, sync;
-    OrbitElements el;
-};
-
 static SatSlot   sats[SAT_SLOTS];
 static int       satCount = 0;
 static OrbitPass satPasses[SAT_SLOTS][SAT_PASSES];

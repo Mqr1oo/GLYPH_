@@ -37,9 +37,9 @@
 #include <Adafruit_LSM6DSOX.h>
 #include <Adafruit_LIS3MDL.h>
 
-#include "glyph_types.h"
 #include "glyph_medical_core.h"
 #include "glyph_orbit_core.h"
+#include "glyph_types.h"
 #include "glyph_worldmap.h"
 
 // Data compilarii, ZZ.LL.AA, cu .N pentru a doua compilare din aceeasi zi

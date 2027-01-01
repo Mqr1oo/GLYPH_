@@ -95,6 +95,14 @@ struct MtNode {
     MtUser   user;
 };
 
+// A satellite GLYPH follows (glyph_satellite.ino).
+struct SatSlot {
+    char          name[18];
+    float         mhz, bw;
+    uint8_t       sf, cr, sync;
+    OrbitElements el;
+};
+
 // Packets waiting for their moment: this GLYPH's own and the relays.
 struct MtTx {
     bool     used = false;
