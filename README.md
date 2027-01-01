@@ -6,17 +6,17 @@ No SIM card, no mobile signal, no servers.
 
 **Firmware flasher:** [glyph.cinevacuceva256.workers.dev](https://glyph.cinevacuceva256.workers.dev/)
 
-> This repository is private: it holds the source. The public face of the project, with the
-> app releases, guide and photos, is [github.com/Mqr1oo/GLYPH](https://github.com/Mqr1oo/GLYPH).
-> Never copy code there.
+> This is the source. App releases, the guide and photos are at
+> [github.com/Mqr1oo/GLYPH](https://github.com/Mqr1oo/GLYPH).
 
 ## What it does
 
 - **Meshtastic, always**: every GLYPH is a node on the default Meshtastic
   channel (LongFast, EU_868 or US). *Public* messages reach everyone there,
   their messages reach you, and private ones work both ways: tap a message in
-  the app, or type `/dm Name text`. GLYPH introduces itself with your name; it
-  never sends your position in public, except inside an SOS sent in Public.
+  the app, or pick someone under *People* on the device. GLYPH introduces
+  itself with your name. Your position stays private unless you turn on
+  *Show me on their map* (approximate) or send an SOS in Public.
 - **Team messages**: AES-256 encrypted with the team key, carried by the same
   mesh, so strangers' Meshtastic nodes extend your range without reading
   anything. A message is marked *heard* once a teammate's unit acknowledges it.
@@ -26,6 +26,12 @@ No SIM card, no mobile signal, no servers.
   teammate.
 - **SOS**: a repeating distress broadcast that keeps going until it is
   cancelled, from the device or from the phone.
+- **Satellites**: where the LoRa satellites that TinyGS follows are, in the
+  sky and on a world map, and when they pass. GLYPH can listen by itself to
+  the ones in the 868 MHz band. Receive only. The app downloads the orbits
+  when it has internet; GLYPH then works alone.
+- **Medical card**: blood type, allergies, whom to call. It is the last thing
+  GLYPH draws when the battery runs out, and e-paper keeps it with no power.
 - **Tracks and routes**: records to the SD card as KML. Draw or calculate a
   route on the phone and send it to the device, where it is drawn over the
   map with the contour lines of the terrain (made by the app from Terrain
