@@ -187,7 +187,7 @@ void renderMap() {
     if (currentKmlOverlay == "") kmlCacheValid = false;
 
     const bool hasRoute = (currentKmlOverlay != "" && kmlCacheValid);
-    const bool hasFix   = (hasGpsFix || simActive);
+    const bool hasFix   = (liveGnssFix() || simActive);
     int zoom = mapZoomLevel;
     if (zoom == ZOOM_ROUTE && !hasRoute) zoom = ZOOM_FIT;
 
@@ -382,6 +382,13 @@ void renderMap() {
         distStr = formatMapDist(sessionTotalDistance);
     }
 
+    if (returningRoute && hasRoute) {
+        distStr = routeBreaks ? "BACK GAP " : "BACK ";
+        if (!hasFix) distStr += "NO GPS";
+        else if (routeProgress(posLat,posLon,offKm,leftKm))
+            distStr += offKm > ROUTE_OFF_KM ? "OFF " + formatMapDist(offKm) : formatMapDist(leftKm);
+    }
+
     // Small: the map is what matters, the number is a glance.
     u8g2Fonts.setForegroundColor(GxEPD_BLACK);
     u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
@@ -531,13 +538,21 @@ void renderClock() {
     
     startY += 14; 
     char envInfo[64]; 
-    float tempF = (currentTemp * 9.0 / 5.0) + 32.0; 
-    snprintf(envInfo, sizeof(envInfo), "T: %.1fC/%.1fF | H: %.1f%%", currentTemp, tempF, currentHum); 
+    if (envAt && millis()-envAt < 30000UL)
+        snprintf(envInfo,sizeof(envInfo),"%.1fC  %.0f%%  DEW %.1fC",currentTemp,currentHum,dewPointC(currentTemp,currentHum));
+    else strlcpy(envInfo,"ENV --",sizeof(envInfo));
     u8g2Fonts.setCursor((contentW - u8g2Fonts.getUTF8Width(envInfo)) / 2, startY); 
     u8g2Fonts.print(envInfo);
 
+    if (!batteryLow() && fieldDrain.minutes >= 10) {
+        char eta[36];
+        snprintf(eta,sizeof(eta),"~%dh%02dm to 20%%",fieldDrain.minutes/60,fieldDrain.minutes%60);
+        u8g2Fonts.setFont(u8g2_font_5x7_tf);
+        u8g2Fonts.setCursor(8,120);
+        u8g2Fonts.print(eta);
+    }
     if (batteryLow()) {
-        startY += 14;
+        startY = 120;
         u8g2Fonts.setFont(u8g2_font_helvB08_tf);
         int bw = u8g2Fonts.getUTF8Width(tr_batt_low[currentLang]);
         u8g2Fonts.setCursor((contentW - bw) / 2, startY);

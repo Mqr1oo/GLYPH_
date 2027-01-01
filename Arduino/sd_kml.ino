@@ -178,6 +178,9 @@ String routeDisplayName(String overlay) {
 void scanKMLFiles() {
     kmlFileCount = 0;
     kmlFiles[kmlFileCount++] = "[ NO OVERLAY ]";
+    kmlSelectionIndex = 0;
+    if (currentKmlOverlay.length() && kmlCacheValid && kmlCachePointCount > 1)
+        kmlFiles[kmlFileCount++] = returningRoute ? "[ FORWARD ]" : "[ RETURN ]";
 
     // The route in GLYPH's own memory first: it is there with no card too.
     String mem = prefs.getString("kmlmem", "");
@@ -283,7 +286,7 @@ static void forEachKmlPoint(String path, KmlPointFn onPoint) {
 // Overlay held in RAM: the file is read once, at selection. Drawing must not
 // touch the card, or every map redraw costs seconds on a long route.
 KmlPoint kmlCachePoints[MAX_KML_CACHE_POINTS];
-int  kmlCachePointCount = 0;
+
 
 void loadKMLCache() {
     kmlCacheMinLat = 90;
@@ -293,6 +296,7 @@ void loadKMLCache() {
     kmlCacheDistance = 0.0;
     kmlCacheValid = false;
     kmlCachePointCount = 0;
+    returningRoute = routeBreaks = false;
     kmlCacheFor = currentKmlOverlay;
 
     float prevLat = -999, prevLon = -999;
@@ -314,11 +318,13 @@ void loadKMLCache() {
             float legDist = calculateDistance(prevLat, prevLon, lat, lon);
             // A jump over 50 km between points is corrupt data, not travel.
             if (legDist < 50.0) kmlCacheDistance += legDist;
+            else newSegment = true;
         }
         prevLat = lat;
         prevLon = lon;
 
         // Segment starts are always kept, or separate tracks get joined by a line.
+        if (newSegment && kmlCachePointCount) routeBreaks = true;
         bool mustKeep = newSegment;
 
         if (!mustKeep && (seen % stride) != 0) { seen++; return; }
@@ -421,7 +427,10 @@ bool routeProgress(double lat, double lon, double &offKm, double &leftKm) {
     if (best < 0) return false;
     double left = 0;
     for (int i = best + 1; i < kmlCachePointCount; i++) {
-        if (kmlCachePoints[i].newSegment) continue;
+        if (kmlCachePoints[i].newSegment) {
+            if (returningRoute) break;
+            continue;
+        }
         double leg = calculateDistance(kmlCachePoints[i - 1].lat, kmlCachePoints[i - 1].lon,
                                        kmlCachePoints[i].lat, kmlCachePoints[i].lon);
         if (leg < 50.0) left += leg;
@@ -450,7 +459,15 @@ double routeTotalKm() {
 // "Cancel route" on the phone: GLYPH stops following the route and takes it
 // off the map. The one in its own memory goes too, with its relief, so the
 // next route starts clean; a route on the card stays on the card.
+void flipRoute() {
+    if (!kmlCacheValid || !currentKmlOverlay.length() || kmlCachePointCount < 2) return;
+    reverseTrail(kmlCachePoints,kmlCachePointCount);
+    returningRoute = !returningRoute;
+    requestUIUpdate = fullRefreshNeeded = true;
+}
+
 void clearActiveRoute() {
+    returningRoute = false;
     if (isMemRoute(currentKmlOverlay) && routeFlashReady()) {
         LittleFS.remove(MEM_ROUTE_PATH);
         prefs.remove("kmlmem");
@@ -494,6 +511,11 @@ void logSystemData(String sysLog) {
 
 void logGPS(double lat, double lon, float alt) {
     if (lastAccuracy > GPS_MAX_ACCURACY_M) return;
+    if (isRecording) {
+        const uint32_t now = millis();
+        if (trackSampleAt && now-trackSampleAt > 120000UL) trackGap = true;
+        trackSampleAt = now;
+    }
 
     if (lastLoggedLat != 0.0 && lastLoggedLon != 0.0) { 
         double dKm = calculateDistance(lastLoggedLat, lastLoggedLon, lat, lon);
@@ -510,7 +532,8 @@ void logGPS(double lat, double lon, float alt) {
         }
         
         if (isRecording) {
-            sessionTotalDistance += dKm;
+            if (dKm > .25) trackGap = true;
+            if (!trackGap) sessionTotalDistance += dKm;
         }
         // No redraw from here: every logged step redrew whatever page was
         // up (a menu, a book). loop() redraws the pages that show position.
@@ -548,6 +571,10 @@ void logGPS(double lat, double lon, float alt) {
             int tagIdx = tail.lastIndexOf(footer);
             if (tagIdx != -1) {
                 f.seek(searchPos + tagIdx);
+                if (trackGap) {
+                    f.print("</coordinates></LineString></Placemark>\n<Placemark><LineString><coordinates>\n");
+                    trackGap = false;
+                }
                 f.print(String(lon, 7) + "," + String(lat, 7) + "," + String(alt, 1) + "\n"); 
                 f.print(KML_CLOSING); 
             }

@@ -13,6 +13,7 @@
 #include "mbedtls/md.h"    
 #include "mbedtls/base64.h"
 #include "glyph_map_core.h"
+#include "glyph_field_core.h"
 
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -45,7 +46,7 @@
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "02.01.27";
+const String OS_VERSION = "02.01.27.2";
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -152,6 +153,21 @@ RTC_DATA_ATTR uint8_t gpsMonth = 0, gpsDay = 0, gpsHour = 0, gpsMinute = 0, gpsS
 float kmlCacheMinLat = 90, kmlCacheMaxLat = -90, kmlCacheMinLon = 180, kmlCacheMaxLon = -180;
 float kmlCacheDistance = 0.0;
 bool kmlCacheValid = false;
+bool returningRoute = false, routeBreaks = false;
+bool autoReserve = false, showLastFix = false, climateLog = false;
+bool reserveLatched = false;
+volatile bool fieldTimeOk = false;
+int kmlCachePointCount = 0;
+int logState = 0;
+uint32_t trackSampleAt = 0;
+bool trackGap = false;
+volatile uint32_t envAt = 0;
+char fieldFix[52] = "";
+FieldDrain fieldDrain;
+void fieldTick();
+void sendField();
+bool fieldCommand(const String &cmd);
+void flipRoute();
 String kmlCacheFor = "";   // the overlay the cache was built from
 
 const String KML_CLOSING = "    </coordinates></LineString></Placemark>\n  </Document>\n</kml>\n";
@@ -548,6 +564,9 @@ void setup() {
     }
 
     prefs.begin("glyph_os", false); 
+    autoReserve = prefs.getBool("reserve",false);
+    climateLog = prefs.getBool("climate",false);
+    showLastFix = prefs.getBool("lastFix",false);
     mtBegin();              // reads its settings, so after prefs.begin()
     groupBegin();
     safetyBegin();
@@ -835,6 +854,7 @@ void loop() {
         }
         sampleBattery();
         checkBatteryCutoff();
+        fieldTick();
 
         static unsigned long lastSosDraw = 0;
         if (sosArmed() && !sosActive() && millis() - lastSosDraw > 15000UL) {
