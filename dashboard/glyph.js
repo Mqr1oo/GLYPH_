@@ -789,6 +789,8 @@ function putErrorText(code) {
 function wotaErrorText(code) {
     const c = String(code || '').trim().toUpperCase();
     if (c.startsWith('HTTP ')) return 'the site answered ' + c + ' for the firmware file';
+    // No connection at all: most often too little memory for HTTPS next to Bluetooth.
+    if (/\(FREE \d+ KB\)/.test(c)) return 'GLYPH could not open the site (' + c.toLowerCase() + '). Shut GLYPH down from Control, turn it on with its button, connect and try again';
     return ({
         'ALREADY RUNNING':  'an update is already running on GLYPH',
         'NO SECOND SLOT':   'GLYPH has a single application partition, so it cannot update itself. Flash it once over USB with the two-slot table.',

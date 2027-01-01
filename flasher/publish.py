@@ -78,6 +78,9 @@ def os_version():
     # DD.MM.YY, plus .N for a second build on the same day (03.10.26.2).
     if not re.fullmatch(r'\d{2}\.\d{2}\.\d{2}(\.\d{1,2})?', v):
         die('OS_VERSION "%s" is not DD.MM.YY[.N] - the app compares versions as dates.' % v)
+    # The app reads "03.10.26" and "03.10.26.1" as the same build.
+    if v.endswith('.1') and v.count('.') == 3:
+        die('OS_VERSION "%s": the second build of a day is .2; .1 equals no suffix.' % v)
     return v
 
 

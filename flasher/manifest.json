@@ -1,6 +1,6 @@
 {
   "name": "GLYPH Tactical System",
-  "version": "01.01.27.1",
+  "version": "01.01.27.2",
   "builds": [
     {
       "chipFamily": "ESP32-S3",
