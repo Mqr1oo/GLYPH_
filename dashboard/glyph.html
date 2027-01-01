@@ -161,7 +161,7 @@
 
     <!-- Satellites (glyph-sats.js). Works without GLYPH too. -->
     <section class="group" id="card-sats">
-      <div class="group-head"><span>Satellites</span><span id="sat-status" role="status"></span></div>
+      <div class="group-head"><span>LoRa satellites</span><span id="sat-status" role="status"></span></div>
       <div class="card action-list">
         <button class="sat-row" id="sat-toggle" aria-expanded="false" aria-controls="sat-more" onclick="toggleSatCard()">
           <svg class="radar sat-sky" viewBox="0 0 200 200" aria-hidden="true">
@@ -183,7 +183,7 @@
           <button class="action" onclick="useMapAsPlace()"><span>Use the centre of the map as my place<span class="sub" id="sat-place"></span></span></button>
           <button class="action" onclick="refreshSatellites(true)"><span>Update the orbits<span class="sub" id="sat-age"></span></span></button>
         </div>
-        <button class="action" onclick="showSatOnMap()"><span>Show on the map</span></button>
+        <button class="action" onclick="showSatOnMap()"><span>Show all on the map</span></button>
       </div>
       <div class="group-foot hidden" id="sat-foot">Receive only: GLYPH can hear them, they do not carry messages. Orbits: CelesTrak. Radio settings: TinyGS.</div>
     </section>
@@ -268,6 +268,11 @@
       <div class="map-stats">
         <div class="k" id="distance-label">Route</div>
         <div class="v" id="distance-display">0.00 km</div>
+      </div>
+      <!-- The satellites on the map (glyph-sats.js). -->
+      <div class="map-stats sat-chip hidden" id="sat-chip" role="status">
+        <div><div class="v" id="sat-chip-name"></div><div class="k" id="sat-chip-text"></div></div>
+        <button class="link-btn" onclick="hideSatMap()">Hide</button>
       </div>
       <!-- The route GLYPH is following, as it reports it (SYS_ROUTE). -->
       <div class="map-stats route-left hidden" id="route-left">
@@ -507,7 +512,7 @@
         </div>
 
         <div class="list-body" id="sd-list">
-          <div class="empty">Tap Refresh to read the card in your GLYPH.</div>
+          <div class="empty">Connect GLYPH, then tap Refresh to see its card.</div>
         </div>
       </div>
     </section>
@@ -605,21 +610,32 @@
             <span>Show me on their map<span class="sub">approximate, a square of about 5 km</span></span></span>
           <span class="switch"><input type="checkbox" id="sw-mtpos" onchange="toggleMtPosition(this)"><span></span></span>
         </label>
+        <label class="row switch-row hidden" id="row-mtnet">
+          <span class="row-label"><i class="sq blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></i>
+            <span>Let public messages travel far<span class="sub">through nodes that have internet</span></span></span>
+          <span class="switch"><input type="checkbox" id="sw-mtnet" onchange="toggleMtNet(this)"><span></span></span>
+        </label>
       </div>
-      <div class="group-foot">Anyone on Meshtastic can see it. Off, only your team knows where you are.</div>
+      <div class="group-foot">Your place: off, only your team knows it. Internet: a Meshtastic node with internet near you can carry your public messages, and a public SOS, to people far away. Team and private messages never go that way.</div>
     </section>
 
     <section class="group needs-link hidden" id="card-medical">
       <div class="group-head"><span>Medical card</span></div>
-      <div class="card">
+      <div class="card action-list" id="med-closed">
+        <button class="action" onclick="openMedical(true)">
+          <span class="ico sq red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+          <span><span id="med-title">Fill it in</span><span class="sub" id="med-summary">shown on GLYPH when the battery runs out</span></span>
+        </button>
+      </div>
+      <div class="card hidden" id="med-open">
         <div class="field med-field"><label for="med-0">Name</label><input type="text" id="med-0" class="text-input" maxlength="24" autocomplete="off"></div>
         <div class="field med-field"><label for="med-1">Blood type</label><input type="text" id="med-1" class="text-input" maxlength="8" placeholder="A+" autocomplete="off"></div>
         <div class="field med-field"><label for="med-2">Allergies</label><input type="text" id="med-2" class="text-input" maxlength="76" placeholder="Penicillin" autocomplete="off"></div>
         <div class="field med-field"><label for="med-3">Conditions and medicines</label><input type="text" id="med-3" class="text-input" maxlength="76" autocomplete="off"></div>
         <div class="field med-field"><label for="med-4">Call in an emergency</label><input type="text" id="med-4" class="text-input" maxlength="32" placeholder="Name and phone number" autocomplete="off"></div>
-        <div class="field"><button class="btn primary" onclick="saveMedical()">Save on GLYPH</button></div>
+        <div class="field"><div class="med-actions"><button class="btn" onclick="openMedical(false)">Close</button><button class="btn primary" id="btn-med-save" onclick="saveMedical()">Save on GLYPH</button></div></div>
       </div>
-      <div class="group-foot">When the battery runs out, GLYPH shows this card, and it stays on the screen with no power. Anyone who finds GLYPH can read it. It is kept only on GLYPH and never goes out by radio.</div>
+      <div class="group-foot hidden" id="med-foot">When the battery runs out, GLYPH shows this card, and it stays on the screen with no power. Anyone who finds GLYPH can read it. It is kept only on GLYPH and never goes out by radio.</div>
     </section>
 
     <section class="group needs-link" id="card-shortcuts">

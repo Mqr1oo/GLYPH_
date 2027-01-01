@@ -1045,8 +1045,15 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
 .sat-now b{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .sat-now span{color:var(--ink-2);font-size:14px}
 .sat-pass.good .row-value{color:var(--accent);font-weight:600}
-.sat-pin{position:relative;width:16px;height:16px}
-.sat-pin i{position:absolute;inset:2px;border-radius:50%;background:#FF9F0A;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
-.sat-pin span{position:absolute;left:20px;top:-1px;white-space:nowrap;font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000}
+.sat-pin{position:relative;width:30px;height:30px}
+.sat-pin i{position:absolute;inset:9px;border-radius:50%;background:#FF9F0A;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.sat-pin.on i{inset:6px;box-shadow:0 0 0 5px rgba(255,159,10,.35),0 1px 4px rgba(0,0,0,.5)}
+.sat-pin.deaf i{background:#8E8E93}
+.sat-pin span{position:absolute;left:28px;top:7px;white-space:nowrap;font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000}
+.map-stats.sat-chip{top:auto;bottom:calc(var(--nav-space) + 12px);left:60px;display:flex;align-items:center;gap:14px;max-width:calc(100% - 140px)}
+.map-stats.sat-chip .v{font-size:16px}
+.map-stats.sat-chip.hidden{display:none}
+.med-actions{display:flex;gap:10px;justify-content:flex-end}
+#card-people .radar{width:min(60%,190px);margin:14px auto 4px}
 .med-field label{display:block;font-size:13px;color:var(--ink-2);margin-bottom:6px}
 .med-field .text-input{width:100%;box-sizing:border-box}

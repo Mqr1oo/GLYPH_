@@ -4815,9 +4815,7 @@ function renderFirmwareState() {
         note = 'The device is up to date.';
     } else if (cmp === 1) {
         cls = 'ahead';
-        note = 'The device is NEWER than the site. If you just compiled, the '
-             + 'binary on the site still needs replacing — anyone flashing from '
-             + 'there gets the old one.';
+        note = 'GLYPH is newer than the published version. Nothing to do.';
     } else {
         note = 'Versions cannot be compared (unexpected format).';
     }

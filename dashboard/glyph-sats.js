@@ -23,7 +23,7 @@ let satFetchedAt = 0;
 let satChosen = 0;
 let satHeardLog = [];
 let satPassCache = {};              // id -> {key, passes}
-let satMarker = null, satTrack = null;
+let satTrack = null;
 let satSentKey = '';
 
 try {
@@ -237,7 +237,7 @@ function renderSatellites() {
     document.getElementById('sat-age').textContent = satFetchedAt ? 'Orbits from ' + agoText(Date.now() - satFetchedAt).replace('now', 'just now') : '';
     document.getElementById('sat-name').textContent = s.name;
     document.getElementById('sat-place').textContent = satKnownPlace() ? '' : place ? 'now: the middle of Romania' : 'needed for the times';
-    if (e) drawSatOnMap(s, e, now);
+    drawSatsOnMap(now);
     if (!e || !place) {
         big.textContent = !e ? 'No orbits yet' : 'Where are you?';
         sub.textContent = !e ? 'They download by themselves when there is internet.' : 'Connect GLYPH outdoors, or use the centre of the map.';
@@ -295,33 +295,81 @@ function toggleSatCard() {
     document.getElementById('sat-toggle').setAttribute('aria-expanded', open);
 }
 
-let satOnMap = false;
+// ------------------------------------------------------------ on the map
+// Every satellite at once; the chosen one with its path and the area that can
+// hear it. A tap on another one chooses it.
+let satOnMap = false, satPins = {}, satArea = null;
+
 function showSatOnMap() {
     satOnMap = true;
     switchTab('tab-map');
     setTimeout(() => {
+        if (!SATELLITES.some(s => satOrbits[s.id])) { showToast('No orbits yet: connect to the internet', 'warning'); refreshSatellites(true); return; }
+        const place = satPlace();
+        if (map) map.setView([20, place ? place.lng : 20], 1);
         renderSatellites();
-        const e = satOrbits[SATELLITES[satChosen].id];
-        if (!e) { showToast('No orbits yet: connect to the internet', 'warning'); refreshSatellites(true); return; }
-        if (map) { const o = satLook(e, Date.now() / 1000, { lat: 0, lng: 0 }); map.setView([Math.max(-45, Math.min(45, o.lat)), o.lng], 1); }
     }, 400);
 }
 
-function drawSatOnMap(s, e, now) {
-    if (!satOnMap || typeof map === 'undefined' || !map) return;
-    const at0 = { lat: 0, lng: 0 };              // only the point below it matters here
-    const o = satLook(e, now, at0), parts = [[]];
-    for (let m = -15; m <= 95; m += 1) {
-        const l = satLook(e, now + m * 60, at0), last = parts[parts.length - 1], prev = last[last.length - 1];
-        if (prev && Math.abs(prev[1] - l.lng) > 180) parts.push([]);
-        parts[parts.length - 1].push([l.lat, l.lng]);
+function hideSatMap() {
+    satOnMap = false;
+    Object.values(satPins).concat(satTrack || [], satArea || []).forEach(l => l.remove());
+    satPins = {};
+    satTrack = satArea = null;
+    document.getElementById('sat-chip').classList.add('hidden');
+}
+
+// A line over the 180th meridian is cut there, or it would cross the map.
+function satSplit(points) {
+    const parts = [[]];
+    points.forEach(p => {
+        const last = parts[parts.length - 1], prev = last[last.length - 1];
+        if (prev && Math.abs(prev[1] - p[1]) > 180) parts.push([]);
+        parts[parts.length - 1].push(p);
+    });
+    return parts;
+}
+
+// The edge of the area where the satellite is above the horizon.
+function satFootprint(e, now) {
+    const s = satPosition(e, now), r = Math.hypot(...s), c = Math.acos(S_RE / r);
+    const la = Math.asin(s[2] / r), lo = Math.atan2(s[1], s[0]), out = [];
+    for (let b = 0; b <= 360; b += 6) {
+        const a = b * SRAD, lat = Math.asin(Math.sin(la) * Math.cos(c) + Math.cos(la) * Math.sin(c) * Math.cos(a));
+        const lng = lo + Math.atan2(Math.sin(a) * Math.sin(c) * Math.cos(la), Math.cos(c) - Math.sin(la) * Math.sin(lat));
+        out.push([lat / SRAD, satWrap(lng + Math.PI) / SRAD - 180]);
     }
-    const icon = L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8],
-        html: `<div class="sat-pin"><i></i><span>${escapeHtml(s.name)}</span></div>` });
-    if (!satMarker) {
-        satMarker = L.marker([o.lat, o.lng], { icon }).addTo(map);
-        satTrack = L.polyline(parts, { color: '#FF9F0A', weight: 2, dashArray: '4 6', interactive: false }).addTo(map);
-    } else { satMarker.setLatLng([o.lat, o.lng]).setIcon(icon); satTrack.setLatLngs(parts); }
+    return out;
+}
+
+function drawSatsOnMap(now) {
+    if (!satOnMap || typeof map === 'undefined' || !map) return;
+    const at0 = { lat: 0, lng: 0 };                     // only the point below matters here
+    SATELLITES.forEach((s, i) => {
+        const e = satOrbits[s.id];
+        if (!e) return;
+        const o = satLook(e, now, at0), on = i === satChosen;
+        const icon = L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
+            html: `<div class="sat-pin${on ? ' on' : ''}${s.mhz < 800 ? ' deaf' : ''}"><i></i><span>${escapeHtml(s.tab)}</span></div>` });
+        if (satPins[s.id]) satPins[s.id].setLatLng([o.lat, o.lng]).setIcon(icon);
+        else satPins[s.id] = L.marker([o.lat, o.lng], { icon, title: s.name }).addTo(map)
+            .on('click', () => { satChosen = i; renderSatellites(); });
+    });
+    const s = SATELLITES[satChosen], e = satOrbits[s.id];
+    if (!e) return;
+    const path = [];
+    for (let m = 0; m <= 95; m++) { const l = satLook(e, now + m * 60, at0); path.push([l.lat, l.lng]); }
+    const track = satSplit(path), area = satSplit(satFootprint(e, now));
+    if (satTrack) { satTrack.setLatLngs(track); satArea.setLatLngs(area); }
+    else {
+        satTrack = L.polyline(track, { color: '#FF9F0A', weight: 2, dashArray: '4 6', interactive: false }).addTo(map);
+        satArea = L.polyline(area, { color: '#FF9F0A', weight: 1.5, opacity: .8, interactive: false }).addTo(map);
+    }
+    const p = satPasses(s)[0];
+    document.getElementById('sat-chip-name').textContent = s.name;
+    document.getElementById('sat-chip-text').textContent = !p ? 'No pass in 3 days' : p.start <= now
+        ? 'Overhead until ' + satClock(p.end) : 'Over you in ' + satWait(p.start - now);
+    document.getElementById('sat-chip').classList.remove('hidden');
 }
 
 setInterval(() => { if (!document.hidden) renderSatellites(); }, 2000);
@@ -330,19 +378,45 @@ window.addEventListener('online', () => refreshSatellites(false));
 setTimeout(() => { renderSatellites(); refreshSatellites(false); }, 1500);
 
 // ------------------------------------------------------------ medical card
+const medSaved = ['', '', '', '', ''];          // as GLYPH has them
+
 function medLine(val) {
     if (val.startsWith('SYS_MED:')) {
-        const input = document.getElementById('med-' + val[8]);
-        if (input && document.activeElement !== input) input.value = val.substring(10);
+        const f = +val[8], input = document.getElementById('med-' + f);
+        medSaved[f] = val.substring(10);
+        if (input && document.activeElement !== input) input.value = medSaved[f];
+        medSummary();
     }
     return true;
 }
 
+function medSummary() {
+    const filled = medSaved.slice(1).some(Boolean);
+    document.getElementById('med-title').textContent = filled ? (medSaved[0] || 'Medical card') + (medSaved[1] ? ' · ' + medSaved[1] : '') : 'Fill it in';
+    document.getElementById('med-summary').textContent = filled ? 'saved on GLYPH, tap to change it' : 'shown on GLYPH when the battery runs out';
+}
+
+// Closed it is one row; what was not saved goes back to what GLYPH has.
+function openMedical(open) {
+    document.getElementById('med-closed').classList.toggle('hidden', open);
+    document.getElementById('med-open').classList.toggle('hidden', !open);
+    document.getElementById('med-foot').classList.toggle('hidden', !open);
+    if (!open) medSaved.forEach((v, f) => { document.getElementById('med-' + f).value = v; });
+}
+
 async function saveMedical() {
-    for (let f = 0; f < 5; f++) {
-        const text = document.getElementById('med-' + f).value.replace(/[\r\n|]+/g, ' ').trim();
-        if (!await sendCmd('CMD_MED:' + f + ':' + text)) return;
-    }
-    await sendCmd('CMD_MEDSHOW');
-    showToast('Saved. It is on GLYPH\'s screen now', 'success');
+    const btn = document.getElementById('btn-med-save');
+    btn.disabled = true;
+    try {
+        if (document.activeElement) document.activeElement.blur();
+        for (let f = 0; f < 5; f++) {
+            const text = document.getElementById('med-' + f).value.replace(/[\r\n|]+/g, ' ').trim();
+            if (!await sendCmd('CMD_MED:' + f + ':' + text)) { showToast('Not saved: GLYPH did not get it', 'error'); return; }
+            medSaved[f] = text;
+        }
+        medSummary();
+        openMedical(false);
+        sendCmd('CMD_MEDSHOW', { quiet: true });
+        showToast('Saved. GLYPH is showing it now', 'success');
+    } finally { btn.disabled = false; }
 }

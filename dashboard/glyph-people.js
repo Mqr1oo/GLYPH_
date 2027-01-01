@@ -17,6 +17,10 @@ function peopleLine(val) {
         document.getElementById('sw-mtpos').checked = val.substring(10) === '1';
         return true;
     }
+    if (val.startsWith('SYS_MTNET:')) {
+        document.getElementById('sw-mtnet').checked = val.substring(10) === '1';
+        return true;
+    }
     if (val === 'SYS_NODES_END') { renderPeople(); return true; }
     if (!val.startsWith('SYS_NODE:')) return false;
     const p = val.substring(9).split('|');
@@ -38,6 +42,7 @@ function peopleCaps() {
     const on = deviceCaps.has('mt');
     document.getElementById('card-people').classList.toggle('hidden', !on);
     document.getElementById('card-mtpos').classList.toggle('hidden', !on);
+    document.getElementById('row-mtnet').classList.toggle('hidden', !deviceCaps.has('mtnet'));
     if (on) setTimeout(() => sendCmd('CMD_NODES', { quiet: true }), 1500);
 }
 
@@ -45,6 +50,12 @@ function toggleMtPosition(input) {
     const on = input.checked;
     input.checked = !on;                        // GLYPH answers with SYS_MTPOS
     sendCmd('CMD_MTPOS:' + (on ? 1 : 0));
+}
+
+function toggleMtNet(input) {
+    const on = input.checked;
+    input.checked = !on;                        // GLYPH answers with SYS_MTNET
+    sendCmd('CMD_MTNET:' + (on ? 1 : 0));
 }
 
 function personWhere(p) {
