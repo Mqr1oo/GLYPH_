@@ -67,7 +67,7 @@ struct GlyphMessage {
 #include "../Arduino/glyph_license_core.h"
 #include "../Arduino/glyph_map_core.h"
 #include "../Arduino/glyph_medical_core.h"
-#include "../Arduino/glyph_orbit_core.h"
+#include "../Arduino/glyph_safety_core.h"
 #include "../Arduino/glyph_sat_core.h"
 #include "mbedtls/base64.h"
 
@@ -775,43 +775,46 @@ static void testMedical() {
     CHECK(MED_MAX[MED_ALLERGY] < 96 && MED_MAX[MED_CONDITION] < 96, "incape in tamponul din firmware");
 }
 
-static void testOrbit() {
-    std::cout << "\nSateliti\n";
-    // KOWSAR 1.5, elementele publicate de CelesTrak pe 2027-01-01. Valorile de
-    // referinta vin din SGP4 (pachetul Python sgp4), nu din codul testat.
-    OrbitElements e = { 1798787352.0816, 97.3834, 78.0557, 0.0014987, 38.7057, 321.5251, 15.24281848, 0.00005138 };
-    CHECK(orbValid(e), "elementele bune sunt primite");
-    static const double REF[][4] = {
-        { 0.0, -4409.832, -5262.791, -0.004 },
-        { 4680.0, -2294.017, -2268.364, -6077.064 },
-        { 27720.0, -2691.106, 4508.382, -4439.063 },
-        { 87120.0, 2519.347, 3696.777, 5210.477 },
-        { 255240.0, -2740.539, -6293.825, 62.583 },
-        { 601560.0, -3125.513, -5515.782, 2621.659 },
-    };
-    for (const auto &r : REF) {
-        double p[3];
-        orbPosition(e, e.epoch + r[0], p);
-        const double d = sqrt(pow(p[0] - r[1], 2) + pow(p[1] - r[2], 2) + pow(p[2] - r[3], 2));
-        CHECK(d < 25.0, "pozitia e la mai putin de 25 km de SGP4");
-    }
-    OrbitPass p;
-    double t = e.epoch;
-    int n = 0;
-    while (t < e.epoch + 86400 && n < 20) {
-        if (!orbNextPass(e, t, 1.5, 45.65, 25.6, 10, p)) { t += 5400; continue; }
-        CHECK(p.start < p.top && p.top < p.end && p.end - p.start < 900, "trecerea are inceput, varf si sfarsit");
-        CHECK(p.maxEl >= 10 && p.maxEl <= 90, "varful e peste prag");
-        CHECK(fabs(orbLook(e, p.start, 45.65, 25.6).el - 10) < 0.5, "incepe exact cand urca peste prag");
-        t = p.end + 60;
-        n++;
-    }
-    CHECK(n >= 2 && n <= 8, "intr-o zi sunt cateva treceri");
-    OrbitPass mid;
-    CHECK(orbNextPass(e, p.top, 1.5, 45.65, 25.6, 10, mid) && fabs(mid.start - p.start) < 2, "o trecere in curs isi pastreaza inceputul");
-    CHECK(orbDoppler(e, p.start, 45.65, 25.6, 863.4e6) > 0 && orbDoppler(e, p.end, 45.65, 25.6, 863.4e6) < 0, "frecventa urca la venire si coboara la plecare");
-    e.n = 1.0;
-    CHECK(!orbValid(e), "o orbita inalta e refuzata");
+static void testSafety() {
+    std::cout << "\nCronometrul de siguranta\n";
+    SafetyTimer s;
+    s.stop();
+    CHECK(!s.pass(1000) && s.phase == SAFE_OFF, "oprit, nu se intampla nimic");
+    s.start(30);
+    CHECK(s.phase == SAFE_RUNNING && s.leftMs == 30u * 60000u, "porneste cu timpul cerut");
+    CHECK(!s.pass(30u * 60000u - 1) && s.phase == SAFE_RUNNING, "nu intreaba mai devreme");
+    CHECK(s.pass(1) && s.phase == SAFE_ASKING && s.leftMs == SAFETY_ASK_MS, "la timp, intreaba daca esti bine");
+    CHECK(!s.pass(SAFETY_ASK_MS - 1) && s.on(), "asteapta tot timpul de raspuns");
+    CHECK(s.pass(1) && s.phase == SAFE_ALARM && !s.on(), "fara raspuns, alarma");
+    CHECK(!s.pass(1000), "alarma vine o singura data");
+    s.start(30);
+    s.pass(4000000000u);
+    CHECK(s.phase == SAFE_ASKING, "un salt mare intreaba intai, nu trimite direct SOS");
+    s.start(0);
+    CHECK(s.phase == SAFE_OFF, "zero minute il opreste");
+    s.start(1000000);
+    CHECK(s.leftMs == SAFETY_MAX_MIN * 60000u, "cel mult 24 de ore");
+}
+
+static void testGroupChannel() {
+    std::cout << "\nGrup privat Meshtastic\n";
+    uint8_t key[32];
+    for (int i = 0; i < 32; i++) key[i] = (uint8_t)(i * 7 + 1);
+    // Valorile vin din biblioteca oficiala Meshtastic (Python).
+    CHECK(mtChannelHash("Brasov", key, 32) == 187, "numarul canalului e cel calculat de Meshtastic");
+    static const uint8_t WANT[] = { 0x6c,0xcb,0xb8,0x6d,0x45,0x22,0x1f,0x9e,0x08,0x6c,0xa8 };
+    uint8_t buf[32];
+    const size_t n = mtBuildData(buf, sizeof(buf), MT_PORT_TEXT, "Salut", 5);
+    CHECK(n == sizeof(WANT), "lungimea e cea a unui mesaj Meshtastic");
+    CHECK(mtCrypt(key, 32, 0x11223344, 0x55667788, buf, n) && memcmp(buf, WANT, n) == 0, "octet cu octet ce ar trimite un aparat Meshtastic");
+    uint8_t other[32];
+    memcpy(other, key, 32);
+    other[31] ^= 1;
+    MtData d;
+    uint8_t wrong[32];
+    memcpy(wrong, buf, n);
+    mtCrypt(other, 32, 0x11223344, 0x55667788, wrong, n);
+    CHECK(!mtParseData(wrong, n, d) || d.len != 5 || memcmp(d.payload, "Salut", 5) != 0, "alta cheie nu citeste mesajul");
 }
 
 int main() {
@@ -830,7 +833,8 @@ int main() {
     testMapCore();
     testSatReport();
     testMedical();
-    testOrbit();
+    testSafety();
+    testGroupChannel();
 
     std::cout << "\n----------------------------------------\n";
     if (g_failures == 0) {

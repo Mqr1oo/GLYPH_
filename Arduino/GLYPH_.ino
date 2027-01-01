@@ -38,16 +38,15 @@
 #include <Adafruit_LIS3MDL.h>
 
 #include "glyph_medical_core.h"
-#include "glyph_orbit_core.h"
 #include "glyph_types.h"
-#include "glyph_worldmap.h"
+#include "glyph_safety_core.h"
 
 // Data compilarii, ZZ.LL.AA, cu .N pentru a doua compilare din aceeasi zi
 // (03.10.26.2). SCHIMB-O LA FIECARE BUILD PE CARE IL PUBLICI:
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "01.01.27.3"; 
+const String OS_VERSION = "01.01.27.4"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -195,8 +194,8 @@ RTC_DATA_ATTR PowerMode currentPowerMode = NORMAL_MODE;
 int mainMenuItem = 0;
 // Main menu order. Items are looked up by id, so the order can change
 // without touching the button code.
-enum MainMenuId { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAT, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
-const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAT, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+enum MainMenuId { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAFE, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAFE, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
 const int MAIN_MENU_COUNT = sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]); 
 int menuSelection = 0; 
 int tempLangSelection = 0; 
@@ -210,7 +209,7 @@ const char* tr_radio[11] = { "MESAGERIE", "MESSENGER", "MENSAJERO", "MESSAGERIE"
 const char* tr_team[11] = { "ECHIPA", "TEAM", "EQUIPO", "EQUIPE", "TEAM", "SQUADRA", "EQUIPE", "DRUZYNA", "TEAM", "TAKIM", "TUAN DUI" };
 const char* tr_power[11] = { "MOD SISTEM", "SYSTEM MODE", "SISTEMA", "SYSTEME", "SYSTEM", "SISTEMA", "SISTEMA", "SYSTEM", "SYSTEEM", "SISTEM", "XI TONG" };
 const char* tr_people[11] = { "OAMENI", "PEOPLE", "GENTE", "CONTACTS", "LEUTE", "PERSONE", "PESSOAS", "LUDZIE", "MENSEN", "KISILER", "REN" };
-const char* tr_sat[11] = { "SATELITI", "SATELLITES", "SATELITES", "SATELLITES", "SATELLITEN", "SATELLITI", "SATELITES", "SATELITY", "SATELLIETEN", "UYDULAR", "WEI XING" };
+const char* tr_safe[11] = { "SIGURANTA", "SAFETY TIMER", "SEGURIDAD", "SECURITE", "SICHERHEIT", "SICUREZZA", "SEGURANCA", "ALARM CZASOWY", "VEILIGHEID", "GUVENLIK", "AN QUAN" };
 const char* tr_med[11] = { "FISA MEDICALA", "MEDICAL CARD", "FICHA MEDICA", "FICHE MEDICALE", "NOTFALLKARTE", "SCHEDA MEDICA", "FICHA MEDICA", "KARTA MEDYCZNA", "MEDISCHE KAART", "SAGLIK KARTI", "YI LIAO KA" };
 const char* tr_phone[11] = { "TELEFON", "PHONE", "TELEFONO", "TELEPHONE", "TELEFON", "TELEFONO", "TELEFONE", "TELEFON", "TELEFOON", "TELEFON", "SHOU JI" };
 const char* tr_pair_code[11] = { "COD ASOCIERE", "PAIRING CODE", "CODIGO VINCULO", "CODE APPAIRAGE", "KOPPLUNGSCODE", "CODICE ABBIN.", "CODIGO PAREAR", "KOD PAROWANIA", "KOPPELCODE", "ESLESME KODU", "PEI DUI MA" };
@@ -437,18 +436,24 @@ void mtSetNet(bool on);
 bool medicalFilled();
 bool handleMedicalCommand(const String &cmd);
 void renderMedical();
-void satBegin();
-bool satListening();
-void satStop();
-void satYield(uint32_t ms);
-int  satDue();
-bool satAutoOn();
-void satToggleAuto(bool on);
-String satMenuState();
-bool handleSatCommand(const String &cmd);
-void handleSatButtons(bool pA, bool pB, bool pC);
-void renderSatellites();
-void serviceSatellites();
+void groupBegin();
+bool groupOn();
+bool groupMode();
+String groupName();
+int  chatMode();
+void setChatMode(int mode);
+void sendChatMode();
+bool handleGroupCommand(const String &cmd);
+uint8_t mtPublicHash();
+void mtIntroduceToGroup();
+void safetyBegin();
+bool safetyOn();
+bool serviceSafety();
+void safetyBatteryLow();
+bool handleSafetyCommand(const String &cmd);
+String safetyMenuState();
+void renderSafety();
+void handleSafetyButtons(bool pA, bool pB, bool pC);
 int  peopleCount();
 void renderPeople();
 void handlePeopleButtons(bool pA, bool pB, bool pC);
@@ -528,7 +533,8 @@ void setup() {
 
     prefs.begin("glyph_os", false); 
     mtBegin();              // reads its settings, so after prefs.begin()
-    satBegin();
+    groupBegin();
+    safetyBegin();
 
     if (qwiic_ok) {
         // The buttons: the GLYPH carrier board's PCF8574, or the Modulino.
@@ -740,7 +746,7 @@ void loop() {
 
     mtPoll();
     serviceMt();
-    serviceSatellites();
+    serviceSafety();
     confirmFirmware();
 
     if (promptNeedsResend && deviceConnected && !introMode) {

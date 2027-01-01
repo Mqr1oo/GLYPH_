@@ -267,8 +267,8 @@ void evaluateSleep() {
             }
 
             if (usbHostPresent()) wakeUpTriggered = true;
-            const bool satPass = satDue() >= 0;        // a pass to listen to begins
-            if (satPass) wakeUpTriggered = true;
+            const bool asking = serviceSafety();       // "are you OK?"
+            if (asking) wakeUpTriggered = true;
 
             // Public chatter is kept for later; it does not light up the
             // screen. Full speed only while there is a packet to handle.
@@ -296,7 +296,7 @@ void evaluateSleep() {
             }
 
             if (wakeUpTriggered) {
-                currentState = mtAttention ? PAGE_LORA : satPass && !keepPage ? PAGE_SAT : keepPage ? PAGE_READER : PAGE_MENU_MAIN;
+                currentState = asking ? PAGE_SAFETY : mtAttention ? PAGE_LORA : keepPage ? PAGE_READER : PAGE_MENU_MAIN;
                 sessionActivityTime = millis();
                 break; 
             }

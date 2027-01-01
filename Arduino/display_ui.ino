@@ -548,7 +548,7 @@ void renderClock() {
 
 void renderLoRa() {
     unreadMsgs = 0;   // read now
-    drawHeader(secureMode ? tr_secure_rx[currentLang] : tr_public_rx[currentLang], false);
+    drawHeader(groupMode() ? mtScreenText(groupName()) : String(secureMode ? tr_secure_rx[currentLang] : tr_public_rx[currentLang]), false);
     int scrW = display.width();
     int scrH = GLASS_H;
     int rightPanelW = 30;
@@ -596,7 +596,7 @@ void renderLoRa() {
     drawSidebarBtn(cx, 30, "A", "EXT");
     drawSidebarBtn(cx, 58, "B", "WRT");
     drawSidebarBtn(cx, 86, "C", "MOD");
-    drawSidebarBtn(cx, 110, "MOD:", secureMode ? "SEC" : "PUB");
+    drawSidebarBtn(cx, 110, "MOD:", groupMode() ? "GRP" : secureMode ? "SEC" : "PUB");
 }
 
 void renderMenuTeam() {
@@ -782,11 +782,10 @@ static void drawMenuIcon(MainMenuId id, int x, int y, int size, uint16_t c) {
             line(2.5f, 3, 1.2f, 5.5f); line(1.2f, 5.5f, 2.5f, 8);
             line(13.5f, 3, 14.8f, 5.5f); line(14.8f, 5.5f, 13.5f, 8);
             break;
-        case MI_SAT:      // a satellite: body, two panels, a dish
-            rrect(6, 6, 4, 4, 0.5f);
-            rrect(0.5f, 6.5f, 4, 3, 0.3f); rrect(11.5f, 6.5f, 4, 3, 0.3f);
-            line(4.5f, 8, 6, 8); line(10, 8, 11.5f, 8);
-            line(8, 10, 8, 12); line(5.5f, 14, 8, 12); line(8, 12, 10.5f, 14);
+        case MI_SAFE:     // a shield with a tick
+            line(8, 1, 14, 3.5f); line(14, 3.5f, 14, 8); line(14, 8, 8, 15);
+            line(8, 15, 2, 8); line(2, 8, 2, 3.5f); line(2, 3.5f, 8, 1);
+            line(5, 7.5f, 7.3f, 10); line(7.3f, 10, 11, 5);
             break;
         case MI_MED:      // a cross
             line(6, 1.5f, 10, 1.5f); line(10, 1.5f, 10, 6); line(10, 6, 14.5f, 6); line(14.5f, 6, 14.5f, 10);
@@ -813,10 +812,10 @@ static String menuItemState(MainMenuId id) {
             return (hasGpsFix || simActive) ? "GPS FIX" : "NO FIX";
         case MI_RADIO:
             if (unreadMsgs > 0) return String(unreadMsgs) + " NEW";
-            return secureMode ? "TEAM" : "PUBLIC";
+            return groupMode() ? mtScreenText(groupName()) : String(secureMode ? "TEAM" : "PUBLIC");
         case MI_CLOCK: return formatLocalTime();
         case MI_PEOPLE: return String(peopleCount()) + " HEARD";
-        case MI_SAT:   return satMenuState();
+        case MI_SAFE:  return safetyMenuState();
         case MI_MED:   return medicalFilled() ? "READY" : "EMPTY";
         case MI_TEAM:  return myTeam;
         case MI_POWER: {
@@ -857,7 +856,7 @@ void renderMenuMain() {
             case MI_PHONE: titles[i] = tr_phone[currentLang]; break;
             case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
             case MI_PEOPLE: titles[i] = tr_people[currentLang]; break;
-            case MI_SAT:   titles[i] = tr_sat[currentLang]; break;
+            case MI_SAFE:  titles[i] = tr_safe[currentLang]; break;
             case MI_MED:   titles[i] = tr_med[currentLang]; break;
             case MI_UTC:   titles[i] = tr_set_utc[currentLang]; break;
             default:       titles[i] = ""; break;
@@ -1255,7 +1254,7 @@ void updateUI() {
         case PAGE_MENU_PHONE: renderMenuPhone(); break;
         case PAGE_LOCKED: renderLocked(); break;
         case PAGE_MEDICAL: renderMedical(); break;
-        case PAGE_SAT: renderSatellites(); break;
+        case PAGE_SAFETY: renderSafety(); break;
         case PAGE_PEOPLE: renderPeople(); break;
         default: break;
     }

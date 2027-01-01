@@ -26,10 +26,10 @@ No SIM card, no mobile signal, no servers.
   teammate.
 - **SOS**: a repeating distress broadcast that keeps going until it is
   cancelled, from the device or from the phone.
-- **Satellites**: where the LoRa satellites that TinyGS follows are, in the
-  sky and on a world map, and when they pass. GLYPH can listen by itself to
-  the ones in the 868 MHz band. Receive only. The app downloads the orbits
-  when it has internet; GLYPH then works alone.
+- **Private group**: a standard Meshtastic channel with its own key. The app
+  shows a QR code; friends join with any Meshtastic device.
+- **Safety timer**: say when you will be back. If the time passes and you do
+  not answer, GLYPH sends an SOS by itself.
 - **Medical card**: blood type, allergies, whom to call. It is the last thing
   GLYPH draws when the battery runs out, and e-paper keeps it with no power.
 - **Tracks and routes**: records to the SD card as KML. Draw or calculate a

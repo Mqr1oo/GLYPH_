@@ -31,7 +31,7 @@ enum SystemState {
     STANDBY_MODE,
     PAGE_LOCKED,         // not activated yet (glyph_license.ino)
     PAGE_MEDICAL,        // the medical card (glyph_medical.ino)
-    PAGE_SAT,            // satellites (glyph_satellite.ino)
+    PAGE_SAFETY,         // the safety timer (glyph_safety.ino)
     PAGE_PEOPLE          // people on Meshtastic (glyph_people.ino)
 };
 
@@ -93,14 +93,6 @@ struct MtNode {
     bool     hasShared = false;
     uint8_t  shared[32];                // derived from user.key on first use
     MtUser   user;
-};
-
-// A satellite GLYPH follows (glyph_satellite.ino).
-struct SatSlot {
-    char          name[18];
-    float         mhz, bw;
-    uint8_t       sf, cr, sync;
-    OrbitElements el;
 };
 
 // Packets waiting for their moment: this GLYPH's own and the relays.

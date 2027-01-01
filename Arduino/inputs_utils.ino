@@ -63,10 +63,7 @@ bool processVirtualCommand(String cmd) {
 
     if (cmd.startsWith("CMD_SEC:")) {
         String state = cmd.substring(8);
-        secureMode = (state == "ON");
-        requestUIUpdate = true;
-        fullRefreshNeeded = false;
-        notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0");
+        setChatMode(state == "ON" ? 1 : 0);
         return true;
     }
 
@@ -114,14 +111,14 @@ bool processVirtualCommand(String cmd) {
 
     if (cmd.startsWith("CMD_MTNET:"))  { mtSetNet(cmd.substring(10) == "1");           return true; }
     if (cmd.startsWith("CMD_MTPOS:"))  { mtSetShare(cmd.substring(10) == "1");         return true; }
-    if (handleMedicalCommand(cmd) || handleSatCommand(cmd)) return true;
+    if (handleMedicalCommand(cmd) || handleGroupCommand(cmd) || handleSafetyCommand(cmd)) return true;
     if (cmd == "CMD_NODES")          { mtSendNodes();                                return true; }
 
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
 
     if (cmd == "CMD_STATE") {
         sendLicenseState(); delay(BLE_NOTIFY_GAP_MS);
-        notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0"); delay(BLE_NOTIFY_GAP_MS);
+        sendChatMode(); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_TEAMNAME:" + myTeam);            delay(BLE_NOTIFY_GAP_MS);
         notifyPhone("SYS_PWR:" + String((int)currentPowerMode)); delay(BLE_NOTIFY_GAP_MS);
         notifyPhone(sdDetected ? "SYS_SD:1" : "SYS_SD:0"); delay(BLE_NOTIFY_GAP_MS);
@@ -153,7 +150,7 @@ bool processVirtualCommand(String cmd) {
         // no repeater mode to offer.
         // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
         // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|sat|mtnet"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|mtnet|grp|safe"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -212,7 +209,7 @@ bool processVirtualCommand(String cmd) {
             else if (c == '4') currentState = PAGE_MENU_TEAM;
             else if (c == '5') currentState = PAGE_MENU_POWER;
             else if (c == '6') currentState = PAGE_MENU_LANG;
-            else if (c == '8') currentState = PAGE_SAT;
+            else if (c == '8') currentState = PAGE_SAFETY;
             else if (c == '9') currentState = PAGE_PEOPLE;
             
             fullRefreshNeeded = false; 
@@ -641,8 +638,7 @@ void handleButtons() {
     if ((cB && !pB) || virt_longB) {
         if (virt_longB) {
             bLongPressed = true; 
-            if (currentState == PAGE_SAT) satToggleAuto(!satAutoOn());
-            else if (currentState == PAGE_KEYBOARD && msgDraft.length() > 0) msgDraft.remove(msgDraft.length()-1);
+            if (currentState == PAGE_KEYBOARD && msgDraft.length() > 0) msgDraft.remove(msgDraft.length()-1);
             else if (currentState == PAGE_TEAM_NAME_EDIT && teamDraft.length() > 0) teamDraft.remove(teamDraft.length()-1);
             requestUIUpdate = true; 
             fullRefreshNeeded = false; 
@@ -653,7 +649,6 @@ void handleButtons() {
                 bTimer = millis(); 
                 bLongPressed = false; 
             } else if (millis() - bTimer > BTN_DELETE_HOLD_MS) { 
-                if (!bLongPressed && currentState == PAGE_SAT) { handleSatButtons(false, true, false); satToggleAuto(!satAutoOn()); pingActivity(); }
                 // The press itself already opened a key or typed: take it back.
                 if (!bLongPressed && currentState == PAGE_KEYBOARD) editorUndoPress(msgDraft);
                 if (!bLongPressed && currentState == PAGE_TEAM_NAME_EDIT) editorUndoPress(teamDraft);
@@ -799,7 +794,7 @@ void handleButtons() {
                 case MI_PHONE: currentState = PAGE_MENU_PHONE; phoneMenuRow = 0; phoneForgetArmed = false; break;
                 case MI_LANG:  currentState = PAGE_MENU_LANG; tempLangSelection = currentLang; break;
                 case MI_PEOPLE: currentState = PAGE_PEOPLE; break;
-                case MI_SAT:   currentState = PAGE_SAT; break;
+                case MI_SAFE:  currentState = PAGE_SAFETY; break;
                 case MI_MED:   currentState = PAGE_MEDICAL; break;
                 case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;
             }
@@ -826,7 +821,7 @@ void handleButtons() {
             requestUIUpdate = true;
         }
     }
-    else if (currentState == PAGE_SAT) handleSatButtons(pA, pB, pC);
+    else if (currentState == PAGE_SAFETY) handleSafetyButtons(pA, pB, pC);
     else if (currentState == PAGE_PEOPLE) handlePeopleButtons(pA, pB, pC);
     else if (currentState == PAGE_MEDICAL) {
         if (pA || pB || pC) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = true; requestUIUpdate = true; }
@@ -837,7 +832,7 @@ void handleButtons() {
     else if (currentState == PAGE_LORA) {
         if (pB) { currentState = PAGE_KEYBOARD; draftTo = ""; editorReset(); fullRefreshNeeded = false; requestUIUpdate = true; sendInputPrompt(tr_prompt_msg[currentLang]); }
         if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; }
-        if (pC) { secureMode = !secureMode; notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0"); fullRefreshNeeded = false; requestUIUpdate = true; }
+        if (pC) setChatMode(chatMode() == 1 ? 0 : chatMode() == 0 && groupOn() ? 2 : 1);   // team, public, group
     }
     else if (currentState == PAGE_KEYBOARD) {
         handleTextEditorButtons(pA, pB, pC, bLongPressed, msgDraft, MAX_MESSAGE_LEN);
@@ -947,7 +942,6 @@ void startSosBroadcast() {
         return;
     }
     if (sosRunning) return;
-    satYield(10UL * 60UL * 1000UL);         // the SOS owns the radio
 
     double sLat, sLon;
     getGpsPosition(sLat, sLon);
@@ -1044,10 +1038,14 @@ void serviceSosBroadcast() {
 
     if (sosLastPacket != 0 && millis() - sosLastPacket < SOS_PACKET_GAP_MS) return;
 
-    // The team always gets it. In PUBLIC every other packet is for everyone
-    // with a Meshtastic node in range, position included.
+    // In turns: the team always gets it, so does the private group when there
+    // is one, and in PUBLIC everyone with a Meshtastic node in range too,
+    // position included.
+    int to[3], count = 0;
+    to[count++] = 1;
+    if (groupOn()) to[count++] = 2;
+    if (chatMode() == 0) to[count++] = 0;
     const int turn = sosTurn++;
-    const bool toTeam = secureMode || turn % 2 == 0;
-    if (mtSendSos(sosDisplayMsg, toTeam, turn == 0) == RADIOLIB_ERR_NONE) sosPacketCount++;
+    if (mtSendSos(sosDisplayMsg, to[turn % count], turn == 0) == RADIOLIB_ERR_NONE) sosPacketCount++;
     sosLastPacket = millis();
 }

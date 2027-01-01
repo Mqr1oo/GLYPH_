@@ -157,9 +157,12 @@ static MtTx *mtFreeSlot(bool own) {
     return nullptr;
 }
 
+uint8_t mtPublicHash() { return MT_HASH; }
+
 // Header and body into pkt; returns the length, 0 when it does not fit.
 // ccmKey seals it (a direct message, or the team's); without one it is
-// encrypted for the default channel.
+// encrypted for the private group when that is the channel, else for the
+// default one.
 static size_t mtSeal(uint8_t *pkt, uint32_t to, uint32_t id, const uint8_t *data, size_t len,
                      const uint8_t *ccmKey, uint8_t channel, bool wantAck, uint8_t hops) {
     const size_t total = MT_HEADER_LEN + len + (ccmKey ? MT_PKC_OVERHEAD : 0);
@@ -176,7 +179,8 @@ static size_t mtSeal(uint8_t *pkt, uint32_t to, uint32_t id, const uint8_t *data
         if (!mtSealDirect(ccmKey, mtNum, id, esp_random(), data, len, body)) return 0;
     } else {
         memcpy(body, data, len);
-        if (!mtCrypt(MT_DEFAULT_KEY, sizeof(MT_DEFAULT_KEY), mtNum, id, body, len)) return 0;
+        const bool group = groupOn() && channel == groupHash();
+        if (!mtCrypt(group ? grpKey : MT_DEFAULT_KEY, group ? grpKeyLen : sizeof(MT_DEFAULT_KEY), mtNum, id, body, len)) return 0;
     }
     // Heard back from a relay, it is known as ours.
     mtSeen.remember((uint16_t)mtNum, id, millis());
@@ -213,7 +217,7 @@ MtTx *mtQueueTeam(uint8_t type, const String &body, bool withPosition, uint8_t h
     return t;
 }
 
-static void mtIntroduce(uint32_t to, bool wantResponse) {
+static void mtIntroduce(uint32_t to, bool wantResponse, bool toGroup = false) {
     if (myName.length() == 0) return;       // not set up yet
     mtLoadKey();
     char shortName[5];
@@ -222,8 +226,11 @@ static void mtIntroduce(uint32_t to, bool wantResponse) {
     const size_t n = mtBuildUser(user, sizeof(user), mtNum, myName.c_str(), shortName,
                                  mtHasKey ? mtPub : nullptr);
     const size_t d = mtBuildData(data, sizeof(data), MT_PORT_NODEINFO, user, n, wantResponse, 0, mtNet);
-    if (mtQueueOwn(to, data, d, nullptr, MT_HASH, false, MT_HOPS)) mtIntroLast = millis();
+    if (mtQueueOwn(to, data, d, nullptr, toGroup ? groupHash() : MT_HASH, false, MT_HOPS)) mtIntroLast = millis();
 }
+
+// The group hears our name on its own channel, and answers with theirs.
+void mtIntroduceToGroup() { if (groupOn()) mtIntroduce(MT_BROADCAST, true, true); }
 
 static void mtSendRouting(uint32_t to, uint32_t requestId, uint32_t error, uint8_t hops) {
     uint8_t r[8], data[24];
@@ -354,13 +361,14 @@ bool mtSendText(String text) {
     }
 
     MtTx *t;
-    if (secureMode && !shared) {
+    const bool toGroup = groupMode() && !shared;
+    if (secureMode && !shared && !toGroup) {
         t = mtQueueTeam(MSG_TEXT, myName + ": " + text, true, MT_HOPS);
     } else {
         uint8_t data[MT_MAX_TEXT + 12];
         const size_t d = mtBuildData(data, sizeof(data), MT_PORT_TEXT, text.c_str(), text.length(),
-                                     false, 0, mtNet && !shared);
-        t = mtQueueOwn(to, data, d, shared, shared ? 0 : MT_HASH, true, MT_HOPS);
+                                     false, 0, mtNet && !shared && !toGroup);
+        t = mtQueueOwn(to, data, d, shared, shared ? 0 : toGroup ? groupHash() : MT_HASH, true, MT_HOPS);
     }
     if (!t) { notifyPhone("[SYS] Transmit failed: the radio is busy, try again"); return false; }
     t->text = true;
@@ -392,7 +400,6 @@ static bool mtChannelBusy() {
 }
 
 static int mtTransmit(uint8_t *buf, size_t len) {
-    satStop();                              // never on a satellite's frequency
     radio.standby();
     const int st = radio.transmit(buf, len);
     if (st == RADIOLIB_ERR_NONE) {
@@ -423,12 +430,6 @@ static void mtSendSlot(MtTx &t) {
 // From loop() and standby: at most one packet a pass.
 void serviceMt() {
     if (!mtActive() || sosActive()) return;
-    if (satListening()) {
-        // A satellite has the radio. Our own message takes it back, and keeps
-        // it long enough for the answer.
-        for (const auto &t : mtQueue) if (t.used && !t.relay && mtDue(t.dueAt)) { satYield(45000); break; }
-        if (satListening()) return;
-    }
     mtDuty.tick(millis());
 
     if (mtIntroAt && mtDue(mtIntroAt)) {
@@ -459,17 +460,19 @@ void serviceMt() {
 // One packet of an SOS round, sent at once: to the team, or to everyone with
 // a Meshtastic node. The same packet id through the round, so the mesh
 // carries each of the two once and hears the repeats as repeats.
-static uint32_t mtSosTeamId = 0, mtSosCounter = 0;
+static uint32_t mtSosGroupId = 0, mtSosTeamId = 0, mtSosCounter = 0;
 
-int mtSendSos(const String &text, bool toTeam, bool newRound) {
+// target: 1 the team, 2 the private group, 0 everyone.
+int mtSendSos(const String &text, int target, bool newRound) {
     if (newRound || mtSosId == 0) {
         mtSosId = mtNewId();
         mtSosTeamId = mtNewId();
+        mtSosGroupId = mtNewId();
         mtSosCounter = nextTxCounter();
     }
     uint8_t data[160], pkt[MT_MAX_PACKET];
     size_t n;
-    if (toTeam) {
+    if (target == 1) {
         uint8_t key[32];
         const uint8_t channel = mtTeamKey(key);
         double lat, lon;
@@ -478,8 +481,9 @@ int mtSendSos(const String &text, bool toTeam, bool newRound) {
         n = mtSeal(pkt, MT_BROADCAST, mtSosTeamId, data, n, key, channel, false, MESH_HOPS_SOS);
     } else {
         n = mtBuildData(data, sizeof(data), MT_PORT_TEXT, text.c_str(), mtUtf8Cut(text.c_str(), text.length(), 120),
-                        false, 0, mtNet);
-        n = mtSeal(pkt, MT_BROADCAST, mtSosId, data, n, nullptr, MT_HASH, true, MESH_HOPS_SOS);
+                        false, 0, mtNet && target == 0);
+        n = mtSeal(pkt, MT_BROADCAST, target == 2 ? mtSosGroupId : mtSosId, data, n, nullptr,
+                   target == 2 ? groupHash() : MT_HASH, true, MESH_HOPS_SOS);
     }
     if (n == 0) return -1;
     const int st = mtTransmit(pkt, n);
@@ -543,15 +547,15 @@ void showIncoming(const String &body, bool sos, bool fromTeam) {
     fullRefreshNeeded = false;
 }
 
-static void mtShowText(uint32_t from, const uint8_t *p, size_t len, bool direct) {
+static void mtShowText(uint32_t from, const uint8_t *p, size_t len, bool direct, bool group) {
     String text;
     text.reserve(len);
     for (size_t i = 0; i < len; i++) text += (p[i] < 0x20 || p[i] == 0x7F) ? ' ' : (char)p[i];
     text.trim();
     if (text.length() == 0) return;
-    if (direct) mtAttention = true;
+    if (direct || group) mtAttention = true;
     // Marked, so that nobody can pass for a teammate by taking their name.
-    showIncoming(mtName(from) + (direct ? " (DM): " : " (public): ") + text, false, false);
+    showIncoming(mtName(from) + (direct ? " (DM): " : group ? " (group): " : " (public): ") + text, false, false);
 }
 
 // One of our packets, sent on by another node: it is out in the mesh.
@@ -638,6 +642,7 @@ static bool mtDeliver(const uint8_t *pkt, size_t len, const MtHeader &h) {
     }
 
     const bool direct = h.channel == 0 && mtIsOurs(h);
+    bool group = false;
     if (direct) {
         const uint8_t *shared = mtSharedWith(h.from);
         if (!shared || !mtOpenDirect(shared, h.from, h.id, body, n, plain)) return false;
@@ -645,6 +650,10 @@ static bool mtDeliver(const uint8_t *pkt, size_t len, const MtHeader &h) {
     } else if (h.channel == MT_HASH) {
         memcpy(plain, body, n);
         if (!mtCrypt(MT_DEFAULT_KEY, sizeof(MT_DEFAULT_KEY), h.from, h.id, plain, n)) return false;
+    } else if (groupOn() && h.channel == groupHash()) {
+        memcpy(plain, body, n);
+        if (!mtCrypt(grpKey, grpKeyLen, h.from, h.id, plain, n)) return false;
+        group = true;
     } else {
         return false;                       // someone's private channel
     }
@@ -686,7 +695,7 @@ static bool mtDeliver(const uint8_t *pkt, size_t len, const MtHeader &h) {
             }
         }
     } else if (d.port == MT_PORT_TEXT) {
-        mtShowText(h.from, d.payload, d.len, forUs);
+        mtShowText(h.from, d.payload, d.len, forUs, group);
         // Someone without a name yet: ask once who it is.
         if (node && !node->user.longName[0] && !node->asked && millis() - mtIntroLast > 5000) {
             node->asked = true;
@@ -746,7 +755,7 @@ bool mtWork() {
 
 // From loop() and standby: reads a packet if one came, and listens again.
 void mtPoll() {
-    if (satListening() || !loraListening || !mtActive() || digitalRead(RADIO_DIO1) == LOW) return;
+    if (!loraListening || !mtActive() || digitalRead(RADIO_DIO1) == LOW) return;
     mtReadPacket();
     radioListen();
 }

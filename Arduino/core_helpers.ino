@@ -25,7 +25,6 @@ void applyRadioProfile() {
 // Listening, in every mode but STEALTH. The preamble flag is only for
 // mtChannelBusy(): DIO1 still rises for a whole packet and nothing else.
 void radioListen() {
-    if (satListening()) return;             // glyph_satellite.ino puts the mesh back
     if (!health.radioOk || currentPowerMode == STEALTH_MODE) return;
     radio.standby();
     radio.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
@@ -47,7 +46,6 @@ float bandChannelMHz(float band) {
 // Returns the RadioLib code: a failed radio.begin() is otherwise invisible, the
 // device looks normal and transmits nothing.
 int beginRadio(float freq) {
-    satStop();
     int state = radio.begin(bandChannelMHz(freq));
     // RadioLib powers the TCXO at 1.6 V, which the LilyGO's takes. A radio
     // that does not start then tries 1.8 V (an HT-RA62's TCXO), then no TCXO
@@ -83,7 +81,6 @@ void applyPowerMode(PowerMode mode) {
 
     // The radio is on SPI, not I2C. Out of STEALTH it listens again: it used
     // to stay deaf after boot and after STEALTH until something was sent.
-    if (mode != NORMAL_MODE) satStop();
     if (mode == STEALTH_MODE) {
         // Asleep, not on standby: about 0.6 mA less, and STEALTH sends and
         // hears nothing anyway. The configuration is kept.
@@ -309,6 +306,7 @@ void checkBatteryCutoff() {
 
     if (belowSince == 0) {
         belowSince = millis();
+        safetyBatteryLow();
         return;
     }
 
