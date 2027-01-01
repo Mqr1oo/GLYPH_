@@ -680,6 +680,9 @@ function appendMsg(text, type, opts) {
                 displayName = `[${parsed.prefix}] ${displayName}`;
             }
             div.innerHTML = `<span class="msg-username">${escapeHtml(displayName)}</span>${escapeHtml(parsed.messageText)}`;
+            // Someone on Meshtastic: a tap starts a private answer.
+            const node = (parsed.username || '').match(/^(.+) \((?:public|DM)\)$/);
+            if (node) div.addEventListener('click', () => startDirectMessage(node[1]));
         }
     } else {
         div.className = `msg ${type}`;
@@ -810,6 +813,14 @@ async function sendTextInput() {
     if (await sendMessageText(text)) inp.value = '';
 }
 
+// "/dm Ana ..." goes to that Meshtastic node alone, encrypted with its key.
+function startDirectMessage(name) {
+    const inp = document.getElementById('msg-input');
+    inp.value = '/dm ' + name + ' ';
+    inp.focus();
+    showToast('Private message to ' + name);
+}
+
 async function sendMessageText(text) {
     const id = newMsgId();
     if (await sendCmd(text)) {
@@ -885,7 +896,7 @@ function applySecureState(on) {
     document.getElementById('sec-sec').classList.toggle('active', on);
     document.getElementById('sec-sec').classList.toggle('secure-on', on);
     document.getElementById('btn-send-msg').classList.toggle('secure', on);
-    document.getElementById('msg-input').placeholder = on ? "Secure message…" : "Public message…";
+    document.getElementById('msg-input').placeholder = on ? "Message to your team…" : "Message to everyone on Meshtastic…";
     renderSecureBadge();
     logEvent('mode', on ? 'secure on' : 'secure off');
 }
@@ -3619,9 +3630,9 @@ const GUIDE = [
       b: 'The capsule fills up as the device charges and empties as it drains. A '
        + 'bolt means a cable is in.' },
     { sel: '#sec-badge', pad: 6, t: 'Public or encrypted',
-      b: 'Shows <b>PUBLIC</b> when anyone on the frequency can read you, or a lock '
-       + 'with your team name when messages go out encrypted. Visible from every '
-       + 'screen, so you always know which one you are on.' },
+      b: 'Shows where your messages go. <b>PUBLIC</b>: to everyone with a '
+       + 'Meshtastic radio in range. A lock with your team name: only to your '
+       + 'team, encrypted. You receive both either way.' },
     { sel: '#rec-chip', pad: 6, t: 'Recording',
       b: 'This appears only while GLYPH is recording, and counts the points as they '
        + 'come in. <b>Tap it</b> to jump straight to the map and watch the track draw.' },

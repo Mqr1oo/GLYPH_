@@ -12,12 +12,15 @@ No SIM card, no mobile signal, no servers.
 
 ## What it does
 
-- **Messages over LoRa**: public, or AES-256-GCM encrypted to your team
-  channel. Messages hop through other units (mesh, up to 3 relays), and a
-  message is marked *heard* only once a teammate's unit acknowledges it.
-- **Repeater mode**: left on a ridge or a roof, a GLYPH passes on every
-  message it hears, for any team, SOS included. It relays packets it cannot
-  read untouched (the hop count is in the clear) and never goes to standby.
+- **Meshtastic, always**: every GLYPH is a node on the default Meshtastic
+  channel (LongFast, EU_868 or US). *Public* messages reach everyone there,
+  their messages reach you, and private ones work both ways: tap a message in
+  the app, or type `/dm Name text`. GLYPH introduces itself with your name; it
+  never sends your position in public, except inside an SOS sent in Public.
+- **Team messages**: AES-256 encrypted with the team key, carried by the same
+  mesh, so strangers' Meshtastic nodes extend your range without reading
+  anything. A message is marked *heard* once a teammate's unit acknowledges it.
+- **Relaying**: every GLYPH passes on what it hears, for anyone, in standby too.
 - **Team radar**: every unit's position on the device screen and on the
   phone map. Only messages that decrypt with the team key can place a
   teammate.

@@ -198,7 +198,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>
         </span>
         <b>No messages yet</b>
-        <span>Messages go out over LoRa to every GLYPH in range. No phone signal needed.</span>
+        <span>Messages go out over LoRa to your team, or to everyone on Meshtastic. No phone signal needed.</span>
       </div>
       <div class="chat-empty hidden" id="chat-nohit">Nothing matches that.</div>
     </div>
@@ -207,7 +207,7 @@
     <div class="quick-bar" id="quick-bar"></div>
 
     <div class="input-row">
-      <input type="text" id="msg-input" class="input-box" placeholder="Public message&hellip;">
+      <input type="text" id="msg-input" class="input-box" maxlength="180" placeholder="Message to everyone on Meshtastic&hellip;">
       <button class="btn-send" id="btn-send-msg" onclick="sendTextInput()" aria-label="Send">
         <svg viewBox="0 0 24 24"><path d="M12 4l7 7-1.4 1.4-4.6-4.6V20h-2V7.8l-4.6 4.6L5 11z"/></svg>
       </button>
