@@ -162,26 +162,30 @@
     <!-- Satellites (glyph-sats.js). Works without GLYPH too. -->
     <section class="group" id="card-sats">
       <div class="group-head"><span>Satellites</span><span id="sat-status" role="status"></span></div>
-      <div class="seg seg-card" id="sat-tabs"></div>
-      <div class="card action-list seg-gap">
-        <svg class="radar sat-sky" viewBox="0 0 200 200" role="img" aria-label="The sky above you, north up, with the satellite's path">
-          <circle cx="100" cy="100" r="90"/><circle cx="100" cy="100" r="60"/><circle cx="100" cy="100" r="30"/>
-          <path d="M100 10v180M10 100h180"/>
-          <text x="100" y="5">N</text><text x="197" y="103">E</text><text x="100" y="200">S</text><text x="3" y="103">W</text>
-          <polyline id="sat-arc" points=""/>
-          <circle id="sat-dot" class="hidden" r="6"/>
-        </svg>
-        <div class="sat-now"><b id="sat-big">--</b><span id="sat-sub"></span></div>
-        <div id="sat-passes"></div>
-        <button class="action hidden" id="btn-sat-place" onclick="useMapAsPlace()"><span>Use the centre of the map as my place</span></button>
+      <div class="card action-list">
+        <button class="sat-row" id="sat-toggle" aria-expanded="false" aria-controls="sat-more" onclick="toggleSatCard()">
+          <svg class="radar sat-sky" viewBox="0 0 200 200" aria-hidden="true">
+            <circle cx="100" cy="100" r="90"/><circle cx="100" cy="100" r="45"/>
+            <path d="M100 10v180M10 100h180"/>
+            <text x="100" y="5">N</text><text x="197" y="103">E</text><text x="100" y="200">S</text><text x="3" y="103">W</text>
+            <polyline id="sat-arc" points=""/>
+            <circle id="sat-dot" class="hidden" r="6"/>
+          </svg>
+          <span class="sat-now"><span id="sat-name"></span><b id="sat-big">--</b><span id="sat-sub"></span></span>
+        </button>
+        <div id="sat-more" class="hidden">
+          <div class="seg seg-card" id="sat-tabs"></div>
+          <div id="sat-passes"></div>
+          <label class="row switch-row hidden" id="row-satauto">
+            <span class="row-label"><span>Listen by itself<span class="sub">during good passes the mesh pauses for a few minutes</span></span></span>
+            <span class="switch"><input type="checkbox" id="sw-satauto" onchange="toggleSatAuto(this)"><span></span></span>
+          </label>
+          <button class="action" onclick="useMapAsPlace()"><span>Use the centre of the map as my place<span class="sub" id="sat-place"></span></span></button>
+          <button class="action" onclick="refreshSatellites(true)"><span>Update the orbits<span class="sub" id="sat-age"></span></span></button>
+        </div>
         <button class="action" onclick="showSatOnMap()"><span>Show on the map</span></button>
-        <button class="action" onclick="refreshSatellites(true)"><span>Update the orbits<span class="sub" id="sat-age"></span></span></button>
-        <label class="row switch-row hidden" id="row-satauto">
-          <span class="row-label"><span>Listen by itself<span class="sub">during good passes the mesh pauses for a few minutes</span></span></span>
-          <span class="switch"><input type="checkbox" id="sw-satauto" onchange="toggleSatAuto(this)"><span></span></span>
-        </label>
       </div>
-      <div class="group-foot">Receive only. The middle of the circle is straight up, the rim is the horizon. Orbits: CelesTrak. Radio settings: TinyGS.</div>
+      <div class="group-foot hidden" id="sat-foot">Receive only: GLYPH can hear them, they do not carry messages. Orbits: CelesTrak. Radio settings: TinyGS.</div>
     </section>
 
     <section class="group">

@@ -104,9 +104,16 @@ function satFindPasses(e, from, days, place) {
 }
 
 // ------------------------------------------------------------ where, when
-function satPlace() {
+// The real place when one is known. Until then the middle of Romania for a
+// phone on Romanian time: right to a minute or two, and said so on the card.
+function satKnownPlace() {
     if (lastDeviceFix) return lastDeviceFix;
     try { return JSON.parse(localStorage.getItem('glyph_sat_place')); } catch (e) { return null; }
+}
+function satPlace() {
+    const p = satKnownPlace();
+    if (p) return p;
+    return Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Bucharest' ? { lat: 45.94, lng: 24.97 } : null;
 }
 
 function satPasses(s) {
@@ -152,7 +159,7 @@ async function sendSatellites() {
     const list = SATELLITES.filter(s => satOrbits[s.id]);
     if (!list.length) return;
     const key = list.map(s => satOrbits[s.id].epoch).join();
-    const place = satPlace();
+    const place = satKnownPlace();             // never a guess on GLYPH
     if (place) await sendCmd('CMD_SATPOS:' + place.lat.toFixed(4) + '|' + place.lng.toFixed(4), { quiet: true });
     if (key !== satSentKey) {
         await sendCmd('CMD_SATCLR', { quiet: true });
@@ -228,7 +235,9 @@ function renderSatellites() {
     arc.setAttribute('points', '');
     dot.classList.add('hidden');
     document.getElementById('sat-age').textContent = satFetchedAt ? 'Orbits from ' + agoText(Date.now() - satFetchedAt).replace('now', 'just now') : '';
-    document.getElementById('btn-sat-place').classList.toggle('hidden', !!place);
+    document.getElementById('sat-name').textContent = s.name;
+    document.getElementById('sat-place').textContent = satKnownPlace() ? '' : place ? 'now: the middle of Romania' : 'needed for the times';
+    if (e) drawSatOnMap(s, e, now);
     if (!e || !place) {
         big.textContent = !e ? 'No orbits yet' : 'Where are you?';
         sub.textContent = !e ? 'They download by themselves when there is internet.' : 'Connect GLYPH outdoors, or use the centre of the map.';
@@ -253,10 +262,10 @@ function renderSatellites() {
     }
     const up = p && p.start <= now;
     big.textContent = up ? 'Overhead, ' + Math.round(o.el) + '° up in the ' + satDir(o.az) : p ? 'Rises in ' + satWait(p.start - now) : 'No pass in 3 days';
-    sub.textContent = Math.round(o.km).toLocaleString() + ' km away · ' + s.mhz + ' MHz'
-        + (s.mhz < 800 ? ' · GLYPH follows it, but cannot hear this band' : '');
+    sub.textContent = p ? (up ? 'until ' + satClock(p.end) : satClock(p.start) + ', ' + satDir(p.azIn) + ' to ' + satDir(p.azOut)) + ', up to ' + Math.round(p.max) + '°'
+        : Math.round(o.km).toLocaleString() + ' km away';
     list.textContent = '';
-    passes.slice(0, 6).forEach(q => {
+    passes.slice(0, 4).forEach(q => {
         const d = document.createElement('div');
         d.className = 'row sat-pass' + (q.max >= 40 ? ' good' : '');
         d.innerHTML = `<span class="row-label"><span>${escapeHtml(satDay(q.start))} ${satClock(q.start)}<span class="sub">${satDir(q.azIn)} to ${satDir(q.azOut)}, `
@@ -269,7 +278,6 @@ function renderSatellites() {
         d.innerHTML = `<span class="row-label"><span>Heard ${escapeHtml(h.name)}<span class="sub">${escapeHtml(h.len)} bytes, ${escapeHtml(h.rssi)} dBm, ${agoText(Date.now() - h.at)}</span></span></span>`;
         list.appendChild(d);
     });
-    drawSatOnMap(s, e, now, place);
 }
 
 // Without a GPS fix the middle of the map stands for where we are.
@@ -281,22 +289,30 @@ function useMapAsPlace() {
     sendSatellites();
 }
 
+function toggleSatCard() {
+    const open = document.getElementById('sat-more').classList.toggle('hidden') === false;
+    document.getElementById('sat-foot').classList.toggle('hidden', !open);
+    document.getElementById('sat-toggle').setAttribute('aria-expanded', open);
+}
+
 let satOnMap = false;
 function showSatOnMap() {
     satOnMap = true;
     switchTab('tab-map');
     setTimeout(() => {
         renderSatellites();
-        const e = satOrbits[SATELLITES[satChosen].id], place = satPlace();
-        if (e && place && map) { const o = satLook(e, Date.now() / 1000, place); map.setView([o.lat, o.lng], 3); }
+        const e = satOrbits[SATELLITES[satChosen].id];
+        if (!e) { showToast('No orbits yet: connect to the internet', 'warning'); refreshSatellites(true); return; }
+        if (map) { const o = satLook(e, Date.now() / 1000, { lat: 0, lng: 0 }); map.setView([Math.max(-45, Math.min(45, o.lat)), o.lng], 1); }
     }, 400);
 }
 
-function drawSatOnMap(s, e, now, place) {
+function drawSatOnMap(s, e, now) {
     if (!satOnMap || typeof map === 'undefined' || !map) return;
-    const o = satLook(e, now, place), parts = [[]];
+    const at0 = { lat: 0, lng: 0 };              // only the point below it matters here
+    const o = satLook(e, now, at0), parts = [[]];
     for (let m = -15; m <= 95; m += 1) {
-        const l = satLook(e, now + m * 60, place), last = parts[parts.length - 1], prev = last[last.length - 1];
+        const l = satLook(e, now + m * 60, at0), last = parts[parts.length - 1], prev = last[last.length - 1];
         if (prev && Math.abs(prev[1] - l.lng) > 180) parts.push([]);
         parts[parts.length - 1].push([l.lat, l.lng]);
     }
