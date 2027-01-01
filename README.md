@@ -4,7 +4,7 @@ An off-grid team communicator for the outdoors. An ESP32-S3 handheld with an
 e-ink screen, GPS and a LoRa radio, paired with an Android app on your phone.
 No SIM card, no mobile signal, no servers.
 
-**Firmware flasher:** [glyph.cinevacuceva256.workers.dev](https://glyph.cinevacuceva256.workers.dev/)
+**Firmware flasher:** [mqr1oo.github.io/GLYPH_](https://mqr1oo.github.io/GLYPH_/)
 
 > This is the source. App releases, the guide and photos are at
 > [github.com/Mqr1oo/GLYPH](https://github.com/Mqr1oo/GLYPH).
@@ -54,7 +54,7 @@ No SIM card, no mobile signal, no servers.
 ## Flashing a device
 
 The first flash is done over USB, from the
-[flasher page](https://glyph.cinevacuceva256.workers.dev/flasher/) in desktop
+[flasher page](https://mqr1oo.github.io/GLYPH_/flasher/) in desktop
 Chrome or Edge. After that, the device updates itself over Wi-Fi from the
 app's **Control › Firmware** card.
 

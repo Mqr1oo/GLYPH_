@@ -4582,15 +4582,12 @@ function noteUnknownCommand(name) {
 // from 127.0.0.1, with no flasher folder next to it, and a developer may
 // serve it from localhost; neither is an address GLYPH can download from.
 // Off the site, firmware therefore comes from the site's full address.
-// The site (Cloudflare, tools/build-site.js) holds the flasher and the
+// The site (GitHub Pages, tools/build-site.js) holds the flasher and the
 // published firmware; GLYPH checks a download by its SHA-256, not by the
-// host it came from.
+// host it came from. Activation (glyph-license.js) stays on Cloudflare.
 const SITE_ORIGIN = 'https://glyph.cinevacuceva256.workers.dev';
-const SITE_ROOT   = SITE_ORIGIN + '/';
-function siteUrl(path) {
-    return location.origin === SITE_ORIGIN ? new URL('../' + path, location.href).href
-                                           : SITE_ROOT + path;
-}
+const SITE_ROOT   = 'https://mqr1oo.github.io/GLYPH_/';
+function siteUrl(path) { return SITE_ROOT + path; }
 const FW_APP_URL  = siteUrl('flasher/firmware.app.bin');   // Wi-Fi, ~1,4 MB
 const FW_META_URL = siteUrl('flasher/firmware.json');
 const FLASHER_URL = siteUrl('flasher/');

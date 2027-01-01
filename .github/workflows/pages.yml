@@ -1,0 +1,39 @@
+# The public site: the flasher, the published firmware and the privacy policy,
+# at https://mqr1oo.github.io/GLYPH_/. tools/build-site.js picks the files, the
+# same ones Cloudflare serves. The app reads firmware from here.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ['flasher/**', 'privacy.html', 'dashboard/logo.svg', 'tools/build-site.js', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node tools/build-site.js
+          # Cloudflare's own files; here the front door is a plain redirect.
+          rm -f _site/_redirects _site/_headers
+          echo '<!DOCTYPE html><meta charset="utf-8"><title>GLYPH</title><meta http-equiv="refresh" content="0; url=flasher/"><a href="flasher/">GLYPH</a>' > _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
