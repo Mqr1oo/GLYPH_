@@ -142,6 +142,23 @@
       <div class="group-foot">Latitude, longitude &mdash; paste into any map app.</div>
     </section>
 
+    <!-- People on Meshtastic (glyph-people.js), firmware 01.01.27 and later. -->
+    <section class="group needs-link hidden" id="card-people">
+      <div class="group-head"><span>People nearby</span><span id="people-count"></span></div>
+      <div class="card action-list">
+        <svg class="radar" viewBox="0 0 200 200" role="img" aria-label="Radar of the people heard on Meshtastic, north up">
+          <circle cx="100" cy="100" r="90"/><circle cx="100" cy="100" r="67"/><circle cx="100" cy="100" r="45"/>
+          <path d="M100 10v180M10 100h180"/>
+          <g class="sweep"><path d="M100 100 100 10A90 90 0 0 1 163.6 36.4z"/></g>
+          <text class="north" x="100" y="5">N</text>
+          <circle class="me" cx="100" cy="100" r="5"/>
+          <g id="people-dots"></g>
+        </svg>
+        <div id="people-list"></div>
+      </div>
+      <div class="group-foot">Everyone GLYPH hears on Meshtastic. Tap a name to write in private. A hollow dot has not shared a place.</div>
+    </section>
+
     <section class="group">
       <div class="group-head"><span>Device</span></div>
       <div class="card rows">
@@ -549,6 +566,18 @@
       </div>
       <div class="group-foot">Eco checks GPS every 10 s and turns Bluetooth off. Stealth stops the radio.
         In Normal and Eco, GLYPH passes on every message it hears, for any team.</div>
+    </section>
+
+    <section class="group needs-link hidden" id="card-mtpos">
+      <div class="group-head"><span>Meshtastic</span></div>
+      <div class="card rows">
+        <label class="row switch-row">
+          <span class="row-label"><i class="sq green"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></i>
+            <span>Show me on their map<span class="sub">approximate, a square of about 5 km</span></span></span>
+          <span class="switch"><input type="checkbox" id="sw-mtpos" onchange="toggleMtPosition(this)"><span></span></span>
+        </label>
+      </div>
+      <div class="group-foot">Anyone on Meshtastic can see it. Off, only your team knows where you are.</div>
     </section>
 
     <section class="group needs-link" id="card-shortcuts">
@@ -999,6 +1028,7 @@
 <script src="glyph-books.js"></script>
 <script src="glyph-terrain.js"></script>
 <script src="glyph-device.js"></script>
+<script src="glyph-people.js"></script>
 <script src="glyph-license.js"></script>
 </body>
 </html>

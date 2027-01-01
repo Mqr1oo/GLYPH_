@@ -1007,3 +1007,27 @@ body.sos-on .tab-pane:not(.flush){padding-bottom:calc(var(--nav-space) + 90px)}
   background:rgba(255,255,255,.08);color:var(--ink-2);display:grid;place-items:center}
 .route-stop svg{width:16px;height:16px}
 .route-stop:active{background:rgba(255,69,58,.25);color:#FF453A}
+
+/* ---------- people on Meshtastic ---------- */
+.radar{display:block;width:min(100%,300px);margin:16px auto 8px;overflow:visible}
+.radar > circle{fill:none;stroke:var(--line);stroke-width:.8}
+.radar > path{stroke:var(--line-soft);stroke-width:.8}
+.radar .me{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.radar text{fill:var(--ink-2);font-size:9px;font-weight:600;text-anchor:middle}
+.radar .sweep{fill:var(--ok-dim);transform-origin:100px 100px;animation:radar 6s linear infinite}
+.pdot circle{fill:var(--ok);stroke:var(--surface);stroke-width:1.5}
+.pdot.guess circle{fill:var(--surface);stroke:var(--ok)}
+.pdot.old{opacity:.4}
+@keyframes radar{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.radar .sweep{animation:none}}
+#people-list .action > span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.people-empty{padding:4px 20px 18px;color:var(--ink-2);font-size:15px;text-align:center}
+.bars{flex:none;width:29px;height:20px;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+.bars i{width:4px;border-radius:1px;background:var(--fill-2)}
+.bars i:nth-child(1){height:6px}.bars i:nth-child(2){height:10px}
+.bars i:nth-child(3){height:15px}.bars i:nth-child(4){height:20px}
+.bars.b1 i:nth-child(-n+1),.bars.b2 i:nth-child(-n+2),.bars.b3 i:nth-child(-n+3),.bars.b4 i{background:var(--ok)}
+.person-pin{display:flex;flex-direction:column;align-items:center}
+.person-pin i{width:12px;height:12px;border-radius:50%;background:#30D158;border:2px solid #0B0C0E}
+.person-pin span{margin-top:2px;font:600 10px system-ui;color:#30D158;text-shadow:0 1px 3px #000;white-space:nowrap}
+.person-pin.old{opacity:.5}

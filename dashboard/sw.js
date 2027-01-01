@@ -24,6 +24,7 @@ const ASSETS = [
   './glyph-books.js',
   './glyph-terrain.js',
   './glyph-device.js',
+  './glyph-people.js',
   './glyph-license.js',
   './books/index.json',   // the books it lists are added at install, see below
 
