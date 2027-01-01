@@ -647,68 +647,13 @@ void renderMenuTeam() {
     drawSidebarBtn(cx, 75, "B", "EDIT");
 }
 
-void renderTextEditor(const char* title, const String& draft,
-                      const char* saveLabel, bool shrinkLongText) {
-    drawHeader(title, false);
-    int scrW = display.width();
-    int scrH = GLASS_H;
-    int rightPanelW = 30;
-    int contentW = scrW - rightPanelW;
-    int cx = contentW + rightPanelW / 2;
-
-    display.drawLine(contentW, 20, contentW, scrH, GxEPD_BLACK);
-    display.drawRoundRect(6, 26, contentW - 12, 24, 4, GxEPD_BLACK);
-    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-
-    if (shrinkLongText && draft.length() > 15) u8g2Fonts.setFont(u8g2_font_5x7_tf);
-    else u8g2Fonts.setFont(u8g2_font_helvB10_tf);
-
-    u8g2Fonts.setCursor(10, 42);
-    u8g2Fonts.print((draft + "_").c_str());
-
-    u8g2Fonts.setFont(u8g2_font_helvB12_tf);
-    int boxSize = 22, spacing = 28, centerY = 62;
-    for (int i = -2; i <= 2; i++) {
-        int idx = (kbCursor + i + (int)strlen(kbChars)) % (int)strlen(kbChars);
-        int boxX = (contentW / 2) + (i * spacing) - (boxSize / 2);
-        char str[2] = { kbChars[idx], '\0' };
-        int charW = u8g2Fonts.getUTF8Width(str);
-        int charX = boxX + (boxSize - charW) / 2;
-        int charY = centerY + 16;
-        if (i == 0) {
-            display.fillRoundRect(boxX, centerY, boxSize, boxSize, 4, GxEPD_BLACK);
-            u8g2Fonts.setForegroundColor(GxEPD_WHITE);
-            u8g2Fonts.setBackgroundColor(GxEPD_BLACK);
-        } else {
-            u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-            u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-            display.drawRoundRect(boxX, centerY, boxSize, boxSize, 4, GxEPD_BLACK);
-        }
-        u8g2Fonts.setCursor(charX, charY);
-        u8g2Fonts.print(str);
-    }
-
-    u8g2Fonts.setFont(u8g2_font_5x7_tf);
-    u8g2Fonts.setForegroundColor(GxEPD_BLACK);
-    u8g2Fonts.setBackgroundColor(GxEPD_WHITE);
-    int mw2 = u8g2Fonts.getUTF8Width(tr_use_phone[currentLang]);
-    u8g2Fonts.setCursor((contentW - mw2) / 2, 100);
-    u8g2Fonts.print(tr_use_phone[currentLang]);
-
-    drawSidebarBtn(cx, 30, "A/C", "MOV");
-    drawSidebarBtn(cx, 50, "B", "ADD");
-    drawSidebarBtn(cx, 70, "hB", "DEL");
-    drawSidebarBtn(cx, 90, "hC", saveLabel);
-    drawSidebarBtn(cx, 110, "hA", "EXT");
-}
-
 void renderKeyboard() {
-    renderTextEditor(tr_compose[currentLang], msgDraft, "SND", true);
+    const String to = draftToName();
+    renderTextEditor(to.length() ? to.c_str() : tr_compose[currentLang], msgDraft, "SND");
 }
 
 void renderTeamNameEdit() {
-    renderTextEditor(tr_team_name[currentLang], teamDraft, "SAV", false);
+    renderTextEditor(tr_team_name[currentLang], teamDraft, "SAV");
 }
 
 void renderMenuLang(bool initMode = false) {
@@ -830,6 +775,24 @@ static void drawMenuIcon(MainMenuId id, int x, int y, int size, uint16_t c) {
             line(1, 8, 15, 8);
             rrect(5, 1, 6, 14, 3);
             break;
+        case MI_PEOPLE:   // one person between radio waves
+            circle(8, 5.5f, 2.4f);
+            display.drawCircleHelper(X(8), Y(14.5f), max(2, (int)lroundf(3.8f * size / 16.0f)), 0x1 | 0x2, c);
+            line(4.2f, 14.5f, 11.8f, 14.5f);
+            line(2.5f, 3, 1.2f, 5.5f); line(1.2f, 5.5f, 2.5f, 8);
+            line(13.5f, 3, 14.8f, 5.5f); line(14.8f, 5.5f, 13.5f, 8);
+            break;
+        case MI_SAT:      // a satellite: body, two panels, a dish
+            rrect(6, 6, 4, 4, 0.5f);
+            rrect(0.5f, 6.5f, 4, 3, 0.3f); rrect(11.5f, 6.5f, 4, 3, 0.3f);
+            line(4.5f, 8, 6, 8); line(10, 8, 11.5f, 8);
+            line(8, 10, 8, 12); line(5.5f, 14, 8, 12); line(8, 12, 10.5f, 14);
+            break;
+        case MI_MED:      // a cross
+            line(6, 1.5f, 10, 1.5f); line(10, 1.5f, 10, 6); line(10, 6, 14.5f, 6); line(14.5f, 6, 14.5f, 10);
+            line(14.5f, 10, 10, 10); line(10, 10, 10, 14.5f); line(10, 14.5f, 6, 14.5f); line(6, 14.5f, 6, 10);
+            line(6, 10, 1.5f, 10); line(1.5f, 10, 1.5f, 6); line(1.5f, 6, 6, 6); line(6, 6, 6, 1.5f);
+            break;
         case MI_UTC:      // a clock going round the world
             circle(8, 8, 7);
             line(8, 8, 8, 4); line(8, 8, 11, 8);
@@ -852,6 +815,9 @@ static String menuItemState(MainMenuId id) {
             if (unreadMsgs > 0) return String(unreadMsgs) + " NEW";
             return secureMode ? "TEAM" : "PUBLIC";
         case MI_CLOCK: return formatLocalTime();
+        case MI_PEOPLE: return String(peopleCount()) + " HEARD";
+        case MI_SAT:   return satMenuState();
+        case MI_MED:   return medicalFilled() ? "READY" : "EMPTY";
         case MI_TEAM:  return myTeam;
         case MI_POWER: {
             const char *m[] = { "NORMAL", "ECO", "STEALTH" };
@@ -890,6 +856,9 @@ void renderMenuMain() {
             case MI_POWER: titles[i] = tr_power[currentLang]; break;
             case MI_PHONE: titles[i] = tr_phone[currentLang]; break;
             case MI_LANG:  titles[i] = tr_lang[currentLang]; break;
+            case MI_PEOPLE: titles[i] = tr_people[currentLang]; break;
+            case MI_SAT:   titles[i] = tr_sat[currentLang]; break;
+            case MI_MED:   titles[i] = tr_med[currentLang]; break;
             case MI_UTC:   titles[i] = tr_set_utc[currentLang]; break;
             default:       titles[i] = ""; break;
         }
@@ -961,7 +930,7 @@ void renderMenuMain() {
         u8g2Fonts.print(state);
     }
     // Where it sits: one dot per item, the chosen one filled.
-    const int dots = totalItems, dotGap = 7;
+    const int dots = totalItems, dotGap = min(7, (pw - 8) / max(1, totalItems - 1));
     int dx = px + (pw - (dots - 1) * dotGap) / 2;
     const int dy = py + ph - 9;
     for (int i = 0; i < dots; i++, dx += dotGap) {
@@ -1285,6 +1254,9 @@ void updateUI() {
         case PAGE_READER: renderReader(); break;
         case PAGE_MENU_PHONE: renderMenuPhone(); break;
         case PAGE_LOCKED: renderLocked(); break;
+        case PAGE_MEDICAL: renderMedical(); break;
+        case PAGE_SAT: renderSatellites(); break;
+        case PAGE_PEOPLE: renderPeople(); break;
         default: break;
     }
     drawPairingOverlay();

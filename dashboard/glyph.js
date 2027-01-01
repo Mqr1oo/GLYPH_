@@ -414,6 +414,7 @@ function handleIncomingData(event) {
         // Setup, settings, pairing and trip lines: glyph-device.js.
         if (typeof deviceLine === 'function' && deviceLine(val)) return;
         if (typeof peopleLine === 'function' && peopleLine(val)) return;
+        if (typeof satLine === 'function' && satLine(val)) return;
     }
 
     if (val.startsWith("SYS_TIME:")) { document.getElementById('val-time').innerText = val.split("SYS_TIME:")[1]; return; }
@@ -524,6 +525,7 @@ function handleIncomingData(event) {
     if (val.startsWith("SYS_CAPS:")) {
         deviceCaps = new Set(val.substring(9).split('|').map(s => s.trim()).filter(Boolean));
         if (typeof peopleCaps === 'function') peopleCaps();
+        if (typeof satCaps === 'function') satCaps();
         if (typeof renderBooks === 'function') renderBooks();
         return;
     }

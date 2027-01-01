@@ -66,6 +66,8 @@ struct GlyphMessage {
 #include "../Arduino/glyph_kml_parser.h"
 #include "../Arduino/glyph_license_core.h"
 #include "../Arduino/glyph_map_core.h"
+#include "../Arduino/glyph_medical_core.h"
+#include "../Arduino/glyph_orbit_core.h"
 #include "../Arduino/glyph_sat_core.h"
 #include "mbedtls/base64.h"
 
@@ -753,6 +755,61 @@ static void testSatReport() {
 }
 
 // ---------------------------------------------------------------------------
+static void testMedical() {
+    std::cout << "\nFisa medicala\n";
+    size_t next;
+    CHECK(medLineLength("Penicilina", 32, next) == 10 && next == 10, "textul scurt incape pe un rand");
+    CHECK(medLineLength("Penicilina si nuci", 12, next) == 10 && next == 11, "randul se rupe intre cuvinte");
+    CHECK(medLineLength("Penicilina si", 10, next) == 10 && next == 11, "spatiul de la capat nu trece pe randul urmator");
+    CHECK(medLineLength("Acetilsalicilic", 6, next) == 6 && next == 6, "un cuvant prea lung se taie");
+    // Cel mai lung text permis incape in randurile desenate (32 de caractere, 3 randuri).
+    std::string longest(MED_MAX[MED_ALLERGY], 'x');
+    size_t lines = 0;
+    for (const char *s = longest.c_str(); *s; s += next, lines++) medLineLength(s, 32, next);
+    CHECK(lines <= 3, "cel mai lung text permis incape in trei randuri");
+    CHECK(MED_MAX[MED_CONTACT] <= 32, "contactul incape pe un rand, cu tot cu numar");
+    CHECK(MED_MAX[MED_ALLERGY] < 96 && MED_MAX[MED_CONDITION] < 96, "incape in tamponul din firmware");
+}
+
+static void testOrbit() {
+    std::cout << "\nSateliti\n";
+    // KOWSAR 1.5, elementele publicate de CelesTrak pe 2027-01-01. Valorile de
+    // referinta vin din SGP4 (pachetul Python sgp4), nu din codul testat.
+    OrbitElements e = { 1798787352.0816, 97.3834, 78.0557, 0.0014987, 38.7057, 321.5251, 15.24281848, 0.00005138 };
+    CHECK(orbValid(e), "elementele bune sunt primite");
+    static const double REF[][4] = {
+        { 0.0, -4409.832, -5262.791, -0.004 },
+        { 4680.0, -2294.017, -2268.364, -6077.064 },
+        { 27720.0, -2691.106, 4508.382, -4439.063 },
+        { 87120.0, 2519.347, 3696.777, 5210.477 },
+        { 255240.0, -2740.539, -6293.825, 62.583 },
+        { 601560.0, -3125.513, -5515.782, 2621.659 },
+    };
+    for (const auto &r : REF) {
+        double p[3];
+        orbPosition(e, e.epoch + r[0], p);
+        const double d = sqrt(pow(p[0] - r[1], 2) + pow(p[1] - r[2], 2) + pow(p[2] - r[3], 2));
+        CHECK(d < 25.0, "pozitia e la mai putin de 25 km de SGP4");
+    }
+    OrbitPass p;
+    double t = e.epoch;
+    int n = 0;
+    while (t < e.epoch + 86400 && n < 20) {
+        if (!orbNextPass(e, t, 1.5, 45.65, 25.6, 10, p)) { t += 5400; continue; }
+        CHECK(p.start < p.top && p.top < p.end && p.end - p.start < 900, "trecerea are inceput, varf si sfarsit");
+        CHECK(p.maxEl >= 10 && p.maxEl <= 90, "varful e peste prag");
+        CHECK(fabs(orbLook(e, p.start, 45.65, 25.6).el - 10) < 0.5, "incepe exact cand urca peste prag");
+        t = p.end + 60;
+        n++;
+    }
+    CHECK(n >= 2 && n <= 8, "intr-o zi sunt cateva treceri");
+    OrbitPass mid;
+    CHECK(orbNextPass(e, p.top, 1.5, 45.65, 25.6, 10, mid) && fabs(mid.start - p.start) < 2, "o trecere in curs isi pastreaza inceputul");
+    CHECK(orbDoppler(e, p.start, 45.65, 25.6, 863.4e6) > 0 && orbDoppler(e, p.end, 45.65, 25.6, 863.4e6) < 0, "frecventa urca la venire si coboara la plecare");
+    e.n = 1.0;
+    CHECK(!orbValid(e), "o orbita inalta e refuzata");
+}
+
 int main() {
     std::cout << "GLYPH - teste native\n";
 
@@ -768,6 +825,8 @@ int main() {
     testLicense();
     testMapCore();
     testSatReport();
+    testMedical();
+    testOrbit();
 
     std::cout << "\n----------------------------------------\n";
     if (g_failures == 0) {

@@ -28,7 +28,13 @@ void stopRecordingSafely() {
 }
 
 void enterDeepSleep8Min(bool showUI) {
-    if (showUI) {
+    // Out of battery: the medical card, if there is one, is the last thing drawn.
+    medCardOnScreen = battEmptyOnScreen && medicalFilled();
+    if (showUI && medCardOnScreen) {
+        display.setRotation(currentScreenRotation);
+        renderMedical();
+        display.update();
+    } else if (showUI) {
     
         // E-paper keeps this with no power: it is what GLYPH shows while it
         // sleeps, so it says whose it is and how to wake it.
@@ -261,6 +267,8 @@ void evaluateSleep() {
             }
 
             if (usbHostPresent()) wakeUpTriggered = true;
+            const bool satPass = satDue() >= 0;        // a pass to listen to begins
+            if (satPass) wakeUpTriggered = true;
 
             // Public chatter is kept for later; it does not light up the
             // screen. Full speed only while there is a packet to handle.
@@ -288,7 +296,7 @@ void evaluateSleep() {
             }
 
             if (wakeUpTriggered) {
-                currentState = mtAttention ? PAGE_LORA : keepPage ? PAGE_READER : PAGE_MENU_MAIN;
+                currentState = mtAttention ? PAGE_LORA : satPass && !keepPage ? PAGE_SAT : keepPage ? PAGE_READER : PAGE_MENU_MAIN;
                 sessionActivityTime = millis();
                 break; 
             }

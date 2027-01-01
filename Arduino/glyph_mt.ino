@@ -377,6 +377,7 @@ static bool mtChannelBusy() {
 }
 
 static int mtTransmit(uint8_t *buf, size_t len) {
+    satStop();                              // never on a satellite's frequency
     radio.standby();
     const int st = radio.transmit(buf, len);
     if (st == RADIOLIB_ERR_NONE) {
@@ -407,6 +408,12 @@ static void mtSendSlot(MtTx &t) {
 // From loop() and standby: at most one packet a pass.
 void serviceMt() {
     if (!mtActive() || sosActive()) return;
+    if (satListening()) {
+        // A satellite has the radio. Our own message takes it back, and keeps
+        // it long enough for the answer.
+        for (const auto &t : mtQueue) if (t.used && !t.relay && mtDue(t.dueAt)) { satYield(45000); break; }
+        if (satListening()) return;
+    }
     mtDuty.tick(millis());
 
     if (mtIntroAt && mtDue(mtIntroAt)) {
@@ -723,7 +730,7 @@ bool mtWork() {
 
 // From loop() and standby: reads a packet if one came, and listens again.
 void mtPoll() {
-    if (!loraListening || !mtActive() || digitalRead(RADIO_DIO1) == LOW) return;
+    if (satListening() || !loraListening || !mtActive() || digitalRead(RADIO_DIO1) == LOW) return;
     mtReadPacket();
     radioListen();
 }

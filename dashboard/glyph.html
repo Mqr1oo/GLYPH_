@@ -159,6 +159,31 @@
       <div class="group-foot">Everyone GLYPH hears on Meshtastic. Tap a name to write in private. A hollow dot has not shared a place.</div>
     </section>
 
+    <!-- Satellites (glyph-sats.js). Works without GLYPH too. -->
+    <section class="group" id="card-sats">
+      <div class="group-head"><span>Satellites</span><span id="sat-status" role="status"></span></div>
+      <div class="seg seg-card" id="sat-tabs"></div>
+      <div class="card action-list seg-gap">
+        <svg class="radar sat-sky" viewBox="0 0 200 200" role="img" aria-label="The sky above you, north up, with the satellite's path">
+          <circle cx="100" cy="100" r="90"/><circle cx="100" cy="100" r="60"/><circle cx="100" cy="100" r="30"/>
+          <path d="M100 10v180M10 100h180"/>
+          <text x="100" y="5">N</text><text x="197" y="103">E</text><text x="100" y="200">S</text><text x="3" y="103">W</text>
+          <polyline id="sat-arc" points=""/>
+          <circle id="sat-dot" class="hidden" r="6"/>
+        </svg>
+        <div class="sat-now"><b id="sat-big">--</b><span id="sat-sub"></span></div>
+        <div id="sat-passes"></div>
+        <button class="action hidden" id="btn-sat-place" onclick="useMapAsPlace()"><span>Use the centre of the map as my place</span></button>
+        <button class="action" onclick="showSatOnMap()"><span>Show on the map</span></button>
+        <button class="action" onclick="refreshSatellites(true)"><span>Update the orbits<span class="sub" id="sat-age"></span></span></button>
+        <label class="row switch-row hidden" id="row-satauto">
+          <span class="row-label"><span>Listen by itself<span class="sub">during good passes the mesh pauses for a few minutes</span></span></span>
+          <span class="switch"><input type="checkbox" id="sw-satauto" onchange="toggleSatAuto(this)"><span></span></span>
+        </label>
+      </div>
+      <div class="group-foot">Receive only. The middle of the circle is straight up, the rim is the horizon. Orbits: CelesTrak. Radio settings: TinyGS.</div>
+    </section>
+
     <section class="group">
       <div class="group-head"><span>Device</span></div>
       <div class="card rows">
@@ -578,6 +603,19 @@
         </label>
       </div>
       <div class="group-foot">Anyone on Meshtastic can see it. Off, only your team knows where you are.</div>
+    </section>
+
+    <section class="group needs-link hidden" id="card-medical">
+      <div class="group-head"><span>Medical card</span></div>
+      <div class="card">
+        <div class="field med-field"><label for="med-0">Name</label><input type="text" id="med-0" class="text-input" maxlength="24" autocomplete="off"></div>
+        <div class="field med-field"><label for="med-1">Blood type</label><input type="text" id="med-1" class="text-input" maxlength="8" placeholder="A+" autocomplete="off"></div>
+        <div class="field med-field"><label for="med-2">Allergies</label><input type="text" id="med-2" class="text-input" maxlength="76" placeholder="Penicillin" autocomplete="off"></div>
+        <div class="field med-field"><label for="med-3">Conditions and medicines</label><input type="text" id="med-3" class="text-input" maxlength="76" autocomplete="off"></div>
+        <div class="field med-field"><label for="med-4">Call in an emergency</label><input type="text" id="med-4" class="text-input" maxlength="32" placeholder="Name and phone number" autocomplete="off"></div>
+        <div class="field"><button class="btn primary" onclick="saveMedical()">Save on GLYPH</button></div>
+      </div>
+      <div class="group-foot">When the battery runs out, GLYPH shows this card, and it stays on the screen with no power. Anyone who finds GLYPH can read it. It is kept only on GLYPH and never goes out by radio.</div>
     </section>
 
     <section class="group needs-link" id="card-shortcuts">
@@ -1029,6 +1067,7 @@
 <script src="glyph-terrain.js"></script>
 <script src="glyph-device.js"></script>
 <script src="glyph-people.js"></script>
+<script src="glyph-sats.js"></script>
 <script src="glyph-license.js"></script>
 </body>
 </html>

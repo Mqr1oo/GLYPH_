@@ -201,7 +201,7 @@ static const int MAX_LORA_MSGS = 5;
 // recorded tracks; at twelve, a card full of old tracks hid new routes.
 static const int MAX_KML_FILES = 24;
 
-static const unsigned int MAX_MESSAGE_LEN = 30;    // typed with the three buttons; the phone may send MT_MAX_TEXT
+static const unsigned int MAX_MESSAGE_LEN = 120;   // typed with the three buttons; the phone may send MT_MAX_TEXT
 static const unsigned int MAX_NAME_LEN    = 16;
 static const unsigned int MAX_TEAM_LEN    = 16;
 

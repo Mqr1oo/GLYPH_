@@ -38,13 +38,16 @@
 #include <Adafruit_LIS3MDL.h>
 
 #include "glyph_types.h"
+#include "glyph_medical_core.h"
+#include "glyph_orbit_core.h"
+#include "glyph_worldmap.h"
 
 // Data compilarii, ZZ.LL.AA, cu .N pentru a doua compilare din aceeasi zi
 // (03.10.26.2). SCHIMB-O LA FIECARE BUILD PE CARE IL PUBLICI:
 // aplicatia compara acest numar cu cel de pe site ca sa spuna daca aparatul a
 // ramas in urma. Doua compilari diferite sub acelasi numar inseamna ca ti se
 // spune "up to date" cand nu esti. flasher/publish.py refuza sa publice asa.
-const String OS_VERSION = "01.01.27"; 
+const String OS_VERSION = "01.01.27.1"; 
 
 #define PIN_BAT_ADC        1   
 #define BTN_PIN            0   
@@ -170,6 +173,7 @@ RTC_DATA_ATTR bool inDeepSleepMode = false;
 // The e-paper shows "battery empty" from a low-battery shutdown. Kept across
 // deep sleep so a timer wake knows the notice is there to be cleared.
 RTC_DATA_ATTR bool battEmptyOnScreen = false;
+RTC_DATA_ATTR bool medCardOnScreen = false;   // glyph_medical.ino
 unsigned long lastSensorCheck = 0;
 volatile unsigned long lastPhysicalMovement = 0; 
 
@@ -191,8 +195,8 @@ RTC_DATA_ATTR PowerMode currentPowerMode = NORMAL_MODE;
 int mainMenuItem = 0;
 // Main menu order. Items are looked up by id, so the order can change
 // without touching the button code.
-enum MainMenuId { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
-const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+enum MainMenuId { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAT, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
+const MainMenuId MAIN_MENU[] = { MI_MAP, MI_RADIO, MI_PEOPLE, MI_SAT, MI_MED, MI_BOOKS, MI_CLOCK, MI_TEAM, MI_POWER, MI_PHONE, MI_LANG, MI_UTC };
 const int MAIN_MENU_COUNT = sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]); 
 int menuSelection = 0; 
 int tempLangSelection = 0; 
@@ -205,6 +209,9 @@ const char* tr_clock[11] = { "CEAS & SENZORI", "CLOCK & SENSORS", "RELOJ Y SENS.
 const char* tr_radio[11] = { "MESAGERIE", "MESSENGER", "MENSAJERO", "MESSAGERIE", "NACHRICHTEN", "MESSAGGERIA", "MENSAGEIRO", "KOMUNIKATOR", "MESSENGER", "MESAJLASMA", "TONG XIN" };
 const char* tr_team[11] = { "ECHIPA", "TEAM", "EQUIPO", "EQUIPE", "TEAM", "SQUADRA", "EQUIPE", "DRUZYNA", "TEAM", "TAKIM", "TUAN DUI" };
 const char* tr_power[11] = { "MOD SISTEM", "SYSTEM MODE", "SISTEMA", "SYSTEME", "SYSTEM", "SISTEMA", "SISTEMA", "SYSTEM", "SYSTEEM", "SISTEM", "XI TONG" };
+const char* tr_people[11] = { "OAMENI", "PEOPLE", "GENTE", "CONTACTS", "LEUTE", "PERSONE", "PESSOAS", "LUDZIE", "MENSEN", "KISILER", "REN" };
+const char* tr_sat[11] = { "SATELITI", "SATELLITES", "SATELITES", "SATELLITES", "SATELLITEN", "SATELLITI", "SATELITES", "SATELITY", "SATELLIETEN", "UYDULAR", "WEI XING" };
+const char* tr_med[11] = { "FISA MEDICALA", "MEDICAL CARD", "FICHA MEDICA", "FICHE MEDICALE", "NOTFALLKARTE", "SCHEDA MEDICA", "FICHA MEDICA", "KARTA MEDYCZNA", "MEDISCHE KAART", "SAGLIK KARTI", "YI LIAO KA" };
 const char* tr_phone[11] = { "TELEFON", "PHONE", "TELEFONO", "TELEPHONE", "TELEFON", "TELEFONO", "TELEFONE", "TELEFON", "TELEFOON", "TELEFON", "SHOU JI" };
 const char* tr_pair_code[11] = { "COD ASOCIERE", "PAIRING CODE", "CODIGO VINCULO", "CODE APPAIRAGE", "KOPPLUNGSCODE", "CODICE ABBIN.", "CODIGO PAREAR", "KOD PAROWANIA", "KOPPELCODE", "ESLESME KODU", "PEI DUI MA" };
 const char* tr_forget_phone[11] = { "UITA TELEFONUL", "FORGET PHONE", "OLVIDAR TELEFONO", "OUBLIER TELEPHONE", "HANDY VERGESSEN", "DIMENTICA TEL.", "ESQUECER TEL.", "ZAPOMNIJ TELEFON", "VERGEET TELEFOON", "TELEFONU UNUT", "WANG JI SHOU JI" };
@@ -267,8 +274,6 @@ const char* tr_prompt_team[11] = { "Echipa:", "Team:", "Equipo:", "Equipe:", "Te
 
 String msgDraft = "";
 String teamDraft = "";
-const char* kbChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.?!@<"; 
-int kbCursor = 0;
 
 String loraHistory[MAX_LORA_MSGS];
 int loraMsgCount = 0;
@@ -428,6 +433,29 @@ int  mtDutyPercent();
 void mtSendNodes();
 void mtSetShare(bool on);
 void mtSendShareState();
+bool medicalFilled();
+bool handleMedicalCommand(const String &cmd);
+void renderMedical();
+void satBegin();
+bool satListening();
+void satStop();
+void satYield(uint32_t ms);
+int  satDue();
+bool satAutoOn();
+void satToggleAuto(bool on);
+String satMenuState();
+bool handleSatCommand(const String &cmd);
+void handleSatButtons(bool pA, bool pB, bool pC);
+void renderSatellites();
+void serviceSatellites();
+int  peopleCount();
+void renderPeople();
+void handlePeopleButtons(bool pA, bool pB, bool pC);
+String draftToName();
+extern String draftTo;
+void editorReset();
+void editorUndoPress(String &draft);
+void renderTextEditor(const char *title, const String &draft, const char *saveLabel);
 extern bool mtAttention;
 void teamReceived(const GlyphMessage &msg, const MtHeader &h, float snr, float rssi);
 void sendRangePing();
@@ -480,8 +508,6 @@ void setup() {
 
     i2cMutex = xSemaphoreCreateMutex();
 
-    mtBegin();
-
     pinMode(EDP_CS, OUTPUT); digitalWrite(EDP_CS, HIGH);
     pinMode(SDCARD_CS, OUTPUT); digitalWrite(SDCARD_CS, HIGH);
     pinMode(RADIO_CS, OUTPUT); digitalWrite(RADIO_CS, HIGH);
@@ -500,6 +526,8 @@ void setup() {
     }
 
     prefs.begin("glyph_os", false); 
+    mtBegin();              // reads its settings, so after prefs.begin()
+    satBegin();
 
     if (qwiic_ok) {
         // The buttons: the GLYPH carrier board's PCF8574, or the Modulino.
@@ -559,6 +587,18 @@ void setup() {
     
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     
+    // The battery ran out with the medical card on the glass. Starting up would
+    // wipe the card and then die, so nothing but charge starts GLYPH again.
+    if (medCardOnScreen && (cause == ESP_SLEEP_WAKEUP_TIMER || cause == ESP_SLEEP_WAKEUP_EXT1)) {
+        sampleBattery();
+        const float enough = cause == ESP_SLEEP_WAKEUP_EXT1 ? BATTERY_WARN_V : BATTERY_RECOVER_V;
+        if (batVoltage > 0.5f && batVoltage < enough) {
+            esp_sleep_enable_timer_wakeup((uint64_t)DEEP_SLEEP_INTERVAL_MS * 1000ULL);
+            esp_sleep_enable_ext1_wakeup(1ULL << BTN_PIN, ESP_EXT1_WAKEUP_ANY_LOW);
+            esp_deep_sleep_start();
+        }
+    }
+
     if (cause == ESP_SLEEP_WAKEUP_TIMER) {
         // Shut down for an empty battery, the screen still says so: a timer
         // wake used to check only buttons and motion, so a charger changed
@@ -589,6 +629,7 @@ void setup() {
     }
     // Starting up for real from here on: the screen gets redrawn.
     battEmptyOnScreen = false;
+    medCardOnScreen = false;
     // Bluetooth only now: a timer wake that finds nothing to do goes back to
     // sleep within seconds, and used to start (and advertise) BLE every time.
     initBLE();
@@ -698,6 +739,7 @@ void loop() {
 
     mtPoll();
     serviceMt();
+    serviceSatellites();
     confirmFirmware();
 
     if (promptNeedsResend && deviceConnected && !introMode) {

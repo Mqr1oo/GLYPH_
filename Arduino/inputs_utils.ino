@@ -113,6 +113,7 @@ bool processVirtualCommand(String cmd) {
     if (cmd == "CMD_SOS_START")      { startSosBroadcast();                          return true; }
 
     if (cmd.startsWith("CMD_MTPOS:"))  { mtSetShare(cmd.substring(10) == "1");         return true; }
+    if (handleMedicalCommand(cmd) || handleSatCommand(cmd)) return true;
     if (cmd == "CMD_NODES")          { mtSendNodes();                                return true; }
 
     if (cmd == "CMD_DIAG")           { reportDiagnostics();                          return true; }
@@ -151,7 +152,7 @@ bool processVirtualCommand(String cmd) {
         // no repeater mode to offer.
         // routeclear: CMD_ROUTE_CLEAR, SYS_ROUTE names its file (sent with or
         // without a fix), and CMD_GET takes "mem:<name>" for the route in memory.
-        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt"); delay(BLE_NOTIFY_GAP_MS);
+        notifyPhone("SYS_CAPS:books|rm|routefit|setup|cfg|clock|pair|trip|hold|routemem|lic|terrain|routeclear|mt|med|sat"); delay(BLE_NOTIFY_GAP_MS);
 
         // The file the device is writing the track into. The phone needs the
         // name to fetch the stretch it missed while the link was down: its own
@@ -199,7 +200,7 @@ bool processVirtualCommand(String cmd) {
 
     if (!inSetup && cmd.length() == 2 && cmd[1] == '@') {
         char c = cmd[0];
-        if (c >= '1' && c <= '7') {
+        if (c >= '1' && c <= '9') {
             if (c == '7') { openBookList(); pingActivity(); return true; }
             if (c == '1') currentState = PAGE_MAP;
             else if (c == '2') { 
@@ -210,6 +211,8 @@ bool processVirtualCommand(String cmd) {
             else if (c == '4') currentState = PAGE_MENU_TEAM;
             else if (c == '5') currentState = PAGE_MENU_POWER;
             else if (c == '6') currentState = PAGE_MENU_LANG;
+            else if (c == '8') currentState = PAGE_SAT;
+            else if (c == '9') currentState = PAGE_PEOPLE;
             
             fullRefreshNeeded = false; 
             requestUIUpdate = true;
@@ -339,28 +342,6 @@ void checkSerialInput() {
     }
 }
 
-void handleTextEditorButtons(bool pA, bool pB, bool pC, bool bLongPressed,
-                             String &draft, unsigned int maxLen) {
-    int nChars = (int)strlen(kbChars);
-
-    if (pA) {
-        kbCursor = (kbCursor > 0) ? kbCursor - 1 : nChars - 1;
-        requestUIUpdate = true; fullRefreshNeeded = false;
-    }
-    if (pC) {
-        kbCursor = (kbCursor < nChars - 1) ? kbCursor + 1 : 0;
-        requestUIUpdate = true; fullRefreshNeeded = false;
-    }
-    if (pB && !bLongPressed) {
-        char selected = kbChars[kbCursor];
-        if (selected == '<') {
-            if (draft.length() > 0) draft.remove(draft.length() - 1);
-        } else if (draft.length() < maxLen) {
-            draft += selected;
-        }
-        requestUIUpdate = true; fullRefreshNeeded = false;
-    }
-}
 
 void handleLanguageButtons(bool pA, bool pB, bool pC, SystemState nextState) {
     if (pA) {
@@ -659,7 +640,8 @@ void handleButtons() {
     if ((cB && !pB) || virt_longB) {
         if (virt_longB) {
             bLongPressed = true; 
-            if (currentState == PAGE_KEYBOARD && msgDraft.length() > 0) msgDraft.remove(msgDraft.length()-1);
+            if (currentState == PAGE_SAT) satToggleAuto(!satAutoOn());
+            else if (currentState == PAGE_KEYBOARD && msgDraft.length() > 0) msgDraft.remove(msgDraft.length()-1);
             else if (currentState == PAGE_TEAM_NAME_EDIT && teamDraft.length() > 0) teamDraft.remove(teamDraft.length()-1);
             requestUIUpdate = true; 
             fullRefreshNeeded = false; 
@@ -670,6 +652,10 @@ void handleButtons() {
                 bTimer = millis(); 
                 bLongPressed = false; 
             } else if (millis() - bTimer > BTN_DELETE_HOLD_MS) { 
+                if (!bLongPressed && currentState == PAGE_SAT) { handleSatButtons(false, true, false); satToggleAuto(!satAutoOn()); pingActivity(); }
+                // The press itself already opened a key or typed: take it back.
+                if (!bLongPressed && currentState == PAGE_KEYBOARD) editorUndoPress(msgDraft);
+                if (!bLongPressed && currentState == PAGE_TEAM_NAME_EDIT) editorUndoPress(teamDraft);
                 bLongPressed = true; 
                 
                 if ((currentState == PAGE_KEYBOARD || currentState == PAGE_TEAM_NAME_EDIT) && (millis() - lastDeleteTime > BTN_DELETE_REPEAT_MS)) {
@@ -692,7 +678,7 @@ void handleButtons() {
     if ((cA && !pA) || virt_longA) {
         if (virt_longA) {
             if (currentState == PAGE_KEYBOARD) { 
-                msgDraft = ""; currentState = PAGE_LORA; fullRefreshNeeded = false; requestUIUpdate = true; pingActivity(); 
+                msgDraft = ""; draftTo = ""; currentState = PAGE_LORA; fullRefreshNeeded = false; requestUIUpdate = true; pingActivity(); 
             } else if (currentState == PAGE_TEAM_NAME_EDIT) { 
                 currentState = PAGE_MENU_TEAM; fullRefreshNeeded = false; requestUIUpdate = true; pingActivity(); 
             }
@@ -702,6 +688,7 @@ void handleButtons() {
             if(millis() - aTimer > BTN_LONG_PRESS_MS) { 
                 if (currentState == PAGE_KEYBOARD) { 
                     msgDraft = ""; 
+                    draftTo = "";
                     currentState = PAGE_LORA; 
                     fullRefreshNeeded = false; 
                     requestUIUpdate = true; 
@@ -810,6 +797,9 @@ void handleButtons() {
                 case MI_POWER: currentState = PAGE_MENU_POWER; menuSelection = (int)currentPowerMode; break;
                 case MI_PHONE: currentState = PAGE_MENU_PHONE; phoneMenuRow = 0; phoneForgetArmed = false; break;
                 case MI_LANG:  currentState = PAGE_MENU_LANG; tempLangSelection = currentLang; break;
+                case MI_PEOPLE: currentState = PAGE_PEOPLE; break;
+                case MI_SAT:   currentState = PAGE_SAT; break;
+                case MI_MED:   currentState = PAGE_MEDICAL; break;
                 case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;
             }
             fullRefreshNeeded = false;
@@ -835,11 +825,16 @@ void handleButtons() {
             requestUIUpdate = true;
         }
     }
+    else if (currentState == PAGE_SAT) handleSatButtons(pA, pB, pC);
+    else if (currentState == PAGE_PEOPLE) handlePeopleButtons(pA, pB, pC);
+    else if (currentState == PAGE_MEDICAL) {
+        if (pA || pB || pC) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = true; requestUIUpdate = true; }
+    }
     else if (currentState == PAGE_CLOCK) { 
         if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; } 
     }
     else if (currentState == PAGE_LORA) {
-        if (pB) { currentState = PAGE_KEYBOARD; fullRefreshNeeded = false; requestUIUpdate = true; sendInputPrompt(tr_prompt_msg[currentLang]); }
+        if (pB) { currentState = PAGE_KEYBOARD; draftTo = ""; editorReset(); fullRefreshNeeded = false; requestUIUpdate = true; sendInputPrompt(tr_prompt_msg[currentLang]); }
         if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; }
         if (pC) { secureMode = !secureMode; notifyPhone(secureMode ? "SYS_SEC:1" : "SYS_SEC:0"); fullRefreshNeeded = false; requestUIUpdate = true; }
     }
@@ -851,7 +846,7 @@ void handleButtons() {
         if (pB) { 
             currentState = PAGE_TEAM_NAME_EDIT; 
             teamDraft = myTeam; 
-            kbCursor = 0; 
+            editorReset();
             sendInputPrompt(tr_prompt_team[currentLang]); 
             fullRefreshNeeded = false; 
             requestUIUpdate = true; 
@@ -951,6 +946,7 @@ void startSosBroadcast() {
         return;
     }
     if (sosRunning) return;
+    satYield(10UL * 60UL * 1000UL);         // the SOS owns the radio
 
     double sLat, sLon;
     getGpsPosition(sLat, sLon);

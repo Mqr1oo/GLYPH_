@@ -5,7 +5,7 @@
 // HTML-ul si fisierele aplicatiei merg network-first (cu fallback pe cache
 // offline); doar bibliotecile de pe CDN merg cache-first.
 
-const CACHE_VERSION = 'v16';
+const CACHE_VERSION = 'v17';
 const CACHE_NAME = 'GLYPH-' + CACHE_VERSION;
 
 const ASSETS = [
@@ -25,6 +25,7 @@ const ASSETS = [
   './glyph-terrain.js',
   './glyph-device.js',
   './glyph-people.js',
+  './glyph-sats.js',
   './glyph-license.js',
   './books/index.json',   // the books it lists are added at install, see below
 

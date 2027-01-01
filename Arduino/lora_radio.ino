@@ -5,8 +5,10 @@
 void executeSendMsg() {
     if (msgDraft.length() == 0 || currentPowerMode == STEALTH_MODE) return;
     if (!health.radioOk) { notifyPhone("[SYS] Radio unavailable, message not sent"); return; }
-    if (mtSendText(msgDraft)) {
+    const bool toOne = currentState == PAGE_KEYBOARD && draftTo.length();
+    if (mtSendText(toOne ? "/dm " + draftTo + " " + msgDraft : msgDraft)) {
         msgDraft = "";
+        if (toOne) draftTo = "";
         currentState = PAGE_LORA;
     }
     fullRefreshNeeded = false;

@@ -29,7 +29,10 @@ enum SystemState {
     PAGE_READER,
     PAGE_MENU_PHONE,
     STANDBY_MODE,
-    PAGE_LOCKED          // not activated yet (glyph_license.ino)
+    PAGE_LOCKED,         // not activated yet (glyph_license.ino)
+    PAGE_MEDICAL,        // the medical card (glyph_medical.ino)
+    PAGE_SAT,            // satellites (glyph_satellite.ino)
+    PAGE_PEOPLE          // people on Meshtastic (glyph_people.ino)
 };
 
 // Every mode but STEALTH relays every mesh packet it hears (glyph_mesh.ino):
