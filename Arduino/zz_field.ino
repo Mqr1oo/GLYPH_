@@ -6,6 +6,7 @@ void sendField() {
         batVoltage,returningRoute,routeBreaks && kmlCacheValid,fieldFix[0] != 0,
         (int)currentPowerMode);
     notifyPhone(buf);
+    tripReport();
 }
 
 bool fieldCommand(const String &cmd) {
