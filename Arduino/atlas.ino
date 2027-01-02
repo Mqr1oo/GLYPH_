@@ -67,7 +67,11 @@ bool drawAtlas(double lat,double lon,double scale,double cosL,int cx,int cy,int 
                     atlasCell(glcI16(p),glcI16(p+2),glcI16(p+124),glcI16(p+122),step,
                         [&](int level,float ax,float ay,float bx,float by){
                             const bool index=level%(4*step)==0;
-                            segment(x+ax*dx,y-ay*dy,x+bx*dx,y-by*dy,index?2:1,2);
+                            // Suppress alternating minor lines on steep slopes.
+                            if(!index && level%(2*step)!=0 &&
+                               (abs(glcI16(p)-glcI16(p+124))>1.5*step ||
+                                abs(glcI16(p+2)-glcI16(p+122))>1.5*step)) return;
+                            segment(x+ax*dx,y-ay*dy,x+bx*dx,y-by*dy,1,index?0:2);
                             if(index && level>0 && count<5) mark(x+ax*dx,y-ay*dy,level);
                         });
                 }
