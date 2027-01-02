@@ -69,7 +69,10 @@ void compassService() {
         compassSampling=page;
         lastMag=0;
     }
+    static bool sentMag=false;
+    static uint32_t reported=0;
     if (!page) {
+        if(sentMag) { if(deviceConnected) notifyPhone("SYS_MAG:-1"); sentMag=false; }
         if(collecting || awaitNorth) { collecting=awaitNorth=false; turnSign=0; compassLoad(); }
         return;
     }
@@ -86,6 +89,15 @@ void compassService() {
                 if (sampleCount<100) sampleCount++;
             }
         }
+    }
+    // Publish only fresh, calibrated readings while this page is open.
+    const bool ready=aligned && goodField();
+    if(deviceConnected && (now-reported>=800 || ready!=sentMag)) {
+        if(ready) {
+            const int heading=((int)lroundf(reference+turnSign*magneticAngle(magX,magY))%360+360)%360;
+            notifyPhone("SYS_MAG:"+String(heading));
+        } else if(sentMag) notifyPhone("SYS_MAG:-1");
+        sentMag=ready; reported=now;
     }
     static uint32_t drawn=0;
     // Avoid re-inking an unchanged dial, especially when running low.
