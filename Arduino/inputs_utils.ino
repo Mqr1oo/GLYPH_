@@ -776,7 +776,7 @@ void handleButtons() {
                 case MI_PEOPLE: currentState = PAGE_PEOPLE; break;
                 case MI_TRIP: tripOpen(); break;
                 case MI_SAFE:  currentState = PAGE_SAFETY; break;
-                case MI_MED:   currentState = PAGE_MEDICAL; break;
+                case MI_MED:   medicalPrompt=false; currentState = PAGE_MEDICAL; break;
                 case MI_UTC:   currentState = PAGE_MENU_TIME; tempTimeSelection = timeOffset; break;
             }
             fullRefreshNeeded = false;
@@ -794,7 +794,9 @@ void handleButtons() {
             const bool hasRoute = (currentKmlOverlay != "" && kmlCacheValid);
             switch (mapZoomLevel) {
                 case ZOOM_ROUTE: mapZoomLevel = ZOOM_FIT; break;
-                case ZOOM_FIT:   mapZoomLevel = ZOOM_MID; break;
+                case ZOOM_FIT:   mapZoomLevel = ZOOM_REGION; break;
+                case ZOOM_REGION: mapZoomLevel = ZOOM_HILLS; break;
+                case ZOOM_HILLS: mapZoomLevel = ZOOM_MID; break;
                 case ZOOM_MID:   mapZoomLevel = ZOOM_NEAR; break;
                 default:         mapZoomLevel = hasRoute ? ZOOM_ROUTE : ZOOM_FIT; break;
             }
@@ -806,8 +808,13 @@ void handleButtons() {
     else if (currentState == PAGE_TRIP) tripButtons(pA,pB,pC);
     else if (currentState == PAGE_SAFETY) handleSafetyButtons(pA, pB, pC);
     else if (currentState == PAGE_PEOPLE) handlePeopleButtons(pA, pB, pC);
-    else if (currentState == PAGE_MEDICAL) {
-        if (pA || pB || pC) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = true; requestUIUpdate = true; }
+    else if (currentState == PAGE_MEDICAL && (pA || pB || pC)) {
+        if(medicalPrompt) {
+            if(pB && !pA && !pC) handleMedicalCommand(standbyMedical?"CMD_MEDIDLE:0":"CMD_MEDIDLE:1");
+            medicalPrompt=false;
+        } else if(pC) medicalPrompt=true;
+        else currentState=PAGE_MENU_MAIN;
+        fullRefreshNeeded=true; requestUIUpdate=true;
     }
     else if (currentState == PAGE_CLOCK) { 
         if (pA) { currentState = PAGE_MENU_MAIN; fullRefreshNeeded = false; requestUIUpdate = true; } 
