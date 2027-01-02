@@ -45,7 +45,7 @@ void tripOpen() {
 void tripReport() {
     if(!deviceConnected) return;
     char b[135];
-    snprintf(b,sizeof(b),"SYS_TRIP:%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+    snprintf(b,sizeof(b),"SYS_GUARD:%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
         tripFix(),tripRadio(),sdDetected?cardResult:0,imu_ok,tripDetect,keepAck,
         lastAckAt?(int)((millis()-lastAckAt)/60000UL):-1,lightLeft,
         tripAlert?tripPage:0,testResult,isRecording?(int)((millis()-recStartedMs)/60000UL):-1,
@@ -65,6 +65,10 @@ void tripAck(uint32_t counter,bool team) {
 void tripTick() {
     const uint32_t now=millis();
     if(!sdDetected) cardResult=0;
+    if(lastAckAt && now-lastAckAt>86400000UL) {
+        lastAckAt=0; pinned[3]=false; testResult=0;
+        if(currentState==PAGE_MAP || currentState==PAGE_TRIP) requestUIUpdate=true;
+    }
     if(testSent && now-testAt>60000UL) {
         testSent=false; testResult=-1; tripReport();
         if(currentState==PAGE_TRIP) requestUIUpdate=true;
@@ -79,13 +83,14 @@ void tripTick() {
     if(currentState!=PAGE_TRIP || sosArmed()) tripAlert=false;
     if(tripAlert && now-alertAt>120000UL) tripAlert=false;
     if(inSetupPage() || sosArmed() || safety.phase==SAFE_ASKING || simActive ||
-       currentState==STANDBY_MODE || currentState==PAGE_KEYBOARD || currentState==PAGE_TEAM_NAME_EDIT) {
+       wifiOtaBusy() || currentState==STANDBY_MODE || currentState==PAGE_KEYBOARD || currentState==PAGE_TEAM_NAME_EDIT) {
         tripImpactPending=false; return;
     }
+    const bool atReserve=!batteryCharging() && !batSettling && batAvgV>0.5f && batteryShownPercent()<=20;
     int alert=0;
     if(tripImpactPending && tripDetect) alert=9;
-    else if(!tripAlert && isRecording && !turnShown && tripTurn(lightLeft,
-            (now-recStartedMs)/60000UL,fieldDrain.minutes)) { alert=8; turnShown=true; }
+    else if(!tripAlert && isRecording && !turnShown && (atReserve || tripTurn(lightLeft,
+            (now-recStartedMs)/60000UL,fieldDrain.minutes))) { alert=8; turnShown=true; }
     tripImpactPending=false;
     if(alert) {
         tripPage=alert; tripAlert=true; alertAt=now; confirmPin=false; tripNote="";
@@ -109,7 +114,7 @@ void tripButtons(bool a,bool b,bool c) {
         else tripPage=(tripPage+1)%8;
     } else if(tripPage==0) tripCheck();
     else if(tripPage==1) {
-        if(!tripRadio() || sosArmed() || testSent || (testAt && millis()-testAt<60000UL)) {
+        if(simActive || !tripRadio() || sosArmed() || testSent || (testAt && millis()-testAt<60000UL)) {
             tripNote="Radio off / wait 60s";
         } else {
             MtTx *t=mtQueueTeam(MSG_TEXT,myName+": RADIO TEST",false,MT_HOPS);
@@ -178,7 +183,8 @@ void tripRender() {
         u8g2Fonts.setCursor(7,40+n*18); u8g2Fonts.print(s);
     };
     if(tripPage==0) {
-        row(0, String("Battery  ")+batteryShownPercent()+"%"+(batteryShownPercent()<=20?"  LOW":""));
+        row(0,batteryCharging()?String("Charging"):batSettling || batAvgV<0.5f?String("Battery pending"):
+            String("Battery  ")+batteryShownPercent()+"%"+(batteryShownPercent()<=20?"  LOW":""));
         row(1,tripFix()?"GPS  OK":"GPS  Check fix");
         row(2,!sdDetected?"SD   Missing":cardResult==1?"SD   Read/write OK":cardResult<0?"SD   Error":"SD   Not tested");
         row(3,tripRadio()?"LoRa On / C for test":"LoRa OFF");
@@ -190,7 +196,7 @@ void tripRender() {
         row(3,lastAckAt?"Last ACK "+String((millis()-lastAckAt)/60000UL)+" min ago":"No ACK yet");
     } else if(tripPage==2) {
         row(0,keepAck?"ACK pin ON":"ACK pin OFF");
-        row(1,"My location at radio ACK");
+        row(1,lastAckAt?"ACK "+String((millis()-lastAckAt)/60000UL)+" min ago":"My location at radio ACK");
         row(2,tripDistance(3)); row(3,"RAM only / no coverage guarantee");
     } else if(tripPage==3) {
         row(0,tripDetect?"Impact check ON":"Impact check OFF");
@@ -201,7 +207,7 @@ void tripRender() {
         row(0,tripPage==8?"Check return now":isRecording?"Monitoring":"A+B to record");
         row(1,lightLeft==-2?"Sunset unavailable":lightLeft==-1?"Sun below horizon":"Sunset ~"+String(lightLeft)+" min");
         row(2,isRecording?"Elapsed "+String((millis()-recStartedMs)/60000UL)+" min + 30 min":"Flat horizon estimate");
-        row(3,fieldDrain.minutes<0?"Reserve time unknown":"To 20% ~"+String(fieldDrain.minutes)+" min");
+        row(3,(!batteryCharging() && !batSettling && batAvgV>0.5f && batteryShownPercent()<=20)?"Battery at reserve":fieldDrain.minutes<0?"Reserve time unknown":"To 20% ~"+String(fieldDrain.minutes)+" min");
     } else if(tripPage==9) {
         row(0,"Are you OK?"); row(1,"B confirms locally");
         row(2,"Hold B+C for radio SOS"); row(3,"No SOS from fall check");

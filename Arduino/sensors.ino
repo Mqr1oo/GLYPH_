@@ -75,13 +75,13 @@ void sensorTask(void * pvParameters) {
                     a.acceleration.z,tripDetect && !simActive && currentState!=STANDBY_MODE))
                     tripImpactPending=true;
                 if (sampled) {
-                currentAx = a.acceleration.x;
-                currentAy = a.acceleration.y;
-                currentAz = a.acceleration.z;
-                float acc_mag = sqrtf(currentAx*currentAx + currentAy*currentAy + currentAz*currentAz);
-                if (fabsf(acc_mag - 9.8f) > 1.2f) {
-                    lastPhysicalMovement = millis();
-                }
+                    currentAx = a.acceleration.x;
+                    currentAy = a.acceleration.y;
+                    currentAz = a.acceleration.z;
+                    float acc_mag = sqrtf(currentAx*currentAx + currentAy*currentAy + currentAz*currentAz);
+                    if (fabsf(acc_mag - 9.8f) > 1.2f) {
+                        lastPhysicalMovement = millis();
+                    }
                 }
             }
         }
