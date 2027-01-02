@@ -26,7 +26,7 @@ def fetch(root):
             'GLYPH-Field/1.3.2 (https://github.com/Mqr1oo/GLYPH)',url,*opts,'-o',str(tmp)],check=True)
         tmp.replace(p)
     for y,x in TILES: get(source(y,x),GEBCO+source(y,x))
-    for k in LAYERS:
+    for k in LAYERS+['admin_0_countries','populated_places_simple']:
         name='ne_10m_'+k+'.geojson'
         get(name,NE+name)
     for name,tags in [('water','["amenity"="drinking_water"]["access"!~"^(private|no)$"]["drinking_water"!="no"]'),
@@ -102,18 +102,75 @@ def encode(root,cells):
             f.seek(8); f.write(struct.pack('<1601I',*idx))
         print(target.name,idx[-1],flush=True)
 
-def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument('directory',type=Path)
-    parser.add_argument('--download',action='store_true')
-    args=parser.parse_args()
-    root=args.directory
-    root.mkdir(exist_ok=True,parents=True)
-    if args.download: fetch(root)
-    cells=vectors(root)
-    encode(root,cells)
+def political(root):
+    # Three monochrome bitplanes and a separate, priority-ordered label
+    # table. The device reads only the visible rows, then places labels.
+    from PIL import ImageDraw
+    import unicodedata
+    def features(name):
+        return json.loads((root/('ne_10m_'+name+'.geojson')).read_text(encoding='utf8'))['features']
+    def ascii_name(s):
+        return unicodedata.normalize('NFKD',s).encode('ascii','ignore')[:14]
+    countries=[]
+    for f in features('admin_0_countries'):
+        p=f['properties']
+        if p['LABEL_X'] is not None and p['LABEL_Y'] is not None:
+            countries.append((p['POP_EST'],p['LABEL_X'],p['LABEL_Y'],p['ISO_A2_EH'],p['NAME']))
+    towns=[]
+    for f in features('populated_places_simple'):
+        p=f['properties']
+        towns.append((p['adm0cap'],p['pop_max'],p['longitude'],p['latitude'],p['nameascii']))
+    for level,(sx,sy) in enumerate([(2,2),(9,14),(48,72)]):
+        w,h=105*sx,55*sy
+        def pos(x,y): return (round((x+30)*sx),round((85-y)*sy))
+        img=Image.new('1',(w,h))
+        draw=ImageDraw.Draw(img)
+        for k in ([1,0,2] if level==2 else [0,2]):
+            if k==1:
+                regions=Image.new('1',(w,h))
+                pen=ImageDraw.Draw(regions)
+            else: pen=draw
+            for feat in features(LAYERS[k]):
+                geom=feat['geometry']
+                if not geom: continue
+                lines=[geom['coordinates']] if geom['type']=='LineString' else geom['coordinates']
+                for line in lines:
+                    pts=[]
+                    for x,y in line:
+                        if pts and abs(pos(x,y)[0]-pts[-1][0])>180*sx:
+                            if len(pts)>1: pen.line(pts,1)
+                            pts=[]
+                        pts.append(pos(x,y))
+                    if len(pts)>1: pen.line(pts,1)
+            if k==1:
+                a=np.array(regions)
+                yy,xx=np.nonzero(a)
+                a[yy,xx]=(xx+2*yy)%5<2
+                img=Image.fromarray(a)
+                draw=ImageDraw.Draw(img)
+        labels=[]
+        def add(x,y,t,name):
+            px,py=pos(x,y)
+            if 0<=px<w and 0<=py<h and name and name!='-99':
+                labels.append(struct.pack('<HHB15s',px,py,t,ascii_name(name)))
+        if level!=2:
+            for pop,x,y,code,name in sorted(countries,reverse=True):
+                if pop>200000: add(x,y,0,code if not level else name.upper())
+        if level:
+            for cap,pop,x,y,name in sorted(towns,reverse=True):
+                if level==2 or cap or pop>700000: add(x,y,1 if cap else 2,name)
+        with (root/'GLYPH'/('POL%d.GLP'%level)).open('wb') as f:
+            f.write(struct.pack('<4sHHI',b'GLP1',w,h,len(labels)))
+            f.write(img.tobytes())
+            f.write(b''.join(labels))
+        print('political',level,w,h,len(labels),flush=True)
+
+def pack(root):
+
     notes='''GLYPH Europe / firmware 02.01.27.4 or newer
-Copy the GLYPH folder to the root of the microSD. Map > B for 5KM or 20KM.
+Copy GLYPH to the root of the microSD. Use B on Map to change scale.
+EU = overview with country codes, POL = country names and major cities,
+CITY = cities and regional lines. 5KM / 20KM = local relief with POIs.
 Approximate regional overview only. Not a street map. Boundaries are generalized.
 W = reported drinking water. H = alpine or wilderness hut. Neither water quality
 nor availability, opening, access, capacity or safety is verified. Check locally.
@@ -134,5 +191,20 @@ Builder and source queries: https://github.com/Mqr1oo/GLYPH/blob/main/source/too
         for y,x in TILES:
             name='GLYPH/'+key(y,x)+'.GLA'
             z.write(root/name,name)
+        for level in range(3):
+            name='GLYPH/POL%d.GLP'%level
+            z.write(root/name,name)
         for name in ['water.csv','huts.csv']: z.write(root/name,'sources/'+name)
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument('directory',type=Path)
+    parser.add_argument('--download',action='store_true')
+    args=parser.parse_args()
+    root=args.directory
+    root.mkdir(exist_ok=True,parents=True)
+    if args.download: fetch(root)
+    encode(root,vectors(root))
+    political(root)
+    pack(root)
+
 if __name__=='__main__': main()

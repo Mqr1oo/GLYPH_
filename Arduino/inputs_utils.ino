@@ -795,7 +795,10 @@ void handleButtons() {
             switch (mapZoomLevel) {
                 case ZOOM_ROUTE: mapZoomLevel = ZOOM_FIT; break;
                 case ZOOM_FIT:   mapZoomLevel = ZOOM_REGION; break;
-                case ZOOM_REGION: mapZoomLevel = ZOOM_HILLS; break;
+                case ZOOM_REGION: mapZoomLevel = ZOOM_EUROPE; break;
+                case ZOOM_EUROPE: mapZoomLevel = ZOOM_NATIONS; break;
+                case ZOOM_NATIONS: mapZoomLevel = ZOOM_CITIES; break;
+                case ZOOM_CITIES: mapZoomLevel = ZOOM_HILLS; break;
                 case ZOOM_HILLS: mapZoomLevel = ZOOM_MID; break;
                 case ZOOM_MID:   mapZoomLevel = ZOOM_NEAR; break;
                 default:         mapZoomLevel = hasRoute ? ZOOM_ROUTE : ZOOM_FIT; break;

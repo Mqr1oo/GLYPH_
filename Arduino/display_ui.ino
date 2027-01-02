@@ -189,6 +189,7 @@ void renderMap() {
     const bool hasRoute = (currentKmlOverlay != "" && kmlCacheValid);
     const bool hasFix   = (liveGnssFix() || simActive);
     int zoom = mapZoomLevel;
+    if(zoom>=ZOOM_EUROPE && zoom<=ZOOM_CITIES) { renderPolitical(zoom); return; }
     if (zoom == ZOOM_ROUTE && !hasRoute) zoom = ZOOM_FIT;
 
     // The track walked is drawn only while recording: kept between
