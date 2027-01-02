@@ -181,6 +181,7 @@ void tripRender();
 void tripReport();
 void renderPolitical(int zoom);
 bool drawAtlas(double lat,double lon,double scale,double cosL,int cx,int cy,int w,int h,int zoom);
+bool drawRoads(double lat,double lon,double scale,double cosL,int cx,int cy,int w,int h,int zoom);
 void tripMap(double lat,double lon,double scale,double cosLat,int cx,int cy,int w,int h);
 volatile bool tripDetect=false,tripImpactPending=false;
 bool tripAlert=false;

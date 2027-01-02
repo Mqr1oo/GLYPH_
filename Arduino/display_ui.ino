@@ -291,9 +291,10 @@ void renderMap() {
         mapDrawnScale = scale;
 
         // Relief from the app, dotted, under everything else.
+        streetsVisible=drawRoads(centerLat,centerLon,scale,cosLat,mapCX,mapCY,contentW,scrH,zoom);
         atlasVisible=drawAtlas(centerLat,centerLon,scale,cosLat,mapCX,mapCY,contentW,scrH,zoom);
         bool relief = (!atlasVisible || zoom==ZOOM_NEAR) && drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH, false);
-        streetsVisible = roads && drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH, true);
+        streetsVisible = streetsVisible || (roads && drawTerrain(centerLat, centerLon, scale, cosLat, mapCX, mapCY, contentW, scrH, true));
         if (!atlasVisible && !relief && !streetsVisible) drawGrid();
 
         // Drawn from RAM: the route stays on the map even if the card comes out.
