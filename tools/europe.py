@@ -119,7 +119,12 @@ def political(root):
     towns=[]
     for f in features('populated_places_simple'):
         p=f['properties']
-        towns.append((p['adm0cap'],p['pop_max'],p['longitude'],p['latitude'],p['nameascii']))
+        name=p['nameascii']
+        if p['iso_a2']=='RO':
+            name={'Alba Lulia':'Alba Iulia','Rimnicu Vilcea':'Ramnicu Valcea','Tirgu Mures':'Targu Mures',
+                  'Sfintu-Gheorghe':'Sf. Gheorghe','Miercurea Cuic':'Miercurea Ciuc',
+                  'Bucharest':'Bucuresti'}.get(name,name)
+        towns.append((p['adm0cap'],p['pop_max'],p['longitude'],p['latitude'],name))
     for level,(sx,sy) in enumerate([(2,2),(9,14),(48,72)]):
         w,h=105*sx,55*sy
         def pos(x,y): return (round((x+30)*sx),round((85-y)*sy))
@@ -174,7 +179,9 @@ CITY = cities and regional lines. 5KM / 20KM = local relief with POIs.
 Approximate regional overview only. Not a street map. Boundaries are generalized.
 W = reported drinking water. H = alpine or wilderness hut. Neither water quality
 nor availability, opening, access, capacity or safety is verified. Check locally.
-National border: long dashes. Regional: short dashes. Rivers: thin. Coast: solid.
+Terrain view: national borders have long dashes, regional borders short dashes.
+Political view: national borders are solid. City labels are selected and abbreviated.
+Coastlines and rivers are generalized. Place names use ASCII, with corrections in Romania.
 Data rectangle 30 N to 90 N, 30 W to 75 E. POI extract through 85 N.
 Elevation: GEBCO Compilation Group (2025), GEBCO_2025 Grid, via GMT
 earth_gebco_15s_p, 15 arc seconds. Adapted for land display. Not for marine navigation.
